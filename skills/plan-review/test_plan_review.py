@@ -134,6 +134,15 @@ class SkillFilesTest(unittest.TestCase):
         ):
             self.assertIn(phrase, axes)
 
+    def test_tickets_axes_check_spec_links_and_testable_criteria(self):
+        axes = read(TICKETS_AXES)
+        for phrase in (
+            "- each ticket without links to the general spec sections that it implements (no spec links, Blocking)",
+            "the ticket title or its acceptance criteria heading for a ticket without spec links",
+            "each criterion is testable on its own (a ticket without them is Blocking)",
+        ):
+            self.assertIn(phrase, axes)
+
     def test_spec_axes_reference_names_three_axes(self):
         self.assertEqual(axis_headings(SPEC_AXES), ["Fidelity", "Clarity", "Codebase fit"])
 

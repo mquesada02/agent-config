@@ -243,7 +243,9 @@ class SectionSevenTest(RuleTextCase):
                        "If not, skip steps 5.2 and 5.3, write the ruling `Ruling: skip steps 5.2 and 5.3, <why>, <cost if wrong>` "
                        "and list it in the `worker_done` report. If yes, run steps 5.2 and 5.3.",
                        "The ticket spec holds only the new or changed decisions and links to the general spec for the rest.",
-                       "When steps 5.2 and 5.3 were skipped, implement the ticket from its acceptance criteria and the linked general spec sections.")
+                       "When steps 5.2 and 5.3 were skipped, implement the ticket from its acceptance criteria and the linked general spec sections.",
+                       "5.4. After the plan-review loop ends, or after step 5.1 when steps 5.2 and 5.3 were skipped, run /mattpocock-skills:implement to implement the spec.",
+                       "Do not go off-topic of the ticket spec, or of the ticket and its linked general spec sections when steps 5.2 and 5.3 were skipped;")
         self.assertLess(self.text.index("4. /mattpocock-skills:to-tickets"), self.text.index("4.1. Review the tickets"))
 
     def test_the_worker_pushes_and_reports_the_branch_and_the_worktree(self):
