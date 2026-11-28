@@ -38,7 +38,8 @@ class BriefTextTest(unittest.TestCase):
         item = self.l6_item()
         for phrase in ("Form (a): the spec link and the plan-review rounds exist",
                        "Form (b): the draft done report holds the ruling `Ruling: skip steps 5.2 and 5.3, <why>, <cost if wrong>` "
-                       "and the ticket's links to the general spec sections.",
+                       "and the ticket's links to the general spec sections, both as lines of the draft done report. "
+                       "Check only that these lines are there: do not judge whether the links are correct, because the step 4.1 review does that.",
                        "A ticket with no plan-review rounds in either place and without form (b) fails."):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, item)
