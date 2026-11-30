@@ -498,7 +498,7 @@ class DeferredMinorsFilingRuleTest(RuleTextCase):
 
     def test_the_pr_body_lists_the_deferred_minor_findings_and_the_rulings(self):
         self.assert_in(section(self.root, 8), "The PR body lists the deferred Minor findings "
-                       "(the `deferred` lines of the `audit ledger report` block of the draft done report) "
+                       "(the Minor lines with the status `deferred` in the `audit ledger report` block of the draft done report) "
                        "and the rulings of section 7.")
 
     def test_the_step_names_who_files_for_a_main_session_task_and_for_a_worker_pr(self):

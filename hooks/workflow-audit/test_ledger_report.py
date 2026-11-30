@@ -41,12 +41,9 @@ class LedgerReportTest(LedgerCase):
         self.assertEqual(self.lines()[2], "finding A Minor a.py:1 deferred")
 
     def test_the_linked_block_is_left_out(self):
-        self.set_source()
+        self.write_ledger("src", [round_event(loop=PLAN), finding_event("P1", loop=PLAN)])
         self.write_ledger("feature", [round_event(), finding_event("A", kind="Minor"), link_event()])
         self.assertEqual(self.lines(), ["ledger report", "rounds code-review correctness: 1", "finding A Minor a.py:1 open"])
-
-    def set_source(self):
-        self.write_ledger("src", [round_event(loop=PLAN), finding_event("P1", loop=PLAN)])
 
     def test_the_same_ledger_gives_the_same_text(self):
         self.write_ledger("feature", [round_event(), finding_event("A", kind="Minor")])

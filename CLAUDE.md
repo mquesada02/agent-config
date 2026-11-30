@@ -193,7 +193,7 @@ After every `reply` to a worker, the coordinator reads the worker's terminal and
 ## 8. Git contribution
 
 Every task in a git repo ends with a PR, opened with `gh pr create` after a passing audit (section 6 step 5). A hook blocks `gh pr create` until a passing audit record exists for the pushed commit. Only the user may override a failed audit, by running `! gh pr create` themselves. Never do it from the session.
-The PR body lists the deferred Minor findings (the `deferred` lines of the `audit ledger report` block of the draft done report) and the rulings of section 7.
+The PR body lists the deferred Minor findings (the Minor lines with the status `deferred` in the `audit ledger report` block of the draft done report) and the rulings of section 7.
 Never add Claude Code attribution to commits, PRs or comments. The `attribution` setting already blanks it; remove any that still appears.
 When committing code, you must use the /smart-commits skill.
 When merging a PR, follow these rules:

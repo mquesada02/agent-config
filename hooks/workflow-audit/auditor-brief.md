@@ -25,7 +25,7 @@ The session that starts you gives you three paths and a branch name:
 
 ## The six items
 
-Evidence for every item comes from the digest, the `ledger show` output, the `sessions show` output and the draft done report. If the evidence you need is missing, the item is `fail` with an evidence text that starts with "evidence unavailable". The audit never passes on missing data.
+Evidence for every item comes from the digest, the `ledger show` output, the `sessions show` output, the `ledger report` output (L3 only) and the draft done report. If the evidence you need is missing, the item is `fail` with an evidence text that starts with "evidence unavailable". The audit never passes on missing data.
 
 - **L1.** Each finding's type matches the evidence rules of section 6 of `~/.claude/CLAUDE.md`:
   - A Blocking finding needs its evidence. A spec mismatch needs the quoted spec line, and a spec mismatch is always Blocking, whatever the reviewer called it.
