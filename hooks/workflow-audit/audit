@@ -3888,6 +3888,11 @@ ALIAS_IMPORT_FORM = GatedForm(_has_head(_alias_import_head), "gh alias import", 
                               "gh alias import is denied: the command cannot be parsed",
                               _cli_pattern("gh", GH_VALUE_OPTIONS, "alias", "import(?![\\w.-])"), _alias_import_head,
                               _has_head(_alias_import_head), "gh alias import is denied: an imported alias can hide a gated command")
+def _create_words(segment):
+    """All the command words of an `orca worktree create` segment, else None: its head for the count rule."""
+    return _command_words(segment) if _create_head(segment) else None
+
+
 # The two commands that start an agent without `worker-start`. The count rule reads their text (a wrapped form is denied, as every wrapped
 # gated form is). A create counts only when `--agent` or `--prompt` follows it, so a create with no agent is not affected; the head of a
 # create is all its words, so that this text is its own (as for `gh api`).
@@ -3898,7 +3903,7 @@ CREATE_FORM = GatedForm(_has_head(_create_head), "orca worktree create --agent",
                         "no small-dispatch record: the command cannot be parsed" + SMALL_POINTER,
                         _cli_pattern(r"(?<![\w.-])worktree", ORCA_CREATE_VALUE_OPTIONS,
                                      f"create(?![\\w.-])(?:.{{0,{API_TEXT_REACH}}}?(?:--agent|--prompt)|.{{{API_TEXT_REACH}}})"),
-                        lambda segment: _command_words(segment) if _create_head(segment) else None, pointer=SMALL_POINTER)
+                        _create_words, pointer=SMALL_POINTER)
 
 
 def _cleanup_form(segment, count_text, pattern, head, denied, deny_reason):

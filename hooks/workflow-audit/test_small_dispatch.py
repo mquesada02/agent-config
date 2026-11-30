@@ -19,8 +19,8 @@ UNCHECKED = "unchecked command form: run %s as a plain command"  # then the poin
 
 
 class SmallGateCase(GateTestCase):
-    def small_record(self, issue=7, worktree=WORK, sid=SID, **override):
-        record = {"session_id": sid, "issue": issue, "worktree": worktree, "remote_url": "x", "time": "t", "result": "pass", **override}
+    def small_record(self, issue=7, worktree=WORK, sid=SID):
+        record = {"session_id": sid, "issue": issue, "worktree": worktree, "remote_url": "x", "time": "t", "result": "pass"}
         self.write_text(f"small-dispatch-{sid}-{issue}.json", json.dumps(record))
 
     def write_text(self, name, text):
@@ -35,7 +35,10 @@ class SmallGateCase(GateTestCase):
         for command in commands:
             with self.subTest(command=command):
                 result = self.gate(command)
-                self.assert_allowed(result) if denied is None else self.assert_denied(result, denied)
+                if denied is None:
+                    self.assert_allowed(result)
+                else:
+                    self.assert_denied(result, denied)
 
 
 class AgentCreateTest(SmallGateCase):
@@ -168,7 +171,7 @@ class SmallRecordTest(AuditCase):
         self.assertEqual(self.audit("hook", "pre-tool-use", stdin=json.dumps({"session_id": SID, "tool_name": "Bash", "tool_input": {"command": command}, "cwd": self.repo})).stdout, b"")
 
     def test_gh_runs_reads_only(self):
-        self.small()
+        self.assertEqual(self.small().returncode, 0)
         with open(os.path.join(os.path.dirname(self.answers_path), "argv.jsonl")) as handle:
             calls = [json.loads(line) for line in handle]
         self.assertEqual([call[0] for call in calls], ["api", "api"])
