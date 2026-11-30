@@ -265,6 +265,25 @@ class SectionSevenTest(RuleTextCase):
                        "a plain `worker-start --worktree path:<absolute path>` into a worktree on a `research/*` branch (section 8)",
                        "A context-handoff successor of the main session runs the audit again before its next dispatch")
 
+    def test_dependent_tickets_run_in_one_chain_worker_one_ticket_at_a_time(self):
+        self.assert_in(self.text,
+                       "A ticket of a chain follows the chain rules below this list.",
+                       "A ticket is dependent when it has a blocking edge to or from another ticket of step 4.",
+                       "A chain is a set of tickets that blocking edges connect, directly or through other tickets.",
+                       "Step 5 dispatches one worker per independent ticket, as above, and one chain worker per chain.",
+                       "The coordinator gives the chain worker the tickets of its chain in blocking order, "
+                       "an order that puts each ticket after the tickets that block it.",
+                       "For each ticket, the coordinator creates the child worktree as section 10 says, based on `main`.",
+                       "The chain worker runs steps 5.1 to 5.6 for that ticket in that worktree, with absolute paths, and sends `worker_done` for that ticket.",
+                       "After the `worker_done`, the chain worker sends an Orca `ask` to the coordinator for the next ticket "
+                       "and waits for the `reply` in the foreground.",
+                       "After the owner merges the PR, the coordinator creates the worktree of the next ticket from the new `main` and sends its path in the `reply`.",
+                       "When the chain has no next ticket, the `reply` says so, and the chain worker ends.",
+                       "A failed audit or a merge conflict of one ticket stops the chain.",
+                       "does not reply with the next ticket until the owner decides.")
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 10),
+                       "- Every ticket gets its own child worktree, also in a chain (section 7 step 5).")
+
     def test_the_step_3_and_step_4_1_loops_share_one_worktree_until_the_pre_dispatch_audit_passes(self):
         rule = "The step 3 and step 4.1 plan-review loops run in one worktree"
         self.assert_in(self.text, rule, "The cleanup of that worktree waits until the pre-dispatch audit passes.")
