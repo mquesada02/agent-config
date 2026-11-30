@@ -143,6 +143,13 @@ Review caps and failed audits still stop the worker, as section 6 steps 5 and 6 
 
 **Exception:** for small tasks (estimated under ~150 changed lines, tests included), skip steps 1–5: implement directly, then run the section 6 review loop. Judge this once, for the whole task, before step 1. When the user approves a larger task for this path, the session asks with AskUserQuestion, with the approved line count in the question, and writes a `size-approval` event (section 6) with the approved size and the chosen answer as the quote. Once tickets exist, every ticket of step 4 (the tickets that `/mattpocock-skills:to-tickets` made from a map) runs steps 5.1 to 5.5, even a small one, except that steps 5.2 and 5.3 run only when the ticket changes or adds a decision that the general spec does not hold (step 5.1). A single ticket filed to track a small task is not a ticket of step 4: it follows the small-task path.
 
+**Small-task dispatch**: a session that holds several independent small issues, each open, labeled `ready-for-agent` and holding an agent brief, may run one worker per issue in parallel, with no map, spec or tickets. The pre-dispatch audit is not needed for it, and `orchestration worker-start` keeps its rule.
+- Record step, once per issue: `python3 -I ~/.claude/hooks/workflow-audit/audit record --small-dispatch --issue <n> --worktree <absolute path>`. It checks with `gh` reads that the issue is open, has the label `ready-for-agent` and has a triage brief comment (a comment that starts with the triage header and holds "## Agent Brief"). Then it writes a local record for this session.
+- Normal form, two commands with the record step between the two commands: `orca worktree create --branch <type>/<description> --issue <n> --no-parent`, then `orca agent launch --agent claude --model sonnet --worktree path:<absolute path> --prompt <text>`.
+- One-command form: `orca worktree create --branch <type>/<description> --issue <n> --agent claude --model sonnet --prompt <text>`, after the record step for `<n>`.
+- The dispatch gate denies an `orca agent launch`, and an `orca worktree create` with `--agent` or `--prompt`, unless the session has a passing pre-dispatch record or a small-dispatch record. The create needs `--issue <n>` and a record for `<n>`. The launch needs `--worktree path:<absolute path>` and a record for that path. Any other selector is denied.
+- Each worker runs the section 6 review loop and its own audit (section 6 step 5), opens the PR, and reports to the coordinator with a message. The coordinator checks the PR and gives the owner the merge command.
+
 **Specs and tickets:** publish them to the issue tracker that /mattpocock-skills:setup-matt-pocock-skills configured for the repository. If none is configured, ask the user.
 
 When implementing any task, you must do these steps in the corresponding order:
@@ -235,6 +242,7 @@ Always work inside a git worktree, for every task, including one-line fixes, non
   - /orchestration: coordinating workers and waiting for results (task DAGs, ask/reply, worker_done, escalations). The section 7 coordinator uses this.
   - A worker never ends its turn while an `ask`, a background test run or a CI watch is open (section 7).
   - /orca-cli: full handoffs, spawning agents in child worktrees, reading or sending to terminals.
+  - Several independent small issues in parallel: the small-task dispatch path of section 7.
 - Outside a git repository, ask the user before delegating to Orca workers.
 - Context is never a reason to stop:
   - Context size is never a reason to stop, to end a session, or to suggest a fresh session.
