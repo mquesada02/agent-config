@@ -229,5 +229,10 @@ class PinnedTextTest(RuleTextCase):
                        "The coordinator checks the PR and gives the owner the merge command")
         self.assertNotRegex(text[text.index("**Small-task dispatch**"):].split("\n\n")[0], r"(?m)^\d+\. ")
 
+    def test_the_one_command_form_names_the_main_checkout_as_the_record_path(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 7),
+                       "The new worktree does not exist yet, so give the main checkout of the repository as `--worktree` in the record step: "
+                       "it reads only the origin URL, and the create gate checks only `--issue`.")
+
     def test_section_eleven_points_to_the_small_task_dispatch_path(self):
         self.assert_in(section(read(ROOT_CLAUDE_MD), 11), "the small-task dispatch path of section 7")
