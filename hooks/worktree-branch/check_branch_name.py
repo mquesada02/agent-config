@@ -64,25 +64,6 @@ def load_reader():
     return load_shared().load_audit(AUDIT, "audit_for_worktree_branch")
 
 
-def option_values(arguments, name, value_options):
-    """The values of the option `name` in the arguments (`--name value` and `--name=value`). A value option takes the next word, so a
-    word that is the value of another option is no option. `--` ends the options."""
-    values, index = [], 0
-    while index < len(arguments):
-        word = arguments[index]
-        if word == "--":
-            break
-        if word == name:
-            values.append(arguments[index + 1] if index + 1 < len(arguments) else "")
-            index += 2
-        elif word.startswith(f"{name}="):
-            values.append(word[len(name) + 1:])
-            index += 1
-        else:
-            index += 2 if word in value_options else 1
-    return values
-
-
 class BranchRules:
     def __init__(self, audit):
         self.audit = audit
@@ -103,7 +84,7 @@ class BranchRules:
     def create_reason(self, arguments):
         if self.audit._is_help(arguments):
             return None
-        names = option_values(arguments, "--branch", CREATE_VALUE_OPTIONS)
+        names = self.audit._option_values(arguments, "--branch", CREATE_VALUE_OPTIONS)
         if not names:
             return f"orca worktree create has no --branch. {CREATE_NOTICE}"
         for name in names:
@@ -114,7 +95,7 @@ class BranchRules:
     def start_reason(self, words):
         """The reason for a worker-start command, from all its words (the option may sit before the subcommand words). A value that a
         variable, a substitution, a glob or a brace expansion builds could hold a new worktree name, so it is denied."""
-        values = option_values(words, "--worktree", self.audit.ORCA_VALUE_OPTIONS)
+        values = self.audit._option_values(words, "--worktree", self.audit.ORCA_VALUE_OPTIONS)
         if any(value in NEW_WORKTREES for value in values):
             return f"worker-start with a new worktree gives a hyphen name. {START_NOTICE}"
         if any(BUILT_VALUE.search(value) for value in values):
