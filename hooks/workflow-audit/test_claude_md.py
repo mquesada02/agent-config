@@ -282,7 +282,23 @@ class SectionSevenTest(RuleTextCase):
                        "A failed audit or a merge conflict of one ticket stops the chain.",
                        "does not reply with the next ticket until the owner decides.")
         self.assert_in(section(read(ROOT_CLAUDE_MD), 10),
-                       "- Every ticket gets its own child worktree, also in a chain (section 7 step 5).")
+                       "- Every ticket gets its own child worktree, also in a chain (section 7 step 5): its parent (lineage) is the coordinator's worktree, "
+                       "and its git base is the repository's default branch, not the coordinator's branch.")
+        self.assert_not_in(section(read(ROOT_CLAUDE_MD), 10), "Every Orca ticket worker gets its own child worktree")
+
+    def test_the_chain_worker_next_ticket_ask_is_outside_the_six_ask_conditions(self):
+        self.assert_in(self.text,
+                       "The next-ticket `ask` of a chain worker (the chain rules of step 5) is not a question for the owner, "
+                       "and it is outside these 6 conditions.")
+
+    def test_the_coordinator_cleans_the_merged_chain_worktrees_when_the_chain_worker_ends(self):
+        self.assert_in(self.text,
+                       "- The coordinator keeps the worktrees of the merged tickets of a chain until the chain worker ends, "
+                       "then runs the cleanup command of section 8 for each of them.",
+                       "The post-merge filing of the deferred Minor findings (section 8) does not wait.")
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 8),
+                       "Exception: the worktrees of the merged tickets of a chain stay until the chain worker ends (section 7 chain rules); "
+                       "the filing of the deferred Minor findings stays right after each merge.")
 
     def test_the_step_3_and_step_4_1_loops_share_one_worktree_until_the_pre_dispatch_audit_passes(self):
         rule = "The step 3 and step 4.1 plan-review loops run in one worktree"
