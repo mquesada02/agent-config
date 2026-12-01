@@ -24,16 +24,12 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      code: ${{ steps.filter.outputs.code || steps.push.outputs.code }}
       lockfile: ${{ steps.filter.outputs.lockfile }}
     steps:
-      - name: Check out the repo
-        if: github.event_name == 'push'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Detect changed files
         id: filter
+        if: github.event_name == 'pull_request'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           predicate-quantifier: every
@@ -44,6 +40,21 @@ jobs:
               - '!docs/**'
             lockfile:
               - 'package-lock.json'
+      - name: List changed files of a push
+        id: push
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          code=true
+          if [ -n "${BEFORE//0/}" ] && files="$(gh api --paginate "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)')" \
+            && [ -n "$files" ] && [ "$(grep -c . <<< "$files")" -lt 3000 ]; then
+            grep -qvE '\.md$|^docs/' <<< "$files" || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
   lint:
     name: Lint
     needs: changes

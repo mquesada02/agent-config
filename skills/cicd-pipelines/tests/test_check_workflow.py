@@ -252,6 +252,11 @@ class Breakers(unittest.TestCase):
     def test_the_changes_job(self):
         self.breaks("changes", "    if: needs.changes.outputs.code == 'true'\n", "", count=1)
         self.breaks("changes", "      pull-requests: read\n", "")
+        self.breaks("changes", "    steps:\n      - name: Detect changed files\n",
+                    "    steps:\n      - uses: actions/checkout@" + "0" * 40 + " # v7.0.1\n      - name: Detect changed files\n")
+        self.breaks("changes", "repos/$REPO/compare/", "repos/$REPO/commits/")
+        self.breaks("changes", "        if: github.event_name == 'pull_request'\n        uses:", "        uses:")
+        self.breaks("changes", "        if: github.event_name != 'pull_request'\n        env:", "        env:")
 
     def test_fail_fast(self):
         self.breaks("fail-fast", "fail-fast: ${{ github.event_name == 'pull_request' }}", "fail-fast: false")
