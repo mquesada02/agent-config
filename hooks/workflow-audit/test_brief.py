@@ -34,6 +34,20 @@ class BriefTextTest(unittest.TestCase):
                       "A single ticket filed to track a small task follows the small-task path: it is not judged as a ticket of step 4, "
                       "and its code-review rounds are enough.", self.l6_item())
 
+    def test_l6_passes_a_research_branch_unless_it_shows_a_sign_of_a_ticket_of_step_4(self):
+        item = self.l6_item()
+        for phrase in ("A research ticket of a map (section 7 step 1) is not a ticket of step 4.",
+                       "On a branch whose name starts with `research/`, L6 passes with the evidence \"research branch\"",
+                       "no linked block (`linked from` or `linked ledger unavailable`), "
+                       "no `plan-review-5.3` round in the own events, "
+                       "and no skip ruling `Ruling: skip steps 5.2 and 5.3`",
+                       "With such a sign, judge the branch by the rules above.",
+                       "Read the branch name with `git -C <worktree> rev-parse --abbrev-ref HEAD`",
+                       "do not trust only the branch name that the session passes",
+                       "If the command fails, apply the rules above (fail closed)."):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, item)
+
     def test_l6_passes_a_ticket_with_the_spec_form_or_the_skip_ruling_form(self):
         item = self.l6_item()
         for phrase in ("Form (a): the spec link and the plan-review rounds exist",
