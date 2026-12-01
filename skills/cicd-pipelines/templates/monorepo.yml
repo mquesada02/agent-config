@@ -52,10 +52,7 @@ jobs:
           code=true
           if [ -n "${BEFORE//0/}" ] && files="$(gh api --paginate "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[] | .filename, (.previous_filename // empty)')" \
             && [ -n "$files" ] && [ "$(grep -c . <<< "$files")" -lt 3000 ]; then
-            code=false
-            while IFS= read -r file; do
-              case "$file" in "" | *.md | docs/*) ;; *) code=true ;; esac
-            done <<< "$files"
+            grep -qvE '\.md$|^docs/' <<< "$files" || code=false
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
   lint:

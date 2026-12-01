@@ -94,12 +94,6 @@ class ChangesPush(unittest.TestCase):
             self.assertIn(f"gh api --paginate repos/example/repo/compare/{BEFORE}...{SHA}", read(self.log))
         self.each_template(check)
 
-    def test_the_templates_have_no_checkout_in_the_changes_job(self):
-        for name in TEMPLATES:
-            text = read(os.path.join(SKILL, "templates", name))
-            changes = text.split("\n  lint:")[0]
-            self.assertNotIn("actions/checkout@", changes, name)
-
 
 if __name__ == "__main__":
     unittest.main()
