@@ -1,25 +1,20 @@
 """The workflow fixtures of the eval cases that forbid COST-03 hold the `changes` job of the current templates."""
 import glob
-import json
 import os
 import subprocess
 import sys
 import unittest
 
 from skill_files import EVALS, SKILL
+from test_eval_cases import case_dir, case_names, expect_lists
 
 SCRIPT = os.path.join(SKILL, "scripts", "check_workflow.py")
 
 
 def forbidding_cost_03():
     """The paths of the `ci.yml` fixtures of each case whose `forbid` list holds COST-03."""
-    paths = []
-    for expect in sorted(glob.glob(os.path.join(EVALS, "*", "expect.json"))):
-        with open(expect, encoding="utf-8") as handle:
-            if "COST-03" in json.load(handle)["forbid"]:
-                case = os.path.dirname(expect)
-                paths += glob.glob(os.path.join(case, "repo", ".github", "workflows", "ci.yml"))
-    return paths
+    return [path for name in case_names() if "COST-03" in expect_lists(name)[1]
+            for path in glob.glob(os.path.join(case_dir(name), "repo", ".github", "workflows", "ci.yml"))]
 
 
 class EvalChangesJob(unittest.TestCase):
