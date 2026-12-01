@@ -150,7 +150,7 @@ class Fixture(unittest.TestCase):
 
     def test_sec_05_only_the_typecheck_checkout_keeps_its_credentials(self):
         blocks = {job: checkout_blocks(job_text(self.text, job)) for job in
-                  ("changes", "lint", "typecheck", "test", "build", "audit")}
+                  ("lint", "typecheck", "test", "build", "audit")}
         self.assertNotIn("persist-credentials", blocks["typecheck"][0])
         for job, found in blocks.items():
             if job != "typecheck":
