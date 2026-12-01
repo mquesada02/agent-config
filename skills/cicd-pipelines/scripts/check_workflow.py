@@ -302,6 +302,15 @@ def a_changes(wf, _):
         failures.append("changes does not use dorny/paths-filter")
     if not any(re.match(r"^\s+pull-requests:\s*read\s*$", line) for line in job):
         failures.append("changes lacks `pull-requests: read`")
+    if any("actions/checkout@" in line for line in job):
+        failures.append("changes has a checkout, so paths-filter runs git fetch on a push")
+    if not any("/compare/" in line and "gh api" in line for line in job):
+        failures.append("changes has no `gh api` compare step for a push")
+    guards = (("dorny/paths-filter@", "== 'pull_request'"), ("gh api", "!= 'pull_request'"))
+    for step in steps_of(job):
+        for marker, guard in guards:
+            if any(marker in line for line in step) and step_field(step, "if") != f"github.event_name {guard}":
+                failures.append(f"the `{marker}` step of changes lacks `if: github.event_name {guard}`")
     for name in HEAVY:
         if name in wf.jobs:
             if "changes" not in needs_of(wf.jobs[name]):
