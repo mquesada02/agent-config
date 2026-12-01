@@ -487,10 +487,19 @@ class DeferredMinorsFilingRuleTest(RuleTextCase):
                        "After the merge, the filer that section 8 names files them as an issue.\n5.")
         self.assert_not_in(section_6, "the main session for its own task, the coordinator for a worker's PR")
 
-    def test_the_audit_step_copies_the_done_report_numbers_from_the_ledger(self):
-        self.assert_in(section(self.root, 6), "It lists the deferred Minor findings. Copy the round counts of each loop phase, "
-                       "the finding ids and the status of each finding (fixed, deferred, superseded, rejected) in it "
-                       "from `audit ledger show`; do not write them from memory.")
+    def test_the_audit_step_puts_the_ledger_report_in_the_done_report_word_for_word(self):
+        self.assert_in(section(self.root, 6), "After your last ledger event, run "
+                       "`python3 -I ~/.claude/hooks/workflow-audit/audit ledger report --worktree <path>` "
+                       "and put its output in the draft done report word for word.",
+                       "the id, type, location and status of each finding (fixed, deferred, superseded, rejected)",
+                       "so the draft done report lists the deferred Minor findings through it",
+                       "Add the summary and the rulings by hand; do not write the block from memory.",
+                       "A ledger event written after the block makes L3 fail, so run the command again.")
+
+    def test_the_pr_body_lists_the_deferred_minor_findings_and_the_rulings(self):
+        self.assert_in(section(self.root, 8), "The PR body lists the deferred Minor findings "
+                       "(the Minor lines with the status `deferred` in the `audit ledger report` block of the draft done report) "
+                       "and the rulings of section 7.")
 
     def test_the_step_names_who_files_for_a_main_session_task_and_for_a_worker_pr(self):
         self.assert_in(self.rule, "the session that ran the section 6 review loop files it",

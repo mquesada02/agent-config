@@ -92,7 +92,7 @@ class SupersededS3Test(LedgerChecksCase):
 class SupersededTextTest(unittest.TestCase):
     def test_the_brief_names_the_l1_and_l3_rules(self):
         for phrase in ("A superseded finding A", "`\"by\":\"<B>\"`", "closed as fixed", "A passes only when B describes the same defect as A (the same location or the same quoted line, and a reason that covers the evidence of A)", "a chain or a cycle", "is in another loop",
-                       "A superseded finding is closed, not deferred", "separate \"superseded\" list"):
+                       "A superseded finding is closed, not deferred", "`superseded by <id>`"):
             with self.subTest(phrase):
                 self.assertIn(phrase, read_brief())
 

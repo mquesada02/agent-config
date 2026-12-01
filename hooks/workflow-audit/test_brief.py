@@ -52,6 +52,14 @@ class BriefTextTest(unittest.TestCase):
         self.assertIn("S10 results are S results, which you never write", self.full)
         self.assertIn("reason in force", self.variant.split("**L1, pre-dispatch.**", 1)[1])
 
+    def test_l3_compares_the_done_report_with_the_current_ledger_report_word_for_word(self):
+        l3 = self.full.split("- **L3.**", 1)[1].split("- **L4.**", 1)[0]
+        for phrase in ("`python3 -I ~/.claude/hooks/workflow-audit/audit ledger report --worktree <worktree>` word for word",
+                       "Run that command yourself", "exits with a status other than 0 (evidence unavailable)",
+                       "missing, changed or out of order", "`superseded by <id>`", "makes the block differ from the current output"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, l3)
+
     def test_l2_allows_the_final_phase_to_review_from_the_rebased_phase_commit(self):
         l2 = self.full.split("- **L2.**", 1)[1].split("- **L3.**", 1)[0]
         self.assertIn("After a rebase, it may review the diff from the rebased phase commit.", l2)

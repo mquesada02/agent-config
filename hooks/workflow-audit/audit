@@ -3,6 +3,7 @@
 #   audit ledger <event> --worktree <path> ...   append one validated event to the findings ledger (audit ledger --help)
 #   audit ledger link --worktree <path> --from-branch <branch> --ticket <id>   append a link to the ledger of an earlier branch of the ticket, after six checks
 #   audit ledger show --worktree <path>           print every event of the findings ledger, in order; writes nothing
+#   audit ledger report --worktree <path>         print the ledger part of the draft done report (round counts, findings with status); writes nothing
 #   audit sessions show --worktree <path>         print every block of the audited sessions, with no size cap; writes no file
 #   audit check --worktree <path> --base <branch>  print S1-S11, XC and a transcript digest of at most 28 KB; writes no file
 #   audit record --worktree <path> --base <branch> --llm <file>   re-run S1-S11 and XC, read L1-L6, write <sha>.json for the pushed tip
@@ -83,7 +84,7 @@ MAP_ISSUE = re.compile(r"[1-9][0-9]{0,8}")  # a GitHub issue number
 MAP_LINEAR_KEY = re.compile(r"[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}")  # a Linear key: team prefix, dash, number
 ORCA_COMMANDS = frozenset(("orca", "orca-ide", "orca-dev"))
 CLEANUP_COMMAND = "~/.claude/hooks/worktree-cleanup/cleanup"
-USAGE = ("usage: audit ledger <event> --worktree <path> ... | audit ledger link --worktree <path> --from-branch <branch> --ticket <id> | audit ledger show --worktree <path> | audit sessions show --worktree <path> | audit check --worktree <path> --base <branch> | audit record --worktree <path> --base <branch> --llm <file>"
+USAGE = ("usage: audit ledger <event> --worktree <path> ... | audit ledger link --worktree <path> --from-branch <branch> --ticket <id> | audit ledger show --worktree <path> | audit ledger report --worktree <path> | audit sessions show --worktree <path> | audit check --worktree <path> --base <branch> | audit record --worktree <path> --base <branch> --llm <file>"
          " | audit record --pre-dispatch --worktree <path> --map <issue> --llm <file> | audit record --small-dispatch --issue <n> --worktree <path>"
          " | audit hook pre-tool-use | audit hook session-start")
 
@@ -1400,6 +1401,7 @@ A review round is recorded with its `round` event before the findings of that ro
 origin URL and is valid; (3) it holds a plan-review-5.3 round; (4) it holds no link; (5) this ledger holds no link; (6) `gh` shows a merged PR
 for the source branch in the GitHub repository of the origin URL (one `gh` call, 20 seconds, never under the ledger lock).
 `audit ledger show --worktree <path>` prints every event of the ledger, one compact JSON line each, and writes nothing.
+`audit ledger report --worktree <path>` prints the round count of each loop phase and each finding (id, type, location, status in force, and the `by` id of a superseded one), from the own events only; it writes nothing.
 A finding line or finding-amend line holds its "quote" key when it has one; "raised":true marks a finding or amendment that the loop session raised to Blocking.
 """ % (MAX_APPROVED_LINES, ", ".join(LEDGER_LOOPS), ", ".join(PHASE_CAPS), ", ".join(f"{name} {cap}" for name, cap in PHASE_CAPS.items()))
 
@@ -1722,16 +1724,42 @@ def _ledger(argv):
     return 0
 
 
+def _ledger_report(argv):
+    """`audit ledger report --worktree <path>`: print the ledger part of the draft done report and write nothing; exit 2 when the ledger cannot be used.
+    It reads the own events only (never the linked block) and prints the same text for the same ledger."""
+    if len(argv) != 2 or argv[0] != "--worktree":
+        raise Refusal(USAGE)
+    dir_fd, branch, remote_url = _open_ledger_dir(argv[1])
+    try:
+        ledger, why, _ = _load_ledger(dir_fd, branch, remote_url)
+    finally:
+        os.close(dir_fd)
+    if ledger is None:
+        print(f"ledger unavailable: {why}")
+        return 2
+    lines = ["ledger report"]
+    lines += [f"rounds {loop} {phase}: {number}" for (loop, phase), number in ledger.rounds.items()]
+    for finding_id, entry in ledger.findings.items():
+        event, status = entry["event"], entry["status"] or "open"
+        by = f" by {entry['by']}" if entry["by"] else ""
+        lines.append(f"finding {finding_id} {event['type']} {' '.join(event['loc'].split())} {status}{by}")
+    print("\n".join(lines))
+    return 0
+
+
 def cmd_ledger(argv):
     show = argv[:1] == ["show"]
+    report = argv[:1] == ["report"]
     try:
+        if report:
+            return _ledger_report(argv[1:])
         return _ledger_show(argv[1:]) if show else _ledger(argv)
     except Refusal as refusal:
         print(refusal, file=sys.stderr)
     except Unavailable as problem:
         print(problem, file=sys.stderr)
     except Exception as error:
-        print(f"cannot {'read' if show else 'write'} the ledger: {error}", file=sys.stderr)
+        print(f"cannot {'read' if show or report else 'write'} the ledger: {error}", file=sys.stderr)
     return 2
 
 
