@@ -15,6 +15,7 @@ Each row names one record and the failure that it prevents. A failure is a crash
 | `extension` | A round past a cap with no owner decision: S5 needs the owner's words. |
 | `extension-amend` | An extension that the owner's own answer does not back: S5 reads the latest amendment. |
 | `size-approval` | A task above the small-task size with no owner decision: S5 and L5 need it. |
+| `size-approval-amend` | A size approval that no owner answer backs: S5 reads the latest amendment. |
 | `phase-commit` | A final round on the wrong diff: S6 needs the quality-phase commit, S11 the `/simplify` window. |
 | `link` | A ticket with no plan-review proof: L6 reads the linked `plan-review-5.3` block. |
 
