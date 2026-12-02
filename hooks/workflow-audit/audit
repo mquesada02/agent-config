@@ -1587,11 +1587,10 @@ def _quote_problem(loop, kind, reason, quote, raised, reviewer_texts):
 
 # Spec-gap wording (issue 1130): a Minor finding whose reason holds one of these words is usually a spec mismatch, which is Blocking.
 # Plan-review loops review a spec, so the bare word "spec" is no sign there: they use the test words only.
-SPEC_GAP_TEST_WORDS = ("no test", "untestable", "cannot be tested", "not testable")
 SPEC_GAP_WORDS = {
     CODE_REVIEW: ("spec says", "spec case", "spec line", "no test", "not tested", "untested", "untestable", "cannot be tested",
                   "does not assert", "does not check"),
-    **{loop: SPEC_GAP_TEST_WORDS for loop in LEDGER_LOOPS if loop != CODE_REVIEW},
+    **{loop: ("no test", "untestable", "cannot be tested", "not testable") for loop in PLAN_REVIEW_LOOPS},
 }
 
 
@@ -1775,8 +1774,8 @@ def _ledger_report(argv):
     for finding_id, entry in ledger.findings.items():
         event, status = entry["event"], entry["status"] or "open"
         by = f" by {entry['by']}" if entry["by"] else ""
-        override = ledger.in_force(finding_id)["not_spec_gap"]
-        override = f" not-spec-gap: {' '.join(override.split())}" if override else ""
+        why = ledger.in_force(finding_id)["not_spec_gap"]
+        override = f" not-spec-gap: {' '.join(why.split())}" if why else ""
         lines.append(f"finding {finding_id} {event['type']} {' '.join(event['loc'].split())} {status}{by}{override}")
     print("\n".join(lines))
     return 0
