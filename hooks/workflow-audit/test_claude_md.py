@@ -136,6 +136,11 @@ class SectionSixTest(RuleTextCase):
                        "To repair a skipped or misordered /simplify: write a new `phase-commit` event for the current HEAD, "
                        "check that the write succeeded, call /simplify, then run a final round (step 3) on the diff since that commit.")
 
+    def test_the_quality_phase_step_calls_simplify_only_after_the_phase_commit_write_returned(self):
+        step = re.search(r"^2\. \*\*Quality phase \(once\)\.\*\*.*?^3\. ", self.text, re.MULTILINE | re.DOTALL).group(0)
+        self.assert_in(step, "Then run /simplify once, only after the `phase-commit` write returned, in a later response and never in the "
+                       "same response as the write (audit check S11 needs this call between a `phase-commit` event and the first final round after it)")
+
     def test_a_cap_approval_is_asked_in_the_own_terminal_and_a_relayed_quote_is_repaired(self):
         self.assert_in(self.text,
                        "The session that asks the owner and writes the `extension` event asks in its own terminal with AskUserQuestion, "
