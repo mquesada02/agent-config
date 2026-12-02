@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 # Safe worktree cleanup (spec #156, ticket spec #172). Standard library only.
-#   cleanup [--skip-ownership] [--base <branch>] <worktree path>
+#   cleanup [--skip-ownership] [--closed-unmerged] [--base <branch>] <worktree path>
 # Runs checks 1 (Target), 2 (Ownership), 3 (Clean), 4 (Submodules pushed), 5 (Merged), 6 (Pushed), 7 (Main checkout) and 8 (Docker),
 # then the section 8 after-merge actions: remote branch delete, main-checkout switch and pull, `orca worktree rm --force`, local branch delete.
 # Check 5 also passes, with no merged PR, a tip that is on origin/<base> after a fetch (#300); <base> is --base or the default branch.
 # It also passes when every file the branch changes is the same on origin/<base>, or when a merged PR's head contains the tip
 # (a squash-merged coordinator PR, #787); that PR's base is then used.
 # A merged PR at the tip takes precedence: its base is used and --base is ignored.
+# --closed-unmerged (#1122) makes check 5 also pass a tip that is the head of a PR closed without a merge; that PR's base is then
+# used, the other checks and the actions are the same, and the output names the pull/<n>/head ref that keeps the commits.
+# A merged PR at the tip keeps its normal path. With no merged PR at the tip, the flag skips the on-base and containing-PR paths.
+# The flag drops unmerged work, so the session asks the owner before it uses it.
 # --base only feeds check 5, the merged check; it does not choose the switch target.
 # The main checkout returns to origin/develop when it exists, else to the default branch (#869);
 # every check that this switch and the pull need runs before the first action.
@@ -20,8 +24,9 @@ from ownership import (BRANCH_PREFIX, REMOTE, SKIP_COMMAND, anchor_worktree, bou
                        run_proof)
 
 DEVELOPMENT = "develop"
-USAGE = ("Usage: cleanup [--skip-ownership] [--base <branch>] <worktree path>\n"
-         "--base affects only the merged check (check 5). The main checkout returns to develop when origin has it, else to the default branch.")
+USAGE = ("Usage: cleanup [--skip-ownership] [--closed-unmerged] [--base <branch>] <worktree path>\n"
+         "--base affects only the merged check (check 5). The main checkout returns to develop when origin has it, else to the default branch.\n"
+         "--closed-unmerged lets check 5 pass a tip that is the head of a PR closed without a merge; the unmerged work is dropped.")
 PROTECTED = (DEVELOPMENT, "main")
 SETTLED_STATES = ("succeeded", "failed", "abandoned", "stopped")
 DEFAULT_WAIT_INTERVAL = 1.0
@@ -49,12 +54,15 @@ def seconds(name, default):
 
 def parse(argv):
     skip = False
+    closed = False
     base = None
     paths = []
     args = iter(argv)
     for arg in args:
         if arg == "--skip-ownership":
             skip = True
+        elif arg == "--closed-unmerged":
+            closed = True
         elif arg == "--base" and base is None:
             base = next(args, "")
             if not base or base.startswith("-"):
@@ -65,7 +73,7 @@ def parse(argv):
             paths.append(arg)
     if len(paths) != 1:
         return None
-    return skip, base, paths[0]
+    return skip, closed, base, paths[0]
 
 
 def worktree_paths(repo):
@@ -129,38 +137,58 @@ def check_submodules(target):
     return reasons
 
 
-def check_merged(target, branch, tip, named_base):
-    """Return (reasons, base, default, numbers). Numbers are those of the merged PRs at the tip, [] when the tip is on
-    origin/<base> with no merged PR, None when the check fails."""
+def check_merged(target, branch, tip, named_base, closed_unmerged=False):
+    """Return (reasons, base, default, numbers, closed). Numbers are those of the merged PRs at the tip, [] when the tip is on
+    origin/<base> with no merged PR, None when the check fails. With closed_unmerged and no merged PR at the tip, numbers
+    holds the PRs closed without a merge at the tip and closed is True."""
     prs = read_json(run("gh", "pr", "list", "--head", branch, "--state", "merged",
                         "--json", "number,headRefOid,baseRefName", cwd=target))
     if not isinstance(prs, list):
-        return ["Merged: could not read the merged PRs from GitHub"], None, None, None
+        return ["Merged: could not read the merged PRs from GitHub"], None, None, None, False
     matching = [pr for pr in prs if isinstance(pr, dict) and pr.get("headRefOid") == tip]
     bases = {pr.get("baseRefName") for pr in matching}
     if len(bases) > 1:
-        return ["Merged: matching PRs have different base branches, the base cannot be chosen"], None, None, None
+        return ["Merged: matching PRs have different base branches, the base cannot be chosen"], None, None, None, False
     default = default_branch(target)
     if not default:
-        return ["Merged: could not read the default branch from GitHub"], None, None, None
+        return ["Merged: could not read the default branch from GitHub"], None, None, None, False
     if bases:
-        return [], bases.pop(), default, sorted(pr["number"] for pr in matching if isinstance(pr.get("number"), int))
+        return [], bases.pop(), default, sorted(pr["number"] for pr in matching if isinstance(pr.get("number"), int)), False
+    if closed_unmerged:
+        return check_closed_unmerged(target, branch, tip, default)
     base = named_base or default
     problem = fetch_base(target, base)
     if problem is None:
         problem = ancestor_problem(target, tip, base)
         if problem and changes_on_base(target, tip, base):
-            return [], base, default, []
+            return [], base, default, [], False
     if not problem:
-        return [], base, default, []
+        return [], base, default, [], False
     containing = containing_pr_bases(target, tip)
     if containing is None:
         problem += "; the search for a merged PR that contains it failed"
     elif len(containing) > 1:
-        return ["Merged: merged PRs that contain the tip have different base branches, the base cannot be chosen"], None, None, None
+        return ["Merged: merged PRs that contain the tip have different base branches, the base cannot be chosen"], None, None, None, False
     elif containing:
-        return [], containing.pop(), default, []
-    return [f"Merged: no merged PR has the local tip {tip[:12]} as its head or contains it, and {problem}"], None, None, None
+        return [], containing.pop(), default, [], False
+    return [f"Merged: no merged PR has the local tip {tip[:12]} as its head or contains it, and {problem}"], None, None, None, False
+
+
+def check_closed_unmerged(target, branch, tip, default):
+    """Check 5 with the closed-unmerged flag: a PR closed without a merge has the tip as its head (#1122).
+    Return the tuple of check_merged, with the numbers of those PRs."""
+    prs = read_json(run("gh", "pr", "list", "--head", branch, "--state", "closed",
+                        "--json", "number,headRefOid,baseRefName,mergedAt", cwd=target))
+    if not isinstance(prs, list):
+        return ["Closed unmerged: could not read the closed PRs from GitHub"], None, None, None, False
+    matching = [pr for pr in prs if isinstance(pr, dict) and pr.get("headRefOid") == tip and not pr.get("mergedAt")
+                and isinstance(pr.get("number"), int) and isinstance(pr.get("baseRefName"), str)]
+    bases = {pr["baseRefName"] for pr in matching}
+    if not bases:
+        return [f"Closed unmerged: no PR closed without a merge has the local tip {tip[:12]} as its head"], None, None, None, False
+    if len(bases) > 1:
+        return ["Closed unmerged: matching PRs have different base branches, the base cannot be chosen"], None, None, None, False
+    return [], bases.pop(), default, sorted(pr["number"] for pr in matching), True
 
 
 def changes_on_base(target, tip, base):
@@ -375,7 +403,7 @@ def main(argv):
     if parsed is None or interval is None or limit is None:
         say(USAGE)
         return 1
-    skip, named_base, path = parsed
+    skip, closed_unmerged, named_base, path = parsed
     target = os.path.realpath(path)
     reasons, facts = check_target(target)
     if reasons:
@@ -396,7 +424,7 @@ def main(argv):
     reasons += check_clean(target)
     reasons += check_submodules(target)
     tip = git(target, "rev-parse", "HEAD").stdout.strip()
-    merged, _, default, numbers = check_merged(target, facts["branch"], tip, named_base)
+    merged, _, default, numbers, closed = check_merged(target, facts["branch"], tip, named_base, closed_unmerged)
     reasons += merged
     pushed, ref_absent = check_pushed(target, facts["branch"], tip, numbers)
     reasons += pushed
@@ -408,6 +436,8 @@ def main(argv):
     reasons += check_docker(target)
     if reasons:
         return refuse(reasons)
+    if closed:
+        say("Closed unmerged: the commits stay on GitHub at " + ", ".join(f"pull/{number}/head" for number in numbers))
     own = not run_only and (anchor is None or anchor == record["id"])
     return act(target, facts, switch_to, default, ref_absent, own, interval, limit)
 
