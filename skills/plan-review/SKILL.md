@@ -57,4 +57,5 @@ Optional in every mode: the findings ledger, as a file path. The session that ru
 - Blocking: a missing case, a contradiction, a mismatch with the source, an untestable decision. For a missing item, quote the source line that requires it.
 - Minor: wording, style, judgement calls.
 - Where your axis text labels a case, that label wins over this list. Any Blocking finding without its quoted line and what breaks is Minor, including one that your axis text labels. The source is what your source links and your axis text name, including the code or `CLAUDE.md` where your axis text says to read them.
+- In the final phase (`~/.claude/CLAUDE.md` section 7 step 3 (c)), each Minor finding also states whether it shows a requirement that no test can check, so that the loop session can apply the raise rule.
 - Report findings for your own axis only.

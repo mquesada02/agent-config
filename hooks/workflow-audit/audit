@@ -51,9 +51,10 @@ EVENT_KEYS = {
     "link": ("source", "ticket"),
 }
 # The keys that an event may hold besides its required ones, in the order they are written. An absent key means the default.
-OPTIONAL_KEYS = {"finding": ("quote", "raised"), "finding-amend": ("quote", "raised"), "status": ("by", "loop")}
+OPTIONAL_KEYS = {"finding": ("quote", "raised", "not_spec_gap"), "finding-amend": ("quote", "raised", "not_spec_gap"),
+                 "status": ("by", "loop")}
 # A status event written before it named its loop has no `loop` key and still replays; the writer (`_ledger_event`) requires it.
-FLAG_NAMES = {"reviewers": "--reviewer", "source": "--from-branch"}  # the keys whose command flag is not --<key>
+FLAG_NAMES = {"reviewers": "--reviewer", "source": "--from-branch", "not_spec_gap": "--not-spec-gap"}  # the keys whose command flag is not --<key>
 MAX_SOURCE = 255
 MAX_TICKET = 64
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -1173,6 +1174,7 @@ VALID_VALUE = {
     "lines": lambda value: type(value) is int and 1 <= value <= MAX_APPROVED_LINES,
     "quote": _plain_text(QUOTE_LIMIT, MIN_QUOTE),
     "raised": lambda value: value is True,
+    "not_spec_gap": _plain_text(QUOTE_LIMIT),
     "sha": _matches(SHA),
     "source": _plain_text(MAX_SOURCE),
     "ticket": _plain_text(MAX_TICKET),
@@ -1234,7 +1236,8 @@ class Ledger:
         An amendment states its own values: nothing is inherited from the finding or from an earlier amendment."""
         entry = self.findings[finding_id]
         source = entry["amendments"][-1] if entry["amendments"] else entry["event"]
-        return {"reason": source["reason"], "quote": source.get("quote"), "raised": "raised" in source}
+        return {"reason": source["reason"], "quote": source.get("quote"), "raised": "raised" in source,
+                "not_spec_gap": source.get("not_spec_gap")}
 
     def _check_superseding(self, finding_id, by):
         """Refuse a superseded status unless finding `finding_id` is Minor (a mistyped finding) and finding `by` exists, is another finding,
@@ -1278,6 +1281,8 @@ class Ledger:
                 raise LedgerError(f"no round event for round {event['round']} of {event['loop']} {event['phase']}")
             if "raised" in event and event["type"] != "Blocking":
                 raise LedgerError(f"finding {event['id']} is raised but not Blocking: only a Blocking finding is raised")
+            if "not_spec_gap" in event and event["type"] != "Minor":
+                raise LedgerError(f"finding {event['id']} has not_spec_gap but is not Minor: only a Minor finding takes it")
             self.findings[event["id"]] = {"event": event, "status": None, "by": None, "amendments": []}
         elif kind == "finding-amend":
             finding = self.findings.get(event["id"])
@@ -1285,6 +1290,8 @@ class Ledger:
                 raise LedgerError(f"no finding {event['id']}")
             if "raised" in event and finding["event"]["type"] != "Blocking":
                 raise LedgerError(f"finding {event['id']} is raised but not Blocking: only a Blocking finding is raised")
+            if "not_spec_gap" in event and finding["event"]["type"] != "Minor":
+                raise LedgerError(f"finding {event['id']} has not_spec_gap but is not Minor: only a Minor finding takes it")
             finding["amendments"].append(event)
         elif kind == "verdict":
             finding = self.findings.get(event["finding"])
@@ -1363,14 +1370,19 @@ events and their flags (every flag is required for its event and refused for the
   round         --loop --phase --round <n> --reviewer <agent id> (repeat for each reviewer, 1 to 20, all different;
                 each reviewer must be a subagent of the current session (CLAUDE_CODE_SESSION_ID);
                 another id is refused and nothing is written, so write the round after its reviewers ran)
-  finding       --id --loop --phase --round --loc --type --reason [--quote <1 to 500 characters>] [--raised]
+  finding       --id --loop --phase --round --loc --type --reason [--quote <1 to 500 characters>] [--raised] [--not-spec-gap <1 to 500 characters>]
+                a Minor finding whose --reason holds spec-gap wording is refused unless it has --not-spec-gap, the reason why it is no spec
+                mismatch (the report prints it, and L1 judges it); code-review loops: "spec says", "spec case", "spec line", "no test",
+                "not tested", "untested", "untestable", "cannot be tested", "does not assert", "does not check"; plan-review loops:
+                "no test", "untestable", "cannot be tested", "not testable"; --not-spec-gap is refused on a Blocking finding
                 --quote is required for a Blocking finding of a plan-review loop and for every raised finding; it must be at least 8
                 characters after normalising and appear in --reason; unless the finding is raised, it must also appear in the report text
                 (assistant text and SubagentHandback messages, never tool results) of a reviewer named in the round event, which may be a
                 subagent of any registered session; a quote that cannot be proven is refused and nothing is written
                 --raised (a bare flag, only on a Blocking finding) marks a finding that the loop session raised to Blocking itself; it
                 needs --quote, which skips the reviewer-text match
-  finding-amend --id --reason [--quote <1 to 500 characters>] [--raised]
+  finding-amend --id --reason [--quote <1 to 500 characters>] [--raised] [--not-spec-gap <1 to 500 characters>]
+                the new reason of a Minor finding gets the same spec-gap check; the amendment states its own --not-spec-gap
                 repairs the reason of the existing finding --id (an unknown id is refused); the quote rule is the one of finding, with the
                 loop, phase, round and type of that finding; --quote is required when that finding is a Blocking finding of a plan-review
                 loop or the amendment is raised; --raised is refused on a Minor finding and is never inherited; the latest amendment is in
@@ -1401,7 +1413,7 @@ A review round is recorded with its `round` event before the findings of that ro
 origin URL and is valid; (3) it holds a plan-review-5.3 round; (4) it holds no link; (5) this ledger holds no link; (6) `gh` shows a merged PR
 for the source branch in the GitHub repository of the origin URL (one `gh` call, 20 seconds, never under the ledger lock).
 `audit ledger show --worktree <path>` prints every event of the ledger, one compact JSON line each, and writes nothing.
-`audit ledger report --worktree <path>` prints the round count of each loop phase and each finding (id, type, location, status in force, and the `by` id of a superseded one), from the own events only; it writes nothing.
+`audit ledger report --worktree <path>` prints the round count of each loop phase and each finding (id, type, location, status in force, the `by` id of a superseded one, and the `--not-spec-gap` reason in force), from the own events only; it writes nothing.
 A finding line or finding-amend line holds its "quote" key when it has one; "raised":true marks a finding or amendment that the loop session raised to Blocking.
 """ % (MAX_APPROVED_LINES, ", ".join(LEDGER_LOOPS), ", ".join(PHASE_CAPS), ", ".join(f"{name} {cap}" for name, cap in PHASE_CAPS.items()))
 
@@ -1438,6 +1450,7 @@ def _ledger_event(argv):
     parser.add_argument("--lines", type=int, action=Once)
     parser.add_argument("--quote", action=Once)
     parser.add_argument("--raised", action="store_const", const=True, default=None, help="a Blocking finding that the loop session raised")
+    parser.add_argument("--not-spec-gap", dest="not_spec_gap", action=Once, help="why a Minor finding with spec-gap words is no spec mismatch")
     parser.add_argument("--sha", action=Once)
     parser.add_argument("--from-branch", dest="source", action=Once, help="the branch whose plan review this branch continues (link)")
     parser.add_argument("--ticket", action=Once, help="the ticket key (link)")
@@ -1572,6 +1585,22 @@ def _quote_problem(loop, kind, reason, quote, raised, reviewer_texts):
     return "evidence unavailable" if any(text is None for text in texts) else "quote not in reviewer text"
 
 
+# Spec-gap wording (issue 1130): a Minor finding whose reason holds one of these words is usually a spec mismatch, which is Blocking.
+# Plan-review loops review a spec, so the bare word "spec" is no sign there: they use the test words only.
+SPEC_GAP_TEST_WORDS = ("no test", "untestable", "cannot be tested", "not testable")
+SPEC_GAP_WORDS = {
+    CODE_REVIEW: ("spec says", "spec case", "spec line", "no test", "not tested", "untested", "untestable", "cannot be tested",
+                  "does not assert", "does not check"),
+    **{loop: SPEC_GAP_TEST_WORDS for loop in LEDGER_LOOPS if loop != CODE_REVIEW},
+}
+
+
+def _spec_gap_word(loop, reason):
+    """The first spec-gap word of the loop that the reason holds (case and white space ignored), or None."""
+    text = " ".join(reason.lower().split())
+    return next((word for word in SPEC_GAP_WORDS[loop] if word in text), None)
+
+
 def _round_reviewers(ledger, finding):
     """The reviewer ids of the `round` event of the loop, phase and round of a finding event, or None when the ledger holds none."""
     return next((entry["reviewers"] for _, entry in ledger.round_events
@@ -1593,6 +1622,10 @@ def _check_finding_quote(dir_fd, name, event):
         original = ledger.findings[event["id"]]["event"]
         if "raised" in event and original["type"] != "Blocking":
             raise Refusal(f"malformed event: finding {event['id']} is raised but not Blocking: only a Blocking finding is raised")
+    word = _spec_gap_word(original["loop"], event["reason"]) if original["type"] == "Minor" and "not_spec_gap" not in event else None
+    if word:
+        raise Refusal(f"finding {event['id']}: the Minor reason holds the spec-gap word {word!r}. A spec mismatch is Blocking: record it as "
+                      f"Blocking with its quoted spec line, or add --not-spec-gap \"<why>\" if it is no spec gap")
     reviewers = _round_reviewers(ledger, original)
     if reviewers is None:
         raise Refusal(f"malformed event: no round event for round {original['round']} of {original['loop']} {original['phase']}")
@@ -1742,7 +1775,9 @@ def _ledger_report(argv):
     for finding_id, entry in ledger.findings.items():
         event, status = entry["event"], entry["status"] or "open"
         by = f" by {entry['by']}" if entry["by"] else ""
-        lines.append(f"finding {finding_id} {event['type']} {' '.join(event['loc'].split())} {status}{by}")
+        override = ledger.in_force(finding_id)["not_spec_gap"]
+        override = f" not-spec-gap: {' '.join(override.split())}" if override else ""
+        lines.append(f"finding {finding_id} {event['type']} {' '.join(event['loc'].split())} {status}{by}{override}")
     print("\n".join(lines))
     return 0
 

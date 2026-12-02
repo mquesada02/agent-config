@@ -185,17 +185,17 @@ class InForceTest(AmendCase):
         ledger = load_audit()._replay(self.raw())
         entry = ledger.findings["P1"]
         self.assertEqual(len(entry["amendments"]), 2)
-        self.assertEqual(ledger.in_force("P1"), {"reason": f"{REASON} {QUOTE}", "quote": QUOTE, "raised": False})
+        self.assertEqual(ledger.in_force("P1"), {"reason": f"{REASON} {QUOTE}", "quote": QUOTE, "raised": False, "not_spec_gap": None})
         self.assertEqual((entry["status"], entry["event"]["type"], entry["event"]["loc"]), ("deferred", "Blocking", "a.py:1"))
 
     def test_without_an_amendment_the_original_is_in_force(self):
         self.finding()
-        self.assertEqual(load_audit()._replay(self.raw()).in_force("P1"), {"reason": REASON, "quote": QUOTE, "raised": False})
+        self.assertEqual(load_audit()._replay(self.raw()).in_force("P1"), {"reason": REASON, "quote": QUOTE, "raised": False, "not_spec_gap": None})
 
     def test_an_amendment_without_a_quote_leaves_no_quote_in_force(self):
         self.finding("code-review", quote=QUOTE)
         self.ok("finding-amend", *aflags(quote=None, reason="a plain reason"))
-        self.assertEqual(load_audit()._replay(self.raw()).in_force("P1"), {"reason": "a plain reason", "quote": None, "raised": False})
+        self.assertEqual(load_audit()._replay(self.raw()).in_force("P1"), {"reason": "a plain reason", "quote": None, "raised": False, "not_spec_gap": None})
 
     def test_the_raised_mark_in_force_is_the_amendments_own(self):
         self.finding(raised=True, quote="a map line")
