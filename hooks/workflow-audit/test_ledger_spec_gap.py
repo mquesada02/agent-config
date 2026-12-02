@@ -6,9 +6,11 @@ from test_ledger import ROUND, LedgerCase
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+MISSING_TEST_WORDS = ("missing test", "lacks a test", "without a test", "no unit test", "does not test", "test does not cover",
+                      "not covered by a test", "not covered by tests")
 CODE_WORDS = ("spec says", "spec case", "spec line", "no test", "not tested", "untested", "untestable", "cannot be tested",
-              "does not assert", "does not check")
-PLAN_WORDS = ("no test", "untestable", "cannot be tested", "not testable")
+              "does not assert", "does not check", *MISSING_TEST_WORDS)
+PLAN_WORDS = ("no test", "untestable", "cannot be tested", "not testable", *MISSING_TEST_WORDS)
 PLAN = "plan-review-3"
 WHY = "the note is about a style rule, not a spec line"
 
@@ -53,6 +55,11 @@ class FindingTest(SpecGapCase):
 
     def test_a_plain_minor_finding_passes(self):
         self.ok("finding", *finding("code-review", "the name is long"))
+
+    def test_a_minor_reason_about_tests_without_a_gap_phrase_passes(self):
+        for loop in ("code-review", PLAN):
+            with self.subTest(loop=loop):
+                self.ok("finding", *finding(loop, "rename the test helper", finding_id=f"T{len(loop)}"))
 
     def test_a_blocking_finding_with_spec_gap_words_passes(self):
         self.ok("finding", *finding("code-review", "spec says A and B but the test checks A", kind="Blocking"))

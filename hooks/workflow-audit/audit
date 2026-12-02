@@ -1374,7 +1374,8 @@ events and their flags (every flag is required for its event and refused for the
                 a Minor finding whose --reason holds spec-gap wording is refused unless it has --not-spec-gap, the reason why it is no spec
                 mismatch (the report prints it, and L1 judges it); code-review loops: "spec says", "spec case", "spec line", "no test",
                 "not tested", "untested", "untestable", "cannot be tested", "does not assert", "does not check"; plan-review loops:
-                "no test", "untestable", "cannot be tested", "not testable"; --not-spec-gap is refused on a Blocking finding
+                "no test", "untestable", "cannot be tested", "not testable"; both also: "missing test", "lacks a test", "without a test",
+                "no unit test", "does not test", "test does not cover", "not covered by a test", "not covered by tests"; --not-spec-gap is refused on a Blocking finding
                 --quote is required for a Blocking finding of a plan-review loop and for every raised finding; it must be at least 8
                 characters after normalising and appear in --reason; unless the finding is raised, it must also appear in the report text
                 (assistant text and SubagentHandback messages, never tool results) of a reviewer named in the round event, which may be a
@@ -1587,10 +1588,12 @@ def _quote_problem(loop, kind, reason, quote, raised, reviewer_texts):
 
 # Spec-gap wording (issue 1130): a Minor finding whose reason holds one of these words is usually a spec mismatch, which is Blocking.
 # Plan-review loops review a spec, so the bare word "spec" is no sign there: they use the test words only.
+MISSING_TEST_WORDS = ("missing test", "lacks a test", "without a test", "no unit test", "does not test", "test does not cover",
+                      "not covered by a test", "not covered by tests")
 SPEC_GAP_WORDS = {
     CODE_REVIEW: ("spec says", "spec case", "spec line", "no test", "not tested", "untested", "untestable", "cannot be tested",
-                  "does not assert", "does not check"),
-    **{loop: ("no test", "untestable", "cannot be tested", "not testable") for loop in PLAN_REVIEW_LOOPS},
+                  "does not assert", "does not check", *MISSING_TEST_WORDS),
+    **{loop: ("no test", "untestable", "cannot be tested", "not testable", *MISSING_TEST_WORDS) for loop in PLAN_REVIEW_LOOPS},
 }
 
 
