@@ -1115,7 +1115,7 @@ def _s2_local(worktree, audited, declared):
         tail = _s2_helper_tail(command, root)
         if tail is None and declared not in command:
             return False, "the `run-declared` call is not `python3 -I <the audit script> run-declared --worktree <the audited worktree>` as the last step"
-        return _s2_chain(command, declared if tail is None else tail, root, call["cwd"])
+        return _s2_chain(command, tail or declared, root, call["cwd"])
 
     def foreground_outcome(call_id, transcript):
         """None when a result or its stdout is missing or a result is an error; else False when a stdout ends with the
