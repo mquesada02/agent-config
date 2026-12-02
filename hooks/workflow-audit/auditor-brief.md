@@ -59,6 +59,8 @@ When the ledger holds a link, one more line follows the own events: `linked from
 - A `sessions unavailable` output makes each item that needs the session blocks `fail` with "evidence unavailable".
 - If the exit status is other than 0 or 2, or the file does not start with a line that is exactly `sessions` or `sessions unavailable: <why>`, each item that needs the session blocks is `fail` with an evidence text that starts with "evidence unavailable" and names the exit status and the stderr text. The stderr text is in the tool output of the command, because the file holds stdout only.
 
+A call of `python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree <path>` for the audited worktree counts for S2 as a run of the declared command, with the same rules as a direct run.
+
 A test run that the owner typed with the `!` prefix does not count for S2. The transcript holds no tool result for it, so S2 cannot see that it passed. If S2 fails for this reason, report it as it is: do not ask the owner for another `!` run, because it cannot help. The owner can still run the PR command (`gh pr create`) with the `!` prefix, which overrides a failed audit.
 
 ## The verdict file

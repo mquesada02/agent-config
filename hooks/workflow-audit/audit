@@ -87,6 +87,7 @@ ORCA_COMMANDS = frozenset(("orca", "orca-ide", "orca-dev"))
 CLEANUP_COMMAND = "~/.claude/hooks/worktree-cleanup/cleanup"
 USAGE = ("usage: audit ledger <event> --worktree <path> ... | audit ledger link --worktree <path> --from-branch <branch> --ticket <id> | audit ledger show --worktree <path> | audit ledger report --worktree <path> | audit sessions show --worktree <path> | audit check --worktree <path> --base <branch> | audit record --worktree <path> --base <branch> --llm <file>"
          " | audit record --pre-dispatch --worktree <path> --map <issue> --llm <file> | audit record --small-dispatch --issue <n> --worktree <path>"
+         " | audit run-declared --worktree <absolute path>"
          " | audit hook pre-tool-use | audit hook session-start")
 
 # The ten types of skills/smart-commits/SKILL.md.
@@ -140,6 +141,9 @@ S2_GIT_FLAGS = {"log": {"--oneline", "--stat", "--name-only", "--name-status", "
                 "status": {"-s", "--short", "-b", "--branch", "--porcelain", "--no-color"},
                 "commit": {"-q", "--quiet", "-a", "--all", "--amend", "--no-edit"}}
 S2_GIT_VALUE_FLAGS = {"commit": {"-m", "-F"}}
+# The tail `python3 -I <the audit script> run-declared --worktree <path>`: bare words only, so that nothing in it can expand.
+S2_HELPER = re.compile(r"python3 -I ([A-Za-z0-9_./:@+,~-]+) run-declared --worktree ([A-Za-z0-9_./:@+,-]+)\Z")
+S2_HELPER_SCRIPT = "~/.claude/hooks/workflow-audit/audit"
 S2_SYNTAX_CAUSE = "a step before it holds shell syntax that S2 does not accept (an expansion, a redirection, a NAME=value word, a quote left open)"
 # The suffix that hooks/redact-secrets/redact_pre.py appends to a foreground Bash call, and the line it prints on failure (#295).
 FAILED_LINE = "command-failed"
@@ -1036,6 +1040,20 @@ def _s2_chain(command, declared, root, cwd):
     return True, None
 
 
+def _s2_helper_tail(command, root):
+    """The tail of `command` when it ends with `python3 -I <the audit script> run-declared --worktree <the audited worktree>`, else None.
+    The script is `~/.claude/hooks/workflow-audit/audit` or an absolute path to the file that runs this check or to the live one."""
+    found = S2_HELPER.search(command)
+    if not found:
+        return None
+    script, folder = found.groups()
+    if script != S2_HELPER_SCRIPT:
+        live = os.path.realpath(os.path.expanduser(S2_HELPER_SCRIPT))
+        if not os.path.isabs(script) or os.path.realpath(script) not in (os.path.realpath(__file__), live):
+            return None
+    return found.group() if _s2_folder(folder, None) == root else None
+
+
 def _s2_ci(worktree, branch, remote_url, check_name):
     """(True, evidence) when the one open PR of `branch` has HEAD as its head SHA and every check run named exactly `check_name` on it
     is completed with the conclusion success (at least one); else (False, the cause). Runs `gh` once. Never raises: every error, a
@@ -1094,7 +1112,10 @@ def _s2_local(worktree, audited, declared):
         # a foreground call that the model resent with the redact_pre suffix (stacked once per resend in transcripts from before redact_pre stopped stacking it); a background call never gets it
         while not call["background"] and command.endswith(FAILED_SUFFIX):
             command = command[:-len(FAILED_SUFFIX)].strip(" \t\n")
-        return _s2_chain(command, declared, root, call["cwd"])
+        tail = _s2_helper_tail(command, root)
+        if tail is None and declared not in command:
+            return False, "the `run-declared` call is not `python3 -I <the audit script> run-declared --worktree <the audited worktree>` as the last step"
+        return _s2_chain(command, declared if tail is None else tail, root, call["cwd"])
 
     def foreground_outcome(call_id, transcript):
         """None when a result or its stdout is missing or a result is an error; else False when a stdout ends with the
@@ -1110,7 +1131,7 @@ def _s2_local(worktree, audited, declared):
             for call in transcript.calls:
                 if call["tool"] in EDIT_TOOLS and _inside(call["path"], root):
                     edits.append((call, transcript))
-                elif call["tool"] == "Bash" and declared in call["command"]:
+                elif call["tool"] == "Bash" and (declared in call["command"] or "run-declared" in call["command"]):
                     counts, cause = classified(call)
                     if counts:
                         runs.append((call, transcript, transcripts[0]))
@@ -4489,7 +4510,29 @@ def cmd_session_start():
     return 0
 
 
+def cmd_run_declared(argv):
+    """Runs the declared test command in the root folder of the worktree and returns its exit status. It never prints the command
+    text, because the text can hold a value that the redact filter masks. S2 counts a call of this command as a run of the declared one."""
+    try:
+        if len(argv) != 2 or argv[0] != "--worktree" or not os.path.isabs(argv[1]):
+            raise Refusal(USAGE)
+        declared, _ = _declared_command(argv[1])
+        if declared == "none":
+            raise Refusal("no tests declared (`none`): nothing to run")
+        import subprocess  # imported here: the hook's common path never runs a command
+
+        status = subprocess.run(["bash", "-c", declared], cwd=os.path.realpath(argv[1]), stdin=subprocess.DEVNULL).returncode
+        return status if status >= 0 else 128 - status  # a signal gives a negative status
+    except (Refusal, ValueError) as refusal:
+        print(refusal, file=sys.stderr)
+    except Exception as error:
+        print(f"cannot run the declared command: {error}", file=sys.stderr)
+    return 2
+
+
 def main(argv):
+    if argv[:1] == ["run-declared"]:
+        return cmd_run_declared(argv[1:])
     if argv[:1] == ["ledger"]:
         return cmd_ledger(argv[1:])
     if argv[:1] == ["sessions"]:
