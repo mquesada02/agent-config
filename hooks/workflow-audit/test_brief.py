@@ -150,7 +150,8 @@ class BriefTextTest(unittest.TestCase):
     def test_the_full_variant_says_round_reviewer_ids_are_checked_at_write_time_and_xc_checks_them_later(self):
         reading = self.full.split("## Reading the ledger", 1)[1].split("## Reading the sessions", 1)[0]
         for phrase in ("checked when the event is written", "not a subagent of the writing session or of another registered session of the same worktree", "XC still checks them later",
-                       "Judge no new item for this write-time check"):
+                       "Judge no new item for this write-time check",
+                       "the run time (a reviewer whose transcript spans more than 1 hour fails)"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, reading)
         self.assertGreater(reading.index("checked when the event is written"), reading.index("`extension` lines of `ledger show`"))

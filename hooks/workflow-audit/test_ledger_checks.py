@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from audit_support import (EARLY, LATE, AuditCase, edit_row, extension_event, finding_event, link_event, phase_commit_event, round_event,
+from audit_support import (EARLY, LATE, AuditCase, edit_row, event, extension_event, finding_event, link_event, phase_commit_event, round_event,
                            status_event, subagent_rows, verdict_event)
 
 FINAL = {"phase": "final"}
@@ -450,6 +450,24 @@ class CrossCheckTest(LedgerChecksCase):
         # a round event's time is the time of the write; here it is EARLY, so a subagent that starts at LATE follows round 1
         self.check(self.items(events), "XC", "pass", "2 reviewers and verifiers checked")
 
+    def test_a_reviewer_that_ran_61_minutes_fails_with_its_id_and_run_time(self):
+        self.agents(rev1=subagent_rows(run_seconds=61 * 60))
+        self.check(self.items([round_event()]), "XC", "fail", "reviewer rev1 of code-review correctness round 1: ran 61 minutes, more than the 60 minute limit")
+
+    def test_a_reviewer_that_ran_59_minutes_and_one_that_ran_exactly_60_pass(self):
+        self.agents(rev1=subagent_rows(run_seconds=59 * 60), rev2=subagent_rows(run_seconds=60 * 60))
+        self.check(self.items([round_event(reviewers=["rev1", "rev2"])]), "XC", "pass")
+
+    def test_a_retired_round_is_not_exempt_from_the_run_time(self):
+        self.agents(rev1=subagent_rows(run_seconds=61 * 60), rev2=subagent_rows(start=LATE))
+        events = [round_event(), round_event(2, reviewers=["rev2"]),
+                  event("round-retire", loop="code-review", phase="correctness", round=1, by=2)]
+        self.check(self.items(events), "XC", "fail", "reviewer rev1 of code-review correctness round 1: ran 61 minutes")
+
+    def test_a_verifier_that_ran_over_an_hour_is_not_judged_by_the_run_time(self):
+        self.agents(ver9=subagent_rows(run_seconds=61 * 60))
+        self.check(self.items([round_event(), finding_event("I1"), verdict_event("I1", "ver9")]), "XC", "pass")
+
     def test_an_id_that_is_not_in_a_transcript_fails(self):
         self.check(self.items([round_event(reviewers=["rev1", "ghost"])]), "XC", "fail", "reviewer ghost of code-review correctness round 1: not a subagent")
 
@@ -501,6 +519,17 @@ class CrossCheckTest(LedgerChecksCase):
         events = [round_event(), round_event(2, reviewers=["rev2"])]
         self.check(self.items(events), "XC", "fail", "evidence unavailable: no readable start time")
         self.check(self.items([round_event(reviewers=["rev2"])]), "XC", "pass")
+
+    def test_a_row_with_no_readable_time_does_not_move_the_end_of_the_run(self):
+        rows = subagent_rows(run_seconds=61 * 60)
+        del rows[-1]["timestamp"]
+        self.agents(rev1=rows)
+        self.check(self.items([round_event()]), "XC", "pass")
+        rows = subagent_rows(run_seconds=61 * 60)
+        rows.append({**rows[0], "type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "x"}]}})
+        del rows[-1]["timestamp"]
+        self.agents(rev1=rows)
+        self.check(self.items([round_event()]), "XC", "fail", "ran 61 minutes")
 
     def test_unreadable_transcripts_fail(self):
         os.unlink(os.path.join(self.runtime, "sessions.jsonl"))

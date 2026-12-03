@@ -20,7 +20,9 @@ import re
 import shlex
 import sys
 from collections import namedtuple
+from datetime import timedelta
 
+MAX_REVIEWER_RUN = timedelta(hours=1)  # XC: a reviewer whose transcript spans more than this (first to last user or assistant row) is "not run"
 FOLDER_NAME = "claude-workflow-audit"
 CONTEXT_HANDOFF_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "context-handoff")
 GIT_TIMEOUT_SECONDS = 20
@@ -463,6 +465,7 @@ class Transcript:
         self.model_events = []  # in row order: ("assistant", message.model or None) and ("fallback", row) for each system row with subtype model_fallback; only S7 reads them
         self.start = None    # the time of the first user or assistant row, None when it has no readable time
         self.start_seen = False
+        self.end = None      # the latest readable time of the user and assistant rows, None when none is readable; only XC reads it
 
 
 def _check_version(row, where):
@@ -527,6 +530,11 @@ def _read_row(transcript, index, row):
             transcript.start = _instant(row.get("timestamp"), where)
         except Unavailable:
             pass  # a ledger check that needs the start time reports it as unavailable
+    try:
+        moment = _instant(row.get("timestamp"), where)
+        transcript.end = moment if transcript.end is None else max(transcript.end, moment)
+    except Unavailable:
+        pass  # a row with no readable time does not move the end; XC judges the run time only when the start is readable
     message = row.get("message")
     if not isinstance(message, dict):
         raise Unavailable(f"missing message in {where}")
@@ -2227,7 +2235,9 @@ def check_s6(worktree, ledger, base_branch):
 
 
 def check_xc(ledger, agents, problem):
-    """Returns (passed, evidence): every reviewer and verifier is a Sonnet subagent that started after the previous round of its loop."""
+    """Returns (passed, evidence): every reviewer and verifier is a Sonnet subagent that started after the previous round of its loop, and no
+    reviewer ran longer than MAX_REVIEWER_RUN. A `round-retire` event does not exempt a round from the run time. A reviewer with no readable
+    start time is skipped by the run-time check; the start-time check above reports it where a lower bound applies."""
     if agents is None:
         return False, problem
     by_loop = {}
@@ -2277,6 +2287,16 @@ def check_xc(ledger, agents, problem):
                 failures.append(f"{label}: evidence unavailable: no readable start time")
             elif not transcript.start > low:
                 failures.append(f"{label}: started before the previous round of its loop")
+    for events in by_loop.values():
+        for event in events:
+            for agent in event["reviewers"]:
+                transcript = agents.get(agent)
+                if transcript is None or transcript.start is None:
+                    continue  # the other checks above report an unknown agent; an unreadable start keeps the current result
+                span = transcript.end - transcript.start
+                if span > MAX_REVIEWER_RUN:
+                    failures.append(f"reviewer {agent} of {event['loop']} {event['phase']} round {event['round']}: ran "
+                                    f"{int(span.total_seconds() // 60)} minutes, more than the {int(MAX_REVIEWER_RUN.total_seconds() // 60)} minute limit")
     if failures:
         return False, _truncate_lines(failures)
     return True, f"{len(checks)} reviewers and verifiers checked"

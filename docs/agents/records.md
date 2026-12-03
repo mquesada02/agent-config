@@ -42,7 +42,7 @@ Each row names one record and the failure that it prevents. A failure is a crash
 | S9 | A Bash command with a recursive delete. |
 | S10 | A Blocking finding whose quote is not in the evidence. |
 | S11 | A quality phase with no `/simplify` call. |
-| XC | A reviewer or verifier that is not a Sonnet subagent, or that started before the previous round. |
+| XC | A reviewer or verifier that is not a Sonnet subagent, or that started before the previous round. A reviewer whose transcript spans more than 1 hour. |
 
 ## Items that the auditor judges
 
