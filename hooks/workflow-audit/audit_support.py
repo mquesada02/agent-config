@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AUDIT = os.path.join(HERE, "audit")
@@ -113,14 +114,19 @@ LATE = "9999-01-01T00:00:00.000Z"  # after every ledger event
 SONNET = "claude-sonnet-5-5"
 
 
-def subagent_rows(model=SONNET, start=EARLY, version=VERSION, extra_models=()):
-    """The rows of a synthetic subagent transcript: a prompt row at `start`, then one assistant row per model."""
+def subagent_rows(model=SONNET, start=EARLY, version=VERSION, extra_models=(), run_seconds=0):
+    """The rows of a synthetic subagent transcript: a prompt row at `start`, then one assistant row per model. With `run_seconds`, a last
+    assistant row follows that many seconds after `start`."""
     rows = [{"type": "user", "timestamp": start, "version": version, "message": {"role": "user", "content": "prompt"}}]
     for name in (model, *extra_models):
         message = {"content": [{"type": "text", "text": "report"}]}
         if name is not None:
             message["model"] = name
         rows.append({"type": "assistant", "timestamp": start, "version": version, "message": message})
+    if run_seconds:
+        last = datetime.fromisoformat(start.replace("Z", "+00:00")) + timedelta(seconds=run_seconds)
+        rows.append({"type": "assistant", "timestamp": last.isoformat(), "version": version,
+                     "message": {"model": model, "content": [{"type": "text", "text": "report"}]}})
     return rows
 
 

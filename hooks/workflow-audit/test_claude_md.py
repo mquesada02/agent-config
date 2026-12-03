@@ -115,8 +115,14 @@ class SectionSixTest(RuleTextCase):
                        "The Standards axis reports broken written rules only.",
                        "A Blocking finding keeps its evidence rule above.",
                        "A reviewer reports every finding that a written rule backs. No number limits Minor or Blocking findings.",
-                       'A reviewer that fails or returns no report is "not run", never a reviewer with zero findings.',
-                       "The loop session starts it again before it writes the `round` event. The `round` event lists only reviewers that reported.")
+                       'A reviewer that fails or returns no report, or that ran longer than 1 hour (from its first to its last transcript entry) '
+                       'even when it returned a report, is "not run", never a reviewer with zero findings.',
+                       "The loop session starts it again before it writes the `round` event. The `round` event lists only reviewers that reported.",
+                       "For each new deny, guard, alarm, log group, check or runbook block, the Standards axis finds its siblings outside the diff "
+                       "(the existing blocks of the same kind for the same resource) and compares their verbs, resource forms, guards and tests. "
+                       "A difference with no stated reason is a finding.",
+                       "A spec decision that conflicts with a written rule of `CLAUDE.md`, an ADR or a repo doc is a finding. "
+                       "The Spec axis quotes both lines. It is Blocking with both quotes as evidence.")
         self.assertGreater(self.text.index("Reviewer rules."), self.text.index("- **Fixer**"))
         self.assertLess(self.text.index("Reviewer rules."), self.text.index("Ledger: the loop session"))
 
