@@ -254,7 +254,14 @@ class Launch:
             f"{cli} orchestration worker-start --task {shlex.quote(self.task)} --retry-of {shlex.quote(self.dispatch)}"
             f" --worktree {shlex.quote('path:' + self.worktree)} --terminal {new}"
         )
-        return clean(f"1) {stop}; 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): {abandon}, then {close}; 3) {start}")
+        settled_start = f"{cli} orchestration worker-start --spec-file <brief file> --worktree {shlex.quote('path:' + self.worktree)} --terminal {new}"
+        settled = (
+            "; if step 1 returns alreadySettled=true (the Task is settled, normal for a chain worker after its worker_done; worker-start --retry-of then fails with task_not_startable),"
+            f" skip steps 2 and 3: run {close}, then start a new Task with {settled_start}"
+            f" (write the brief file first: it points to {self.quoted_handoff} and to the worker's own brief; this form needs a passing pre-dispatch record in the coordinator session,"
+            " because the plain --retry-of exemption of the dispatch gate does not cover it)"
+        )
+        return clean(f"1) {stop}; 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): {abandon}, then {close}; 3) {start}{settled}")
 
     def manual_text(self):
         command = "cd " + shlex.quote(self.cwd) + " && " + shlex.join(self.claude + [self.prompt_without_handle()])

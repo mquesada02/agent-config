@@ -1220,6 +1220,11 @@ class WorkerTestCase(LaunchTestCase):
             f"1) {cli} orchestration worker-stop --dispatch {DISPATCH}; 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): "
             f"{cli} orchestration worker-abandon --dispatch {DISPATCH}, then {cli} terminal close --terminal {OLD_HANDLE}; "
             f"3) {cli} orchestration worker-start --task {TASK} --retry-of {DISPATCH} --worktree {shlex.quote('path:' + worktree)} --terminal {successor}"
+            "; if step 1 returns alreadySettled=true (the Task is settled, normal for a chain worker after its worker_done; worker-start --retry-of then fails with task_not_startable),"
+            f" skip steps 2 and 3: run {cli} terminal close --terminal {OLD_HANDLE}, then start a new Task with"
+            f" {cli} orchestration worker-start --spec-file <brief file> --worktree {shlex.quote('path:' + worktree)} --terminal {successor}"
+            f" (write the brief file first: it points to {self.quoted_handoff} and to the worker's own brief; this form needs a passing pre-dispatch record in the coordinator session,"
+            " because the plain --retry-of exemption of the dispatch gate does not cover it)"
         )
 
     def worker_prompt(self):
@@ -1606,6 +1611,17 @@ class WorkerManualCaseTest(WorkerTestCase):
         self.assertEqual(self.names(), ["status"])
         self.assertIn("--terminal <new handle>", text)  # the placeholder is inserted unquoted
         self.assertIn("$ORCA_TERMINAL_HANDLE", text)
+
+    def test_the_settled_task_branch(self):
+        self.scenario["status"] = reply({"app": {"running": False}, "runtime": {"reachable": True}})
+        _, text = self.worker_launch()
+        retry = f"worker-start --task {TASK} --retry-of {DISPATCH} --worktree {shlex.quote('path:' + self.cwd)} --terminal <new handle>"
+        settled = f"worker-start --spec-file <brief file> --worktree {shlex.quote('path:' + self.cwd)} --terminal <new handle>"
+        self.assertIn("2) if step 1 returns stop_unknown", text)
+        self.assertIn(retry + "; if step 1 returns alreadySettled=true", text)
+        self.assertIn(f"skip steps 2 and 3: run orca terminal close --terminal {OLD_HANDLE}, then start a new Task with orca orchestration {settled}", text)
+        self.assertIn("needs a passing pre-dispatch record in the coordinator session", text)
+        self.assertEqual(text.count("--terminal <new handle>"), 2)  # the placeholder is inserted unquoted
 
     def test_a_cwd_that_orca_does_not_manage(self):
         elsewhere = os.path.join(self.root, "elsewhere")
