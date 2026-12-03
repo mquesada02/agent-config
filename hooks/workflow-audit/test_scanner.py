@@ -106,6 +106,23 @@ class MaskSubstitutionsTest(unittest.TestCase):
         self.assertEqual(audit.split_command("x \\\n#c"), [["x"], "\n"])
 
 
+class TrailingBackslashTest(unittest.TestCase):
+    """Issue 1171: bash reads a lone backslash at the end of the text as a literal; shlex raised on it."""
+
+    def test_a_lone_backslash_at_the_end_is_a_literal(self):
+        self.assertEqual(audit.split_command("echo b\\"), [["echo", "b\\"]])
+        self.assertEqual(audit.split_command("echo \\\\"), [["echo", "\\"]])
+
+    def test_a_backtick_body_that_ends_in_a_backslash_is_split(self):
+        items = audit.split_command('echo "\\\\`b\\\\`"', lambda body: body)
+        self.assertEqual(items[1:], ["(", ["b\\"], ")"])
+
+    def test_an_unclosed_quote_or_backtick_still_raises(self):
+        for text in ('echo "a\\', "echo 'a\\", 'echo "\\\\`b\\\\`', "echo `b\\\\"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                audit.split_command(text, lambda body: body)
+
+
 class NormalFormsTest(unittest.TestCase):
     def test_the_first_form_is_the_plain_normalisation(self):
         for text in ("git  branch", "bash -c 'git >\"my f\" branch'", "echo \"a b\" 'c d' \\\nx"):

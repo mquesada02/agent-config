@@ -408,6 +408,16 @@ class S9SubstitutionTest(S9Case):
     def test_an_unclosed_backtick_is_clean(self):
         self.assert_clean(["echo `rm -rf x"])
 
+    def test_an_escaped_backtick_inside_double_quotes_is_split_and_judged(self):
+        # Bash reads the body of "\\`b\\`" as `b\`: a lone backslash at the end of a body is a literal. Issue 1171.
+        python_command = 'python3 -I -c "\nnew=\'\'\'    for name in [\n        \\"a\\", \\"\\\\`b\\\\`\\",\n    ] {\n    }\'\'\'\nopen(p,\'w\').write(new)\n" && cargo test'
+        self.assert_clean([python_command, 'echo "\\\\`b\\\\`" && cargo test'])
+        self.assert_flagged(['echo "\\\\`rm -rf x\\\\`" && cargo test'])
+
+    def test_an_unclosed_double_quote_after_an_escaped_backtick_is_unavailable(self):
+        self.register_session("s1", [self.edit(), bash_row('echo "\\\\`b\\\\` && rm -rf x', "b1", 2)])
+        self.assert_item(self.items()["S9"], "fail", "s1.jsonl: row 2: evidence unavailable: cannot split the command")
+
     def test_an_unclosed_dollar_paren_is_unavailable(self):
         self.register_session("s1", [self.edit(), bash_row("echo $(rm -rf x", "b1", 2)])
         self.assert_item(self.items()["S9"], "fail", "s1.jsonl: row 2: evidence unavailable: cannot split the command")

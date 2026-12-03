@@ -19,7 +19,7 @@ import os
 import re
 import shlex
 import sys
-from collections import namedtuple
+from collections import deque, namedtuple
 
 FOLDER_NAME = "claude-workflow-audit"
 CONTEXT_HANDOFF_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "context-handoff")
@@ -3333,6 +3333,12 @@ class _ExpandingWord(str):
 
 
 def _tokens(text):
+    try:
+        last = deque(_units(text), maxlen=1)
+    except (ValueError, RecursionError):  # an unclosed unit: shlex gives its own result
+        last = None
+    if last and last[0][0] == "escape" and last[0][2] - last[0][1] == 1:
+        text += "\\"  # bash reads a lone backslash at the end of the text (a backtick body such as `b\\` is `b\`) as a literal; shlex raises on it
     lexer = shlex.shlex(text, posix=True, punctuation_chars="".join(sorted(SEPARATOR_CHARS)))
     lexer.whitespace_split = True
     lexer.whitespace = " \t\r"  # a newline is a separator, not whitespace
