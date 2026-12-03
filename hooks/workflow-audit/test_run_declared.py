@@ -8,6 +8,7 @@ from test_transcripts import TranscriptCase
 
 HIDDEN = "hidden-value-7f3a"
 HELPER = "python3 -I {audit} run-declared --worktree {wt}"
+MENTION = 'orca orchestration send --body "Re-ran the audit run-declared helper"'  # a call that only says the word
 
 
 class RunDeclaredTest(TranscriptCase):
@@ -104,20 +105,17 @@ class S2HelperTest(TranscriptCase):
                          "a `cd <the worktree root> &&` step before it is allowed")
 
     def test_a_refused_helper_run_keeps_its_cause_before_a_call_that_only_mentions_the_word(self):
-        mention = 'orca orchestration send --body "Re-ran the audit run-declared helper"'
         os.mkdir(os.path.join(self.tmp, "other"))
-        rows = [*self.ran("cd {other} && " + HELPER, call_id="b1", seconds=20), *self.ran(mention, call_id="b2", seconds=30)]
+        rows = [*self.ran("cd {other} && " + HELPER, call_id="b1", seconds=20), *self.ran(MENTION, call_id="b2", seconds=30)]
         self.assert_item(self.s2(*rows), "S2", "fail", "other than the audited worktree")
 
     def test_a_refused_direct_run_keeps_its_cause_before_a_later_mention(self):
-        mention = 'orca orchestration send --body "Re-ran the audit run-declared helper"'
         os.mkdir(os.path.join(self.wt, "sub"))
-        rows = [*self.ran("make test", call_id="b1", seconds=20, cwd=os.path.join(self.wt, "sub")), *self.ran(mention, call_id="b2", seconds=30)]
+        rows = [*self.ran("make test", call_id="b1", seconds=20, cwd=os.path.join(self.wt, "sub")), *self.ran(MENTION, call_id="b2", seconds=30)]
         self.assert_item(self.s2(*rows), "S2", "fail", "root folder of the audited worktree")
 
     def test_with_only_mention_calls_the_cause_is_the_mention_cause(self):
-        mention = 'orca orchestration send --body "Re-ran the audit run-declared helper"'
-        self.assert_item(self.s2(*self.ran(mention)), "S2", "fail", "the `run-declared` call is not `python3 -I")
+        self.assert_item(self.s2(*self.ran(MENTION)), "S2", "fail", "the `run-declared` call is not `python3 -I")
 
     def test_a_helper_run_before_the_last_edit_or_with_an_error_status_fails(self):
         self.setUp()
