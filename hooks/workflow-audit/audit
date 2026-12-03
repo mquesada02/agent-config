@@ -2293,10 +2293,10 @@ def check_xc(ledger, agents, problem):
                 transcript = agents.get(agent)
                 if transcript is None or transcript.start is None:
                     continue  # the other checks above report an unknown agent; an unreadable start keeps the current result
-                if transcript.end - transcript.start > MAX_REVIEWER_RUN:
+                span = transcript.end - transcript.start
+                if span > MAX_REVIEWER_RUN:
                     failures.append(f"reviewer {agent} of {event['loop']} {event['phase']} round {event['round']}: ran "
-                                    f"{int((transcript.end - transcript.start).total_seconds() // 60)} minutes, more than the "
-                                    f"{int(MAX_REVIEWER_RUN.total_seconds() // 60)} minute limit")
+                                    f"{int(span.total_seconds() // 60)} minutes, more than the {int(MAX_REVIEWER_RUN.total_seconds() // 60)} minute limit")
     if failures:
         return False, _truncate_lines(failures)
     return True, f"{len(checks)} reviewers and verifiers checked"
