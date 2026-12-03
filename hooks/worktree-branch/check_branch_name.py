@@ -29,7 +29,7 @@ BRANCH_NAME = re.compile(r"(?:feat|feature|fix|bugfix|hotfix|release|chore|resea
 # The value options of `orca worktree create` (from `orca worktree create --help`) and the global ones.
 CREATE_VALUE_OPTIONS = frozenset(f"--{name}" for name in (
     "environment", "pairing-code", "repo", "project", "host", "project-host-setup", "name", "agent", "prompt", "model", "effort", "surface",
-    "retry-launch", "retry-request", "base-branch", "branch", "reference", "reference-site", "issue", "pr", "linear-issue", "gitlab-issue", "gitlab-mr",
+    "retry-launch", "base-branch", "branch", "reference", "reference-site", "issue", "pr", "linear-issue", "gitlab-issue", "gitlab-mr",
     "comment", "setup", "parent-worktree", "parent-environment"))
 NEW_WORKTREES = ("new-child", "new-top-level")
 CLI_VARIABLES = ("$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}")
