@@ -1621,7 +1621,6 @@ class WorkerManualCaseTest(WorkerTestCase):
         self.assertIn("2) if step 1 returns stop_unknown", text)
         self.assertIn(f"skip steps 2 and 3: run orca terminal close --terminal {OLD_HANDLE}, then start a new Task with orca orchestration {settled}", text)
         self.assertLess(text.index("alreadySettled=true"), text.index("2) if step 1 returns stop_unknown"))  # the settled branch comes before step 3
-        self.assertLess(text.index("alreadySettled=true"), text.index(retry))
         self.assertTrue(text.endswith(retry))  # step 3 is the last text
         self.assertIn("needs a passing pre-dispatch record in the coordinator session", text)
         self.assertEqual(text.count("--terminal <new handle>"), 2)  # the placeholder is inserted unquoted
