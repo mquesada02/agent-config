@@ -1225,7 +1225,11 @@ class WorkerTestCase(LaunchTestCase):
             " because the plain --retry-of exemption of the dispatch gate does not cover it);"
             " 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): "
             f"{cli} orchestration worker-abandon --dispatch {DISPATCH}, then {cli} terminal close --terminal {OLD_HANDLE}; "
-            f"3) {cli} orchestration worker-start --task {TASK} --retry-of {DISPATCH} --worktree {shlex.quote('path:' + worktree)} --terminal {successor}"
+            f"3) {cli} orchestration worker-start --task {TASK} --retry-of {DISPATCH} --worktree {shlex.quote('path:' + worktree)} --terminal {successor};"
+            f" if step 3 fails with agent_unconfigured, or the successor terminal has exited: run {cli} terminal close --terminal {successor},"
+            f" then start the worker again with {cli} orchestration worker-start --task {TASK} --retry-of {DISPATCH} --worktree {shlex.quote('path:' + worktree)}"
+            f" --agent claude --model {shlex.quote('claude-sonnet-5-5[1m]')},"
+            f" then send the new worker a message with the handoff path {self.quoted_handoff} (--task and --spec-file cannot be used together)"
         )
 
     def worker_prompt(self):
@@ -1621,9 +1625,17 @@ class WorkerManualCaseTest(WorkerTestCase):
         self.assertIn("2) if step 1 returns stop_unknown", text)
         self.assertIn(f"skip steps 2 and 3: run orca terminal close --terminal {OLD_HANDLE}, then start a new Task with orca orchestration {settled}", text)
         self.assertLess(text.index("alreadySettled=true"), text.index("2) if step 1 returns stop_unknown"))  # the settled branch comes before step 3
-        self.assertTrue(text.endswith(retry))  # step 3 is the last text
+        self.assertIn(f"3) orca orchestration {retry};", text)  # step 3 is unchanged; only the dead-successor branch follows it
         self.assertIn("needs a passing pre-dispatch record in the coordinator session", text)
-        self.assertEqual(text.count("--terminal <new handle>"), 2)  # the placeholder is inserted unquoted
+        self.assertEqual(text.count("--terminal <new handle>"), 3)  # the placeholder is inserted unquoted
+
+    def test_the_dead_successor_branch(self):
+        self.scenario["status"] = reply({"app": {"running": False}, "runtime": {"reachable": True}})
+        _, text = self.worker_launch()
+        fresh = f"worker-start --task {TASK} --retry-of {DISPATCH} --worktree {shlex.quote('path:' + self.cwd)} --agent claude --model"
+        self.assertIn("if step 3 fails with agent_unconfigured, or the successor terminal has exited: run orca terminal close --terminal <new handle>, then start the worker again with orca orchestration " + fresh, text)
+        self.assertIn("then send the new worker a message with the handoff path", text)
+        self.assertLess(text.index("3) orca orchestration worker-start"), text.index("if step 3 fails with agent_unconfigured"))
 
     def test_a_cwd_that_orca_does_not_manage(self):
         elsewhere = os.path.join(self.root, "elsewhere")

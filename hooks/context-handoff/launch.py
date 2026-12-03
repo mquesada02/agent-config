@@ -261,7 +261,17 @@ class Launch:
             f" (write the brief file first: it points to {self.quoted_handoff} and to the worker's own brief; this form needs a passing pre-dispatch record in the coordinator session,"
             " because the plain --retry-of exemption of the dispatch gate does not cover it);"
         )
-        return clean(f"1) {stop};{settled} 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): {abandon}, then {close}; 3) {start}")
+        model = shlex.quote(self.model) if self.model else "<model>"
+        successor_close = f"{cli} terminal close --terminal {new}"
+        fresh_start = (
+            f"{cli} orchestration worker-start --task {shlex.quote(self.task)} --retry-of {shlex.quote(self.dispatch)}"
+            f" --worktree {shlex.quote('path:' + self.worktree)} --agent claude --model {model}"
+        )
+        dead = (
+            f" if step 3 fails with agent_unconfigured, or the successor terminal has exited: run {successor_close}, then start the worker again with {fresh_start},"
+            f" then send the new worker a message with the handoff path {self.quoted_handoff} (--task and --spec-file cannot be used together)"
+        )
+        return clean(f"1) {stop};{settled} 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): {abandon}, then {close}; 3) {start};{dead}")
 
     def manual_text(self):
         command = "cd " + shlex.quote(self.cwd) + " && " + shlex.join(self.claude + [self.prompt_without_handle()])
