@@ -1275,6 +1275,11 @@ class WorkerSuccessTest(WorkerTestCase):
         self.assertEqual(self.option(self.call("orchestration worker-show"), "--dispatch"), DISPATCH)
         self.assertEqual(self.read("launch"), f"started\n{status} {text}\n")
 
+    def test_the_worker_successor_terminal_is_kept_open(self):
+        # Orca closes the terminals that a worker created without --keep-open when the worker is released, about 2 minutes after its worker_done.
+        self.worker_launch()
+        self.assertIn("--keep-open", self.call("terminal create")["argv"])
+
     def test_worker_show_asks_for_the_full_record(self):
         self.worker_launch()
         self.assertIn("--full", self.call("orchestration worker-show")["argv"])
