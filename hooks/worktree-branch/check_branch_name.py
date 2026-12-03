@@ -30,7 +30,7 @@ BRANCH_NAME = re.compile(r"(?:feat|feature|fix|bugfix|hotfix|release|chore|resea
 CREATE_VALUE_OPTIONS = frozenset(f"--{name}" for name in (
     "environment", "pairing-code", "repo", "project", "host", "project-host-setup", "name", "agent", "prompt", "model", "effort", "surface",
     "retry-launch", "base-branch", "branch", "reference", "reference-site", "issue", "pr", "linear-issue", "gitlab-issue", "gitlab-mr",
-    "comment", "setup", "parent-worktree", "parent-environment"))
+    "comment", "setup", "parent-worktree", "parent-environment", "retry-request"))
 NEW_WORKTREES = ("new-child", "new-top-level")
 CLI_VARIABLES = ("$ORCA_CLI_COMMAND", "${ORCA_CLI_COMMAND}")
 GATED_TEXT = re.compile(r"worker-start|worktree\W+create")
