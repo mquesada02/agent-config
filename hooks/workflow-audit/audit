@@ -3496,7 +3496,7 @@ GH_API_VALUE_OPTIONS = frozenset(("-X", "--method", "-f", "-F", "--field", "--ra
 ORCA_CREATE_VALUE_OPTIONS = frozenset(f"--{name}" for name in (
     "environment", "pairing-code", "repo", "project", "host", "project-host-setup", "name", "agent", "prompt", "model", "effort", "surface",
     "retry-launch", "base-branch", "branch", "reference", "reference-site", "issue", "pr", "linear-issue", "gitlab-issue", "gitlab-mr",
-    "comment", "setup", "parent-worktree", "parent-environment"))
+    "comment", "setup", "parent-worktree", "parent-environment", "retry-request"))
 LAUNCH_PATH_VALUE_OPTIONS = frozenset(f"--{name}" for name in ("agent", "model", "effort", "prompt", "surface", "retry-launch"))
 ORCA_LAUNCH_VALUE_OPTIONS = LAUNCH_PATH_VALUE_OPTIONS | {"--environment", "--pairing-code", "--worktree"}
 LAUNCH_FLAGS = frozenset(("--focus", "--json"))

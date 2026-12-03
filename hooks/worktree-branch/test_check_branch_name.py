@@ -46,6 +46,11 @@ class BranchNameTest(unittest.TestCase):
                 self.assertIsNotNone(reason(command))
         self.assertIn("no --branch", reason(CREATE))
 
+    def test_retry_request_value_is_no_branch(self):
+        self.assertIsNone(reason(f"{CREATE} --retry-request r1 --branch fix/a"))
+        self.assertIsNone(reason(f"{CREATE} --retry-request --branch --branch fix/a"))
+        self.assertIn("no --branch", reason(f"{CREATE} --retry-request --branch") or "")
+
     def test_every_branch_is_checked(self):
         self.assertIsNotNone(reason(f"{CREATE} --branch fix/a --branch Bad"))
         self.assertIsNone(reason(f"{CREATE} --branch fix/a --branch chore/b"))
