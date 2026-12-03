@@ -774,6 +774,27 @@ class SectionSixteenTest(RuleTextCase):
         self.assert_in(self.text, "continue with your own task", "If the config problem blocks it, say so in your report and ask the owner how to go on")
 
 
+class WorkerHandoverAllowRuleTest(RuleTextCase):
+    """Issue #1165: the auto mode allow entry of the worker handover covers the settled-Task start form, with strict conditions."""
+
+    def setUp(self):
+        with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as handle:
+            entries = [entry for entry in json.load(handle)["autoMode"]["allow"] if entry.startswith("Orca Worker Handover:")]
+        self.assertEqual(len(entries), 1)
+        self.entry = entries[0]
+
+    def test_the_entry_lists_the_settled_task_start_form(self):
+        self.assert_in(self.entry, "`orchestration worker-start --spec-file <file> --worktree path:<path> --terminal <handle>`")
+
+    def test_the_settled_task_start_has_its_conditions(self):
+        self.assert_in(self.entry, "the escalation lists it, a `worker-stop` result in the same session holds `alreadySettled=true` for that Dispatch, "
+                       "the worktree and terminal values are those of the escalation, and the spec file is one that the coordinator wrote itself.")
+
+    def test_the_existing_conditions_stay(self):
+        self.assert_in(self.entry, "The escalation must appear in a tool result of the coordinator's own Orca mailbox",
+                       "Each command must match the escalation exactly", "never a placeholder such as `<new handle>`")
+
+
 class IssueFilingAllowRuleTest(RuleTextCase):
     """Ticket #665: the auto mode allow entry that lets a session file the issues of sections 8 and 16."""
 
