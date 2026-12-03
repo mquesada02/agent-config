@@ -1019,10 +1019,11 @@ def _s2_after_cause(after):
     return "more text follows the declared command"
 
 
-def _s2_chain(command, declared, root, cwd):
+def _s2_chain(command, declared, root, cwd, helper=False):
     """(True, None) when `command` (without the redact_pre suffix) ends with the declared command as the last step of a chain of `&&`
     steps that are all on the S2 list, and the chain runs it in the audited worktree; else (False, the cause). The exit code of such
-    a chain is the exit code of the declared command, because a failed step stops it."""
+    a chain is the exit code of the declared command, because a failed step stops it. With `helper` the last step is the `run-declared`
+    helper, which runs the declared command in the worktree root whatever the folder of the shell, so the final folder is not checked."""
     if not command.endswith(declared):
         return False, _s2_after_cause(command[command.find(declared) + len(declared):])
     before = command[:-len(declared)].rstrip(" \t")
@@ -1034,10 +1035,12 @@ def _s2_chain(command, declared, root, cwd):
             current, cause = _s2_step(step, root, current)
             if cause:
                 return False, cause
+    if helper:
+        return True, None
     if not _s2_in_worktree(current, root):
         return False, "it does not run in the audited worktree"
-    if os.path.realpath(current) != root:
-        return False, "it does not run in the root folder of the audited worktree"  # a run from a subfolder may run fewer tests
+    if os.path.realpath(current) != root:  # a run from a subfolder may run fewer tests
+        return False, "it does not run in the root folder of the audited worktree (a `cd <the worktree root> &&` step before it is allowed)"
     return True, None
 
 
@@ -1115,8 +1118,10 @@ def _s2_local(worktree, audited, declared):
             command = command[:-len(FAILED_SUFFIX)].strip(" \t\n")
         tail = _s2_helper_tail(command, root)
         if tail is None and declared not in command:
-            return False, "the `run-declared` call is not `python3 -I <the audit script> run-declared --worktree <the audited worktree>` as the last step"
-        return _s2_chain(command, tail or declared, root, call["cwd"])
+            # a call that holds the helper form anywhere in its text is a run attempt; a call that only says the word is a mention
+            return False, "the `run-declared` call is not `python3 -I <the audit script> run-declared --worktree <the audited worktree>` as the last step", S2_HELPER.search(command) is not None
+        counts, cause = _s2_chain(command, tail or declared, root, call["cwd"], helper=tail is not None)
+        return counts, cause, True
 
     def foreground_outcome(call_id, transcript):
         """None when a result or its stdout is missing or a result is an error; else False when a stdout ends with the
@@ -1133,11 +1138,11 @@ def _s2_local(worktree, audited, declared):
                 if call["tool"] in EDIT_TOOLS and _inside(call["path"], root):
                     edits.append((call, transcript))
                 elif call["tool"] == "Bash" and (declared in call["command"] or "run-declared" in call["command"]):
-                    counts, cause = classified(call)
+                    counts, cause, attempt = classified(call)
                     if counts:
                         runs.append((call, transcript, transcripts[0]))
                     else:
-                        refused.append(cause)
+                        refused.append((attempt, cause))
     later = 0
     for run, transcript, main in runs:
         if not all(_is_after(run, transcript, edit, edit_transcript) for edit, edit_transcript in edits):
@@ -1151,7 +1156,9 @@ def _s2_local(worktree, audited, declared):
         if outcome:
             return True, f"declared command ran after the last of {len(edits)} edits"
     if not runs:
-        return False, "the declared command did not run" + (f" as declared: {refused[-1]}" if refused else "")
+        # the cause of the last real run attempt; the cause of the last mention only when no attempt exists
+        causes = [cause for attempt, cause in refused if attempt] or [cause for _, cause in refused]
+        return False, "the declared command did not run" + (f" as declared: {causes[-1]}" if causes else "")
     if not later:
         return False, "the declared command ran only before the last edit"
     return False, "the declared command ran after the last edit but failed or did not finish"

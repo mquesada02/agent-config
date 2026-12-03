@@ -79,6 +79,46 @@ class S2HelperTest(TranscriptCase):
         for notice, verdict in ((notification_user_row("b1"), "pass"), (notification_user_row("b1", status="failed", code=1), "fail")):
             self.each((HELPER,), lambda template: [*self.ran(template, background=True), notice], verdict)
 
+    def test_a_helper_run_counts_from_any_shell_folder(self):
+        for cwd in ("{other}", "/", "{wt}/sub"):
+            for background, notices in ((False, ()), (True, (notification_user_row("b1"),))):
+                with self.subTest(cwd=cwd, background=background):
+                    self.setUp()
+                    os.mkdir(os.path.join(self.tmp, "other"))
+                    self.assert_item(self.s2(*self.ran(HELPER, cwd=self.fill(cwd), background=background), *notices), "S2", "pass")
+
+    def test_a_helper_run_after_a_cd_to_the_worktree_counts_from_any_shell_folder(self):
+        self.each(("cd {wt} && " + HELPER, "git -C {wt} status && " + HELPER), lambda template: self.ran(template, cwd="/"), "pass")
+
+    def test_a_step_before_a_helper_run_keeps_its_rule_whatever_the_shell_folder(self):
+        for template, cause in (("cd {other} && " + HELPER, "other than the audited worktree"), ("echo hi && " + HELPER, "not allowed"),
+                                ("git status && " + HELPER, "does not run in the audited worktree")):
+            with self.subTest(command=template):
+                self.setUp()
+                os.mkdir(os.path.join(self.tmp, "other"))
+                self.assert_item(self.s2(*self.ran(template, cwd="/")), "S2", "fail", cause)
+
+    def test_a_direct_run_outside_the_root_fails_and_its_cause_names_the_cd_step(self):
+        os.mkdir(os.path.join(self.wt, "sub"))
+        self.assert_item(self.s2(*self.ran("make test", cwd=os.path.join(self.wt, "sub"))), "S2", "fail",
+                         "a `cd <the worktree root> &&` step before it is allowed")
+
+    def test_a_refused_helper_run_keeps_its_cause_before_a_call_that_only_mentions_the_word(self):
+        mention = 'orca orchestration send --body "Re-ran the audit run-declared helper"'
+        os.mkdir(os.path.join(self.tmp, "other"))
+        rows = [*self.ran("cd {other} && " + HELPER, call_id="b1", seconds=20), *self.ran(mention, call_id="b2", seconds=30)]
+        self.assert_item(self.s2(*rows), "S2", "fail", "other than the audited worktree")
+
+    def test_a_refused_direct_run_keeps_its_cause_before_a_later_mention(self):
+        mention = 'orca orchestration send --body "Re-ran the audit run-declared helper"'
+        os.mkdir(os.path.join(self.wt, "sub"))
+        rows = [*self.ran("make test", call_id="b1", seconds=20, cwd=os.path.join(self.wt, "sub")), *self.ran(mention, call_id="b2", seconds=30)]
+        self.assert_item(self.s2(*rows), "S2", "fail", "root folder of the audited worktree")
+
+    def test_with_only_mention_calls_the_cause_is_the_mention_cause(self):
+        mention = 'orca orchestration send --body "Re-ran the audit run-declared helper"'
+        self.assert_item(self.s2(*self.ran(mention)), "S2", "fail", "the `run-declared` call is not `python3 -I")
+
     def test_a_helper_run_before_the_last_edit_or_with_an_error_status_fails(self):
         self.setUp()
         self.assert_item(self.s2(*self.ran(HELPER, call_id="b0", seconds=5), edit_first=False), "S2", "fail", "only before the last edit")
