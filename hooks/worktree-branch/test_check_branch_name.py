@@ -49,7 +49,6 @@ class BranchNameTest(unittest.TestCase):
     def test_retry_request_value_is_no_branch(self):
         self.assertIsNone(reason(f"{CREATE} --retry-request r1 --branch fix/a"))
         self.assertIsNone(reason(f"{CREATE} --retry-request --branch --branch fix/a"))
-        self.assertIsNotNone(reason(f"{CREATE} --retry-request --branch"))
         self.assertIn("no --branch", reason(f"{CREATE} --retry-request --branch") or "")
 
     def test_every_branch_is_checked(self):
