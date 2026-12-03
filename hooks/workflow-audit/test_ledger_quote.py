@@ -27,7 +27,7 @@ def result_text_row(text, seconds=0):
 
 
 def reviewed(*rows):
-    return [*subagent_rows()[:1], *rows]
+    return [*subagent_rows(start=stamp(0))[:1], *rows]  # the prompt row starts the run at the time the other rows count from, so XC sees a short run
 
 
 def flags(finding_id="P1", loop=PLAN, kind="Blocking", reason=REASON, quote=QUOTE, raised=False, number="1"):
