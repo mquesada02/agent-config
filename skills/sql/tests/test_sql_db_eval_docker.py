@@ -9,6 +9,9 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 DB_EVAL = os.path.join(SKILL, "evals", "db", "db_eval.py")
+sys.path.insert(0, os.path.dirname(DB_EVAL))
+
+import db_eval as eval_module  # noqa: E402
 PG_RUN = os.path.join(SKILL, "scripts", "pg_run.py")
 RULES_SOURCE = os.path.join(SKILL, "evals", "db", "cases", "plan-select", "repo", "docs", "agents", "sql.md")
 ORIGIN = "https://example.invalid/eval/sql-db-case.git"
@@ -76,6 +79,7 @@ class DbEvalDockerTest(unittest.TestCase):
         cls.state = os.path.join(cls._tmp.name, "state")
         cls.volumes_before = dangling_volumes()
         cls.addClassCleanup(db_eval, "teardown", "--state", cls.state)
+        cls.addClassCleanup(eval_module.install_exit_handlers(lambda: db_eval("teardown", "--state", cls.state)))
         started = db_eval("setup", "--state", cls.state)
         if started.returncode != 0:
             raise RuntimeError(f"db_eval setup failed: {started.stderr}")
@@ -161,6 +165,7 @@ class DbEvalTeardownDockerTest(unittest.TestCase):
             state = os.path.join(root, "state")
             volumes_before = dangling_volumes()
             self.addCleanup(db_eval, "teardown", "--state", state)
+            self.addCleanup(eval_module.install_exit_handlers(lambda: db_eval("teardown", "--state", state)))
             self.assertEqual(db_eval("setup", "--state", state).returncode, 0)
             with open(os.path.join(state, "state.json"), encoding="utf-8") as handle:
                 names = set(json.load(handle)["containers"].values())
