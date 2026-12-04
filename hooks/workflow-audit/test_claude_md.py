@@ -162,7 +162,8 @@ class SectionSixTest(RuleTextCase):
                        "After your last commit, run the declared test command alone, exactly as written, in the root folder of the worktree. "
                        "Nothing goes before it except allowed `cd` or `git` steps joined by `&&`, and nothing goes after it. "
                        "A background run (`run_in_background`) with no redirect counts. Instead of typing the declared command, you may run "
-                       "`python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree <path>` in the same alone form. Push the branch.",
+                       "`python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree <path>` in the same alone form, with `<path>` as the literal "
+                       "absolute path of the worktree (S2 reads the command text and expands no shell variable such as `$PWD`). Push the branch.",
                        "~/.claude/hooks/workflow-audit/auditor-brief.md",
                        "Give it the worktree path, the path of the draft done report, the path of the verdict file and the PR target "
                        "(the base branch of the PR).",
