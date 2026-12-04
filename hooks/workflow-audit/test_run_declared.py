@@ -48,7 +48,6 @@ class RunDeclaredTest(TranscriptCase):
                 self.assertEqual(self.audit("run-declared", *args).returncode, 2)
         self.assertFalse(os.path.exists(os.path.join(self.wt, "marker.txt")))
 
-
     def test_the_usage_text_says_the_worktree_is_a_literal_absolute_path(self):
         result = self.audit()
         self.assertEqual(result.returncode, 2)
