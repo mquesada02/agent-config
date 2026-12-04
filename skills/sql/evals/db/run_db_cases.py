@@ -22,7 +22,7 @@ as --disabled) and `judge` (the file name of a rubric in this folder: one `claud
 the explanation and the fix text of the final message, and prints "JUDGE <case>#<n>: <score>/5 <reason>", or
 "JUDGE <case>#<n>: not scored (<reason>)"; a JUDGE line never changes a PASS or FAIL line or the exit code). The login of `claude` comes from the real HOME (a temp HOME has
 no login); the driver writes nothing there. The teardown runs once, in a finally block, on every exit path
-(also SIGTERM and Ctrl-C). Needs docker and psql on PATH (pg_run runs psql on the host).
+(also SIGTERM, SIGHUP and Ctrl-C). Needs docker and psql on PATH (pg_run runs psql on the host).
 The default of --out is a new temp folder, printed at the start; it holds the transcripts and snapshots.
 Before it starts anything, the driver reads the db-expect.json of every selected case: a malformed `bash` or
 `final` key is one line on stderr (`run_db_cases: <case>: <message>`) and exit code 2.
