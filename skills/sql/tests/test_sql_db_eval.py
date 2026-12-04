@@ -81,7 +81,13 @@ def spit(path, text):
         handle.write(text)
 
 
-NEEDS_TOMLLIB = unittest.skipIf(sys.version_info < (3, 11), "allowlist.py needs tomllib (Python 3.11 or newer)")
+def dead_pid():
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    return gone.pid
+
+
+NEEDS_TOMLLIB =unittest.skipIf(sys.version_info < (3, 11), "allowlist.py needs tomllib (Python 3.11 or newer)")
 
 
 class TempTest(unittest.TestCase):
@@ -191,9 +197,7 @@ class SetupTest(TempTest):
             self.assertTrue(args[args.index("--name") + 1].startswith(f"sqlskill-dbeval-{os.getpid()}-"), args)
 
     def test_a_setup_removes_only_the_containers_of_runs_that_no_longer_exist(self):
-        gone = subprocess.Popen([sys.executable, "-c", "pass"])
-        gone.wait()
-        dead, live = gone.pid, os.getpid()
+        dead, live = dead_pid(), os.getpid()
         kept = [f"sqlskill-dbeval-{live}-abcd1234-13", f"sqlskill-pgrun-{live}-abcd1234-18",
                 "sqlskill-other-%d-abcd1234-13" % dead, f"sqlskill-dbeval-{dead}-notahex1-13",
                 f"sqlskill-dbeval-{dead}-abcd1234-17", f"x-sqlskill-dbeval-{dead}-abcd1234-13", "postgres"]
@@ -207,9 +211,7 @@ class SetupTest(TempTest):
                         [entry["args"][0] for entry in self.log()].index("run"))
 
     def test_a_setup_that_cannot_list_or_remove_the_leftovers_starts_no_container(self):
-        gone = subprocess.Popen([sys.executable, "-c", "pass"])
-        gone.wait()
-        spit(os.path.join(self.work, "containers"), f"sqlskill-dbeval-{gone.pid}-abcd1234-13")
+        spit(os.path.join(self.work, "containers"), f"sqlskill-dbeval-{dead_pid()}-abcd1234-13")
         for env, message in (({"FAKE_PS_FAIL": "1"}, "cannot list"), ({"FAKE_RM_FAIL": "1"}, "cannot remove")):
             with self.subTest(env=env):
                 proc = self.db_eval("setup", "--state", self.state, env=env)
