@@ -9,6 +9,7 @@ import sys
 import unittest
 
 from audit_support import (EARLY, HERE, SONNET, VERSION, AuditCase, bash_row, edit_row, result_row, stamp, subagent_rows)
+from test_rejected_calls import error_row
 
 OPUS = "claude-opus-5-5"
 UNAVAILABLE = "evidence unavailable"
@@ -472,9 +473,7 @@ DELETE_DENY = ("PreToolUse:Bash hook error: Blocked by ~/.claude/hooks/deny-recu
 
 def deny_row(call_id, seconds, text=DELETE_DENY, is_error=True, as_list=False):
     """The result row that Claude Code writes for a call that the PreToolUse hook denied."""
-    row = result_row(call_id, seconds, is_error=is_error, stdout=None)
-    row["message"]["content"][0]["content"] = [{"type": "text", "text": text}] if as_list else text
-    return row
+    return error_row(call_id, seconds, text=text, is_error=is_error, as_list=as_list)
 
 
 class S9DeniedCallTest(S9Case):
