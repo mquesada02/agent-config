@@ -90,7 +90,7 @@ ORCA_COMMANDS = frozenset(("orca", "orca-ide", "orca-dev"))
 CLEANUP_COMMAND = "~/.claude/hooks/worktree-cleanup/cleanup"
 USAGE = ("usage: audit ledger <event> --worktree <path> ... | audit ledger link --worktree <path> --from-branch <branch> --ticket <id> | audit ledger show --worktree <path> | audit ledger report --worktree <path> | audit sessions show --worktree <path> | audit check --worktree <path> --base <branch> | audit record --worktree <path> --base <branch> --llm <file>"
          " | audit record --pre-dispatch --worktree <path> --map <issue> --llm <file> | audit record --small-dispatch --issue <n> --worktree <path>"
-         " | audit run-declared --worktree <absolute path>"
+         " | audit run-declared --worktree <literal absolute path>"
          " | audit hook pre-tool-use | audit hook session-start")
 
 # The ten types of skills/smart-commits/SKILL.md.
@@ -147,6 +147,13 @@ S2_GIT_VALUE_FLAGS = {"commit": {"-m", "-F"}}
 # The tail `python3 -I <the audit script> run-declared --worktree <path>`: bare words only, so that nothing in it can expand.
 S2_HELPER = re.compile(r"python3 -I ([A-Za-z0-9_./:@+,~-]+) run-declared --worktree ([A-Za-z0-9_./:@+,-]+)\Z")
 S2_HELPER_SCRIPT = "~/.claude/hooks/workflow-audit/audit"
+# A helper call anywhere in a command, with the word after `--worktree`: S2 checks that the word is a literal absolute path (S2 never expands a variable).
+S2_HELPER_CALL = re.compile(r"python3 -I \S+ run-declared --worktree (\S+)")
+# A word that is not a literal absolute path: it does not start with `/` (a relative path, `~`, a quote) or it holds an expansion. A word that
+# starts with `/` and has only punctuation attached (`/wt>log`) is a literal path with other trouble, so it keeps the generic cause.
+S2_HELPER_NONLITERAL = re.compile(r"(?!/)|.*[$`]", re.DOTALL)
+S2_HELPER_FOLDER_CAUSE = ("the `run-declared` call does not name the audited worktree as a literal absolute path "
+                          "(the helper needs the path itself: a shell variable such as $PWD is not expanded)")
 S2_SYNTAX_CAUSE = "a step before it holds shell syntax that S2 does not accept (an expansion, a redirection, a NAME=value word, a quote left open)"
 # The suffix that hooks/redact-secrets/redact_pre.py appends to a foreground Bash call, and the line it prints on failure (#295).
 FAILED_LINE = "command-failed"
@@ -1126,6 +1133,8 @@ def _s2_local(worktree, audited, declared):
             command = command[:-len(FAILED_SUFFIX)].strip(" \t\n")
         tail = _s2_helper_tail(command, root)
         if tail is None and declared not in command:
+            if any(S2_HELPER_NONLITERAL.match(word) for word in S2_HELPER_CALL.findall(command)):
+                return False, S2_HELPER_FOLDER_CAUSE, True
             # a call that holds the helper form anywhere in its text is a run attempt; a call that only says the word is a mention
             return False, "the `run-declared` call is not `python3 -I <the audit script> run-declared --worktree <the audited worktree>` as the last step", S2_HELPER.search(command) is not None
         counts, cause = _s2_chain(command, tail or declared, root, call["cwd"], helper=tail is not None)

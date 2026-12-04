@@ -49,6 +49,12 @@ class RunDeclaredTest(TranscriptCase):
         self.assertFalse(os.path.exists(os.path.join(self.wt, "marker.txt")))
 
 
+    def test_the_usage_text_says_the_worktree_is_a_literal_absolute_path(self):
+        result = self.audit()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("audit run-declared --worktree <literal absolute path>", result.stderr.decode())
+
+
 class S2HelperTest(TranscriptCase):
     def fill(self, template):
         """`template` with {wt}, {audit} and {other} replaced; the worktree is new after each setUp."""
@@ -116,6 +122,34 @@ class S2HelperTest(TranscriptCase):
 
     def test_with_only_mention_calls_the_cause_is_the_mention_cause(self):
         self.assert_item(self.s2(*self.ran(MENTION)), "S2", "fail", "the `run-declared` call is not `python3 -I")
+
+    def test_a_helper_call_with_a_non_literal_worktree_gets_its_own_cause_after_a_redirected_run(self):
+        cause = "does not name the audited worktree as a literal absolute path"
+        for word in ("$PWD", '"$PWD"', "~/x", "$(pwd)", "`pwd`", "${PWD}", "{wt}$X", ".", "wt", "../wt", '"{wt}"'):
+            for prefix in ("", "cd {wt} && "):
+                with self.subTest(word=word, prefix=prefix):
+                    self.setUp()
+                    template = prefix + HELPER.replace("{wt}", word)
+                    rows = [*self.ran("make test > out.txt", call_id="b1", seconds=20), *self.ran(template, call_id="b2", seconds=30)]
+                    self.assert_item(self.s2(*rows), "S2", "fail", cause)
+
+    def test_a_non_literal_helper_call_alone_gets_its_own_cause_and_never_passes(self):
+        self.assert_item(self.s2(*self.ran(HELPER.replace("{wt}", "$PWD"))), "S2", "fail", "does not name the audited worktree as a literal absolute path")
+
+    def test_a_literal_helper_call_after_a_non_literal_one_passes(self):
+        rows = [*self.ran(HELPER.replace("{wt}", "$PWD"), call_id="b1", seconds=20), *self.ran(HELPER, call_id="b2", seconds=30)]
+        self.assert_item(self.s2(*rows), "S2", "pass")
+
+    def test_a_helper_call_with_a_bad_form_but_a_literal_worktree_keeps_its_current_cause(self):
+        self.assert_item(self.s2(*self.ran(HELPER + " extra")), "S2", "fail", "the `run-declared` call is not `python3 -I")
+
+    def test_a_literal_worktree_with_attached_punctuation_keeps_the_generic_cause(self):
+        for suffix in (">log", ";echo done", "|tail"):
+            with self.subTest(suffix=suffix):
+                self.setUp()
+                items = self.s2(*self.ran(HELPER + suffix))
+                self.assert_item(items, "S2", "fail", "the `run-declared` call is not `python3 -I")
+                self.assertNotIn("literal absolute path", items["S2"]["evidence"])
 
     def test_a_helper_run_before_the_last_edit_or_with_an_error_status_fails(self):
         self.setUp()
