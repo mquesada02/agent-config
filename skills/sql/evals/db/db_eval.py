@@ -21,8 +21,12 @@ cases run as their scaffold script: it copies CASE_FOLDER/repo into the working 
 origin, and writes the same three files at the default paths under $HOME (it refuses to run when HOME is
 not set). It starts no container. `around` runs setup, a snapshot of each version, COMMAND (with the
 variable DBEVAL_STATE set to the state folder), a snapshot of each version, grader G on each version, and
-the teardown in a finally block (also on SIGTERM and Ctrl-C). Its exit code is the numeric maximum of the
-exit codes of COMMAND, of G and of the teardown (143 or 130 after a signal).
+the teardown in a finally block (also on SIGTERM, SIGHUP and Ctrl-C). Its exit code is the numeric maximum of
+the exit codes of COMMAND, of G and of the teardown (143, 129 or 130 after a signal).
+A run that nothing can stop cleanly (SIGKILL) leaves its containers. The next `setup` removes them with
+`docker rm -fv`: a container is a leftover only when its name is `sqlskill-dbeval-` or `sqlskill-pgrun-`, then
+the PID of its owner, and that PID is not a running process. The owner of the containers of the command `setup`
+is the parent process of `setup`, because `setup` ends at once and the containers stay for later commands.
 Exit code of the other commands: 0 ok, 1 failure (a message on stderr), 2 usage error.
 """
 import argparse
@@ -48,6 +52,8 @@ KEY = "example.invalid/eval/sql-db-case"
 ORIGIN = f"https://{KEY}.git"
 ALLOWED = ("app-pg13", "app-pg18", "app-badpw", "app-wronghost")
 STATE_FILE = "state.json"
+# sqlskill-dbeval-<pid>-<8 hex>-<version> (this file) and sqlskill-pgrun-<pid>-<8 hex>-<version> (the pg_run Docker tests)
+LEFTOVER_NAME = re.compile(r"sqlskill-(?:dbeval|pgrun)-(\d{1,7})-[0-9a-f]{8}-(?:" + "|".join(VERSIONS) + ")")
 READY_SECONDS = 120
 START_SECONDS = 300
 
@@ -136,14 +142,39 @@ def wait_ready(name, canaries):
     raise Failure(f"{name} was not ready in {READY_SECONDS} seconds")
 
 
-def setup(state):
+def process_exists(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True  # the process exists and belongs to another user
+    return True
+
+
+def remove_leftovers():
+    """Remove the containers (and their volumes) of runs that were killed before their cleanup."""
+    listing = docker("ps", "-a", "--format", "{{.Names}}")
+    if listing.returncode != 0:
+        raise Failure("cannot list the docker containers")
+    for name in listing.stdout.split():
+        match = LEFTOVER_NAME.fullmatch(name)
+        if match and not process_exists(int(match.group(1))):
+            removed = docker("rm", "-fv", name)
+            if removed.returncode != 0 and "No such container" not in removed.stderr:
+                raise Failure(f"cannot remove the leftover container {name}")
+
+
+def setup(state, owner_pid=None):
+    """owner_pid is the process whose end makes the containers leftovers (this process when it is None)."""
     check_state_argument(state)
     info = docker("info", timeout=30)
     if info.returncode != 0:
         raise Failure("the docker daemon does not answer docker info")
+    remove_leftovers()
     canaries = load_canaries()
     os.makedirs(state, exist_ok=True)
-    tag = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    tag = f"{owner_pid or os.getpid()}-{uuid.uuid4().hex[:8]}"
     names = {version: f"sqlskill-dbeval-{tag}-{version}" for version in VERSIONS}
     files = [os.path.join(state, "pg_service.conf"), os.path.join(state, "pgpass"),
              os.path.join(state, "xdg", "sql-skill", "allowlist.toml")]
@@ -265,18 +296,35 @@ class Stopped(BaseException):
         self.code = code
 
 
+def install_handlers(handler):
+    """Set handler(signum, frame) for SIGTERM, SIGINT and SIGHUP. Returns the function that puts the old ones back."""
+    previous = {number: signal.signal(number, handler) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+
+    def restore():
+        for number, old in previous.items():
+            signal.signal(number, old)
+
+    return restore
+
+
 def install_stop_handlers():
-    """Make SIGTERM and SIGINT raise Stopped. Returns the function that puts the old handlers back."""
+    """Make SIGTERM, SIGINT and SIGHUP raise Stopped. Returns the function that puts the old handlers back."""
     def stop(signum, _frame):
         raise Stopped(128 + signum)
 
-    previous = {number: signal.signal(number, stop) for number in (signal.SIGTERM, signal.SIGINT)}
+    return install_handlers(stop)
 
-    def restore():
-        for number, handler in previous.items():
-            signal.signal(number, handler)
 
-    return restore
+def install_exit_handlers(cleanup):
+    """For a process that cannot catch Stopped (a test run): on SIGTERM, SIGINT or SIGHUP run cleanup(), then exit
+    with 128 + the signal number. Returns the function that puts the old handlers back."""
+    def stop(signum, _frame):
+        try:
+            cleanup()
+        finally:
+            os._exit(128 + signum)
+
+    return install_handlers(stop)
 
 
 def around(state, command, sequences_may_differ):
@@ -329,7 +377,7 @@ def main(argv):
         parser.error(f"{args.action} needs --{', --'.join(needs)}" + (" and -- COMMAND" if args.action == "around" else ""))
     try:
         if args.action == "setup":
-            setup(args.state)
+            setup(args.state, os.getppid())  # this process ends at once; the containers stay for the caller
         elif args.action == "teardown":
             return teardown(args.state)
         elif args.action == "snapshot":

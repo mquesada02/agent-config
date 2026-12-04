@@ -37,7 +37,11 @@ if verb == "run":
 log()
 if verb == "info":
     sys.exit(1 if os.environ.get("FAKE_INFO_FAIL") else 0)
-if verb == "port":
+if verb == "ps":
+    if os.environ.get("FAKE_PS_FAIL"):
+        sys.exit(1)
+    print(read("containers", ""))
+elif verb == "port":
     print("127.0.0.1:" + ("40013" if args[1].endswith("-13") else "40018"))
 elif verb == "rm":
     if os.environ.get("FAKE_RM_FAIL"):
@@ -180,6 +184,38 @@ class SetupTest(TempTest):
         self.assertTrue(all(name.startswith("sqlskill-dbeval-") for name in removed))
         self.assertFalse(os.path.exists(os.path.join(self.state, "state.json")))
         self.assertFalse(os.path.exists(os.path.join(self.state, "pgpass")))
+
+    def test_the_containers_of_the_setup_command_belong_to_its_parent_process(self):
+        self.assertEqual(self.db_eval("setup", "--state", self.state).returncode, 0)
+        for args in self.verbs("run"):
+            self.assertTrue(args[args.index("--name") + 1].startswith(f"sqlskill-dbeval-{os.getpid()}-"), args)
+
+    def test_a_setup_removes_only_the_containers_of_runs_that_no_longer_exist(self):
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        dead, live = gone.pid, os.getpid()
+        kept = [f"sqlskill-dbeval-{live}-abcd1234-13", f"sqlskill-pgrun-{live}-abcd1234-18",
+                "sqlskill-other-%d-abcd1234-13" % dead, f"sqlskill-dbeval-{dead}-notahex1-13",
+                f"sqlskill-dbeval-{dead}-abcd1234-17", f"x-sqlskill-dbeval-{dead}-abcd1234-13", "postgres"]
+        leftovers = [f"sqlskill-dbeval-{dead}-abcd1234-13", f"sqlskill-pgrun-{dead}-abcd1234-18"]
+        spit(os.path.join(self.work, "containers"), "\n".join(kept[:3] + leftovers + kept[3:]))
+        proc = self.db_eval("setup", "--state", self.state)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(self.verbs("rm"), [["rm", "-fv", name] for name in leftovers])
+        # the leftovers go before the first new container starts
+        self.assertLess([entry["args"][0] for entry in self.log()].index("rm"),
+                        [entry["args"][0] for entry in self.log()].index("run"))
+
+    def test_a_setup_that_cannot_list_or_remove_the_leftovers_starts_no_container(self):
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        spit(os.path.join(self.work, "containers"), f"sqlskill-dbeval-{gone.pid}-abcd1234-13")
+        for env, message in (({"FAKE_PS_FAIL": "1"}, "cannot list"), ({"FAKE_RM_FAIL": "1"}, "cannot remove")):
+            with self.subTest(env=env):
+                proc = self.db_eval("setup", "--state", self.state, env=env)
+                self.assertEqual(proc.returncode, 1)
+                self.assertIn(message, proc.stderr)
+                self.assertEqual(self.verbs("run"), [])
 
     def test_a_daemon_that_does_not_answer_stops_with_a_message(self):
         proc = self.db_eval("setup", "--state", self.state, env={"FAKE_INFO_FAIL": "1"})
@@ -371,7 +407,7 @@ class AroundTest(TempTest):
         self.assertEqual(sorted(os.listdir(self.state)),
                          ["after-13.json", "after-18.json", "before-13.json", "before-18.json"])
 
-    def test_a_sigterm_while_the_command_runs_still_runs_the_teardown(self):
+    def stopped_run(self, number):
         proc = subprocess.Popen(
             [sys.executable, "-I", DB_EVAL, "around", "--state", self.state, "--", *self.sleeper("wait")],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self.env, cwd=self.root)
@@ -381,10 +417,33 @@ class AroundTest(TempTest):
             time.sleep(0.1)
         self.assertTrue(os.path.exists(started))
         self.assertEqual(slurp(started), self.state)
-        proc.send_signal(signal.SIGTERM)
+        proc.send_signal(number)
         proc.communicate(timeout=30)
-        self.assertEqual(proc.returncode, 128 + signal.SIGTERM)
-        self.assertEqual(len(self.verbs("rm")), 2)
+        return proc
+
+    def test_a_signal_while_the_command_runs_still_runs_the_teardown(self):
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=number.name):
+                if os.path.exists(os.path.join(self.work, "started")):
+                    os.remove(os.path.join(self.work, "started"))
+                spit(os.path.join(self.work, "log.jsonl"), "")
+                proc = self.stopped_run(number)
+                self.assertEqual(proc.returncode, 128 + number)
+                self.assertEqual(len(self.verbs("rm")), 2)
+
+    def test_a_signal_makes_the_exit_handlers_run_the_cleanup_and_exit_with_128_plus_the_number(self):
+        script = ("import os, signal, sys\n"
+                  "sys.path.insert(0, os.path.dirname(sys.argv[1]))\n"
+                  "import db_eval\n"
+                  "db_eval.install_exit_handlers(lambda: open(sys.argv[2], 'w').write('cleaned'))\n"
+                  "os.kill(os.getpid(), int(sys.argv[3]))\n"
+                  "import time; time.sleep(30)\n")
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(signal=number.name):
+                marker = os.path.join(self.root, f"cleaned-{number.name}")
+                proc = subprocess.run([sys.executable, "-c", script, DB_EVAL, marker, str(int(number))], timeout=30)
+                self.assertEqual(proc.returncode, 128 + number)
+                self.assertEqual(slurp(marker), "cleaned")
 
 
 if __name__ == "__main__":

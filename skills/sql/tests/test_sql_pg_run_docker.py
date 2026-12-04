@@ -12,7 +12,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 SCRIPT = os.path.join(SKILL, "scripts", "pg_run.py")
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
+sys.path.insert(0, os.path.join(SKILL, "evals", "db"))
 
+import db_eval  # noqa: E402
 import sql_guard  # noqa: E402
 
 VERSIONS = ("13", "18")
@@ -155,8 +157,17 @@ class DockerServers:
                 raise unittest.SkipTest(f"docker pull of postgres:{version} timed out")
             if pulled.returncode != 0:
                 raise unittest.SkipTest(f"docker pull of postgres:{version} failed")
+        db_eval.remove_leftovers()
+        names = []
+
+        def remove_all():
+            for name in names:
+                docker("rm", "-fv", name)
+
+        cls.addClassCleanup(db_eval.install_exit_handlers(remove_all))
         for version in VERSIONS:
             name = f"sqlskill-pgrun-{os.getpid()}-{uuid.uuid4().hex[:8]}-{version}"
+            names.append(name)
             cls.addClassCleanup(docker, "rm", "-fv", name)
             started = docker(
                 "run", "--rm", "-d", "--name", name, "-p", "127.0.0.1::5432",
