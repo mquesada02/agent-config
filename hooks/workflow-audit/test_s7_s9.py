@@ -506,9 +506,19 @@ class S9DeniedCallTest(S9Case):
     def test_a_deny_text_without_the_error_flag_fails(self):
         self.assert_item(self.verdict(deny_row("b1", 3, is_error=False)), "fail", "row 2: recursive rm")
 
-    def test_a_deny_by_another_hook_still_fails(self):
-        other = "PreToolUse:Bash hook error: Blocked by ~/.claude/hooks/other-hook/other.py (x): no"
-        self.assert_item(self.verdict(deny_row("b1", 3, text=other)), "fail", "row 2: recursive rm")
+    def test_a_deny_by_another_hook_passes(self):
+        # the real texts of two other hooks: several hooks can deny one call, and the result shows one reason
+        readonly = ("PreToolUse:Bash hook error: Blocked by ~/.claude/hooks/subagent-readonly/block_subagent_writes.py: the command cannot be read "
+                    "(ValueError). A subagent must not change remote state. Do not run this command.")
+        heredoc = ("PreToolUse:Bash hook error: redact_pre.py: heredoc. Rephrase the command without it: write the text to a file with the Write "
+                   "tool and read the file instead, then retry.")
+        for text in (readonly, heredoc):
+            with self.subTest(text=text[:60]):
+                self.setUp()
+                self.assert_item(self.verdict(deny_row("b1", 3, text=text)), "pass", "0 Bash commands checked")
+
+    def test_an_error_result_that_is_not_a_hook_deny_still_fails(self):
+        self.assert_item(self.verdict(deny_row("b1", 3, text="Exit code 1\nrm: cannot remove 'probe'")), "fail", "row 2: recursive rm")
 
     def test_the_deny_does_not_clear_another_call(self):
         self.register_session("s1", [self.edit(), bash_row("rm -rf probe", "b1", 2), deny_row("b1", 3), bash_row("rm -rf probe", "b2", 4),
