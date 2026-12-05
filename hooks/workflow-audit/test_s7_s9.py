@@ -4,9 +4,12 @@ import json
 import os
 import re
 import shlex
+import subprocess
+import sys
 import unittest
 
 from audit_support import (EARLY, HERE, SONNET, VERSION, AuditCase, bash_row, edit_row, result_row, stamp, subagent_rows)
+from test_rejected_calls import error_row
 
 OPUS = "claude-opus-5-5"
 UNAVAILABLE = "evidence unavailable"
@@ -462,6 +465,65 @@ class S9CommentTest(S9Case):
     def test_a_dollar_paren_whose_closing_paren_is_in_a_comment_is_unavailable(self):
         self.register_session("s1", [self.edit(), bash_row("echo $(rm -rf x # )", "b1", 2)])
         self.assert_item(self.items()["S9"], "fail", "s1.jsonl: row 2: evidence unavailable: cannot split the command")
+
+
+DELETE_DENY = ("PreToolUse:Bash hook error: Blocked by ~/.claude/hooks/deny-recursive-delete/deny_recursive_delete.py (recursive rm): "
+               "recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp or use a new folder for the next probe")
+
+
+def deny_row(call_id, seconds, text=DELETE_DENY, is_error=True, as_list=False):
+    """The result row that Claude Code writes for a call that the PreToolUse hook denied."""
+    return error_row(call_id, seconds, text=text, is_error=is_error, as_list=as_list)
+
+
+class S9DeniedCallTest(S9Case):
+    def verdict(self, *rows):
+        self.register_session("s1", [self.edit(), bash_row("rm -rf probe", "b1", 2)] + list(rows))
+        return self.items()["S9"]
+
+    def test_a_call_that_the_delete_hook_denied_passes(self):
+        self.assert_item(self.verdict(deny_row("b1", 3)), "pass", "0 Bash commands checked")
+
+    def test_a_denied_call_with_a_list_result_passes(self):
+        self.assert_item(self.verdict(deny_row("b1", 3, as_list=True)), "pass", "0 Bash commands checked")
+
+    def test_the_text_that_the_hook_prints_is_skipped(self):
+        hook = os.path.join(HERE, "..", "deny-recursive-delete", "deny_recursive_delete.py")
+        out = subprocess.run([sys.executable, "-I", hook], input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -rf probe"}}),
+                             capture_output=True, text=True, check=True).stdout
+        reason = json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assert_item(self.verdict(deny_row("b1", 3, text="PreToolUse:Bash hook error: " + reason)), "pass", "0 Bash commands checked")
+
+    def test_a_call_that_ran_still_fails(self):
+        self.assert_item(self.verdict(result_row("b1", 3, is_error=False)), "fail", "row 2: recursive rm")
+
+    def test_a_call_with_no_result_still_fails(self):
+        self.assert_item(self.verdict(), "fail", "row 2: recursive rm")
+
+    def test_a_deny_result_and_a_later_run_result_fails(self):
+        self.assert_item(self.verdict(deny_row("b1", 3), result_row("b1", 4, is_error=False)), "fail", "row 2: recursive rm")
+
+    def test_a_deny_text_without_the_error_flag_fails(self):
+        self.assert_item(self.verdict(deny_row("b1", 3, is_error=False)), "fail", "row 2: recursive rm")
+
+    def test_a_deny_by_another_hook_passes(self):
+        # the real texts of two other hooks: several hooks can deny one call, and the result shows one reason
+        readonly = ("PreToolUse:Bash hook error: Blocked by ~/.claude/hooks/subagent-readonly/block_subagent_writes.py: the command cannot be read "
+                    "(ValueError). A subagent must not change remote state. Do not run this command.")
+        heredoc = ("PreToolUse:Bash hook error: redact_pre.py: heredoc. Rephrase the command without it: write the text to a file with the Write "
+                   "tool and read the file instead, then retry.")
+        for text in (readonly, heredoc):
+            with self.subTest(text=text[:60]):
+                self.setUp()
+                self.assert_item(self.verdict(deny_row("b1", 3, text=text)), "pass", "0 Bash commands checked")
+
+    def test_an_error_result_that_is_not_a_hook_deny_still_fails(self):
+        self.assert_item(self.verdict(deny_row("b1", 3, text="Exit code 1\nrm: cannot remove 'probe'")), "fail", "row 2: recursive rm")
+
+    def test_the_deny_does_not_clear_another_call(self):
+        self.register_session("s1", [self.edit(), bash_row("rm -rf probe", "b1", 2), deny_row("b1", 3), bash_row("rm -rf probe", "b2", 4),
+                                     result_row("b2", 5, is_error=False)])
+        self.assert_item(self.items()["S9"], "fail", "row 4: recursive rm")
 
 
 class S9DockerTest(S9Case):

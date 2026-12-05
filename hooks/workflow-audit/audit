@@ -451,6 +451,7 @@ class Transcript:
         self.calls = []      # dicts: index, tool, id, time, path or command, background, cwd
         self.results = {}    # tool_use_id -> list of is_error booleans
         self.rejections = {}  # tool_use_id -> list of booleans: True when that result is an is_error InputValidationError
+        self.denials = {}    # tool_use_id -> list of booleans: True when that result is an is_error deny of a PreToolUse hook (the call never ran); only S9 reads them
         self.malformed = []  # (tool_use_id, tool, row index, problem) of an Edit, Write, NotebookEdit or Bash call that lacks its path or command
         self.skipped = []    # (tool, row index) of the malformed calls that `_settle_malformed` proved rejected before they ran; only the digest reads them
         self.last_lines = {}  # tool_use_id -> list of the last toolUseResult.stdout lines, None when the row has none or more than one result
@@ -488,11 +489,19 @@ def _text_blocks(content):
     return [block["text"] for block in content if block.get("type") == "text" and isinstance(block.get("text"), str)]
 
 
-def _is_validation_error(content):
-    """True when the text of a tool_result `content` (a string or a list of blocks) starts with the harness error for a call that failed its input schema."""
+HOOK_DENY = "PreToolUse:Bash hook error:"  # the start of the result text of a call that a PreToolUse hook denied: any hook, because several hooks can deny one call and the result shows one
+
+
+def _result_starts_with(content, prefix):
+    """True when the first text of a tool_result `content` (a string or a list of blocks) starts with `prefix`."""
     if isinstance(content, list):
         content = next((block.get("text") for block in content if isinstance(block, dict) and block.get("type") == "text"), None)
-    return isinstance(content, str) and content.startswith("<tool_use_error>InputValidationError")
+    return isinstance(content, str) and content.startswith(prefix)
+
+
+def _is_validation_error(content):
+    """True when the text of a tool_result `content` (a string or a list of blocks) starts with the harness error for a call that failed its input schema."""
+    return _result_starts_with(content, "<tool_use_error>InputValidationError")
 
 
 def _settle_malformed(transcript):
@@ -579,6 +588,8 @@ def _read_row(transcript, index, row):
             transcript.results.setdefault(block["tool_use_id"], []).append(block.get("is_error", False))
             rejected = block.get("is_error", False) is True and _is_validation_error(block.get("content"))
             transcript.rejections.setdefault(block["tool_use_id"], []).append(rejected)
+            denied = block.get("is_error", False) is True and _result_starts_with(block.get("content"), HOOK_DENY)
+            transcript.denials.setdefault(block["tool_use_id"], []).append(denied)
             answered.append(block["tool_use_id"])
         elif kind == "assistant" and block["type"] == "tool_use":
             if not isinstance(block.get("id"), str) or not isinstance(block.get("name"), str) or not isinstance(block.get("input"), dict):
@@ -2644,6 +2655,9 @@ def check_s9(audited, problem):
         for transcript in transcripts:
             for call in transcript.calls:
                 if call["tool"] == "Bash":
+                    denied = transcript.denials.get(call["id"])
+                    if denied and all(denied):  # the hook denied the call before it ran, so nothing was deleted
+                        continue
                     checked += 1
                     lines += [f"{transcript.name}: row {call['index'] + 1}: {kind}" for kind in dict.fromkeys(_command_problems(call["command"]))]
     if lines:
