@@ -2037,7 +2037,7 @@ def _unbacked_extensions(ledger, units):
         key = (event["loop"], event["phase"])
         cap = caps.get(key, PHASE_CAPS[event["phase"]])
         caps[key] = cap + event["rounds"]
-        if "standing" in event:  # backed by its standing-extension: see `_standing_failures`
+        if "standing" in event:  # backed by its standing-extension: see `_standing_backing_and_limit_failures`
             continue
         capped = next(round_event for _, round_event in ledger.round_events if (round_event["loop"], round_event["phase"]) == key and round_event["round"] == cap)
         in_force = (ledger.extension_amends.get(number) or [event])[-1]
@@ -2057,7 +2057,7 @@ def _names_whole_number(text, number):
     return any(re.search(rf"(?<!\d)(?<!\d[,.]){form}(?!\d)(?![,.]\d)", text) is not None for form in (str(number), f"{number:,}"))
 
 
-def _standing_failures(ledger, units):
+def _standing_backing_and_limit_failures(ledger, units):
     """The S5 evidence lines of the standing-extension events that no AskUserQuestion answer backs, and of the extensions that cite one
     that is not backed or that go past its limit. A standing-extension is backed like a size-approval: the answer holds the quote, belongs
     to a call whose question names `rounds` as a whole number, is not after the event, and backs one event only. An extension that cites
@@ -2177,7 +2177,7 @@ def check_s5(ledger, audited, problem, worktree=None, base_branch=None):
         if audited is None:
             return False, problem
         units = _real_input(audited)
-        failures += (_unbacked_extensions(ledger, units) + _standing_failures(ledger, units)
+        failures += (_unbacked_extensions(ledger, units) + _standing_backing_and_limit_failures(ledger, units)
                      + _unbacked_size_approvals(ledger, units))
     if failures:
         return False, _truncate_lines(failures)

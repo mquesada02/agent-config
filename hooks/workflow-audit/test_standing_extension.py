@@ -3,11 +3,13 @@ import json
 import re
 import unittest
 
-from audit_support import ask_rows, event, extension_event, owner_row, round_event, stamp
+from audit_support import ask_rows, bash_row, event, extension_event, owner_row, round_event, stamp
 from test_brief import read_brief
 from test_claude_md import ROOT_CLAUDE_MD, read, section
 from test_extension_s5 import HUMAN, ExtensionCase, rounds
 from test_ledger import LedgerCase
+from test_pre_dispatch import LOOP_3, LOOP_41, PreDispatchCase, at, write_command
+from test_pre_dispatch import rounds as pd_rounds
 
 QUOTE = "yes, up to 2 extra rounds are fine"
 ASK = "Approve up to 2 extra rounds per loop phase?"
@@ -172,6 +174,29 @@ class StandingS5Test(ExtensionCase):
 
     def test_a_standing_extension_with_no_citing_extension_passes_when_backed(self):
         self.passes_with(rounds(1) + [standing()], answer())
+
+
+class PreDispatchTest(PreDispatchCase):
+    """The pre-dispatch view of the plan-review loops keeps the standing-extension events, so that an extension can cite them."""
+
+    WHERE = {"loop": LOOP_3, "phase": "final"}
+
+    def s5_of(self, *events):
+        """The S5 item of a pre-dispatch audit of a ledger that holds one standing-extension (limit 1) and `events` after it."""
+        self.write_ledger("feature", [*pd_rounds(LOOP_3, "final", 4), round_event(loop=LOOP_41), standing(rounds_=1), *events])
+        self.register_session("coordinator", [bash_row(write_command(self.repo), "w1", 50)]
+                              + answer(question="Approve up to 1 extra rounds per loop phase?"))
+        self.pre_dispatch()
+        return self.pd_item("S5")
+
+    def test_a_citing_extension_of_a_plan_review_loop_passes_s5(self):
+        item = self.s5_of(citing(**self.WHERE))
+        self.assertEqual(item["result"], "pass", item["evidence"])
+
+    def test_a_citing_extension_past_the_limit_fails_s5(self):
+        item = self.s5_of(citing(**self.WHERE), round_event(5, time=at(5), **self.WHERE), citing(at=EXTENSION_AT + 10, **self.WHERE))
+        self.assertEqual(item["result"], "fail")
+        self.assertIn("past the limit of 1 rounds of standing-extension 1 for plan-review-3 final", self.pd_item("S5")["evidence"])
 
 
 class RuleTextTest(unittest.TestCase):
