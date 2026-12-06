@@ -46,7 +46,8 @@ EVENT_KEYS = {
     "finding-amend": ("id", "reason"),
     "verdict": ("finding", "verifier", "result"),
     "status": ("finding", "status"),
-    "extension": ("loop", "phase", "rounds", "quote"),
+    "extension": ("loop", "phase", "rounds"),
+    "standing-extension": ("rounds", "quote"),
     "extension-amend": ("extension", "quote"),
     "size-approval": ("lines", "quote"),
     "size-approval-amend": ("approval", "quote"),
@@ -55,7 +56,7 @@ EVENT_KEYS = {
 }
 # The keys that an event may hold besides its required ones, in the order they are written. An absent key means the default.
 OPTIONAL_KEYS = {"finding": ("quote", "raised", "not_spec_gap"), "finding-amend": ("quote", "raised", "not_spec_gap"),
-                 "status": ("by", "loop")}
+                 "status": ("by", "loop"), "extension": ("quote", "standing")}
 # A status event written before it named its loop has no `loop` key and still replays; the writer (`_ledger_event`) requires it.
 FLAG_NAMES = {"reviewers": "--reviewer", "source": "--from-branch", "not_spec_gap": "--not-spec-gap"}  # the keys whose command flag is not --<key>
 MAX_SOURCE = 255
@@ -1232,6 +1233,7 @@ VALID_VALUE = {
     "by": _matches(FINDING_ID),
     "rounds": lambda value: type(value) is int and 1 <= value <= MAX_EXTENSION_ROUNDS,
     "extension": lambda value: type(value) is int and value >= 1,
+    "standing": lambda value: type(value) is int and value >= 1,
     "approval": lambda value: type(value) is int and value >= 1,
     "lines": lambda value: type(value) is int and 1 <= value <= MAX_APPROVED_LINES,
     "quote": _plain_text(QUOTE_LIMIT, MIN_QUOTE),
@@ -1288,6 +1290,7 @@ class Ledger:
         self.extra_rounds = {}  # (loop, phase) -> the rounds that the extension events add to the cap
         self.extensions = []    # the extension events in order: an extension-amend names one by its 1-based place here
         self.extension_amends = {}  # extension number -> the extension-amend events for it in order; the latest one is in force
+        self.standings = []     # the standing-extension events in order: an extension cites one by its 1-based place here
         self.approvals = []     # the size-approval events in order: a size-approval-amend names one by its 1-based place here
         self.approval_amends = {}  # approval number -> the size-approval-amend events for it in order; the latest one is in force
         self.link = None        # the link event, at most one
@@ -1378,7 +1381,11 @@ class Ledger:
             self.findings[event["finding"]]["by"] = event.get("by")
         elif kind == "extension":
             key = (event["loop"], event["phase"])
-            if len(_normalise(event["quote"])) < MIN_QUOTE:
+            if ("quote" in event) == ("standing" in event):
+                raise LedgerError("an extension needs either a quote or a standing-extension to cite, not both and not neither")
+            if "standing" in event and event["standing"] > len(self.standings):
+                raise LedgerError(f"no standing-extension {event['standing']}")
+            if "quote" in event and len(_normalise(event["quote"])) < MIN_QUOTE:
                 raise LedgerError(f"the quote is under {MIN_QUOTE} characters after normalising")
             cap = self.effective_cap(*key)
             if self.rounds.get(key, 0) < cap:
@@ -1388,9 +1395,15 @@ class Ledger:
         elif kind == "extension-amend":
             if event["extension"] > len(self.extensions):
                 raise LedgerError(f"no extension {event['extension']}")
+            if "standing" in self.extensions[event["extension"] - 1]:
+                raise LedgerError(f"extension {event['extension']} cites a standing-extension and holds no quote to back again")
             if len(_normalise(event["quote"])) < MIN_QUOTE:
                 raise LedgerError(f"the quote is under {MIN_QUOTE} characters after normalising")
             self.extension_amends.setdefault(event["extension"], []).append(event)
+        elif kind == "standing-extension":
+            if len(_normalise(event["quote"])) < MIN_QUOTE:
+                raise LedgerError(f"the quote is under {MIN_QUOTE} characters after normalising")
+            self.standings.append(event)
         elif kind == "size-approval":
             if len(_normalise(event["quote"])) < MIN_QUOTE:
                 raise LedgerError(f"the quote is under {MIN_QUOTE} characters after normalising")
@@ -1468,8 +1481,13 @@ events and their flags (every flag is required for its event and refused for the
                 --loop is required and must be the loop of --finding, else the event is refused and nothing is written
                 --by is required for the status superseded and refused for the others: --finding must be a Minor finding, and the finding
                 named by --by must exist, be Blocking, be another finding and be in the loop of --finding; S3 needs it closed as fixed
-  extension     --loop --phase --rounds <1 to 5> --quote <8 to 500 characters> (the owner approved extra rounds; allowed once the
-                loop phase reached its cap, which is the base cap plus the rounds of its extensions)
+  extension     --loop --phase --rounds <1 to 5> (--quote <8 to 500 characters> | --standing <n>) (extra rounds; allowed once the
+                loop phase reached its cap, which is the base cap plus the rounds of its extensions; exactly one of --quote, the owner's
+                words for this extension, and --standing, the place of an earlier standing-extension event counted from 1, whose
+                limit S5 checks per loop phase)
+  standing-extension --rounds <1 to 5> --quote <8 to 500 characters> (the owner approved up to this many extra rounds per loop phase for
+                every loop of this worktree ahead of any cap; S5 finds the quote in an AskUserQuestion answer at or before the event, to a
+                question that names the rounds as a whole number; one answer backs one event; extensions cite it with --standing)
   extension-amend --extension <n> --quote <8 to 500 characters> (n is the place of an earlier extension event, counted from 1; the new
                 owner answer backs that extension in place of its own quote: S5 takes the latest amendment, and its answer must be after the
                 capped round and not after the amendment; loop, phase and rounds never change; one answer backs one event)
@@ -1524,6 +1542,7 @@ def _ledger_event(argv):
     parser.add_argument("--rounds", type=int, action=Once)
     parser.add_argument("--extension", type=int, action=Once, help="the number of the extension that an extension-amend backs again")
     parser.add_argument("--approval", type=int, action=Once, help="the number of the size-approval that a size-approval-amend backs again")
+    parser.add_argument("--standing", type=int, action=Once, help="the number of the standing-extension that an extension cites")
     parser.add_argument("--lines", type=int, action=Once)
     parser.add_argument("--quote", action=Once)
     parser.add_argument("--raised", action="store_const", const=True, default=None, help="a Blocking finding that the loop session raised")
@@ -1856,6 +1875,10 @@ def _ledger_report(argv):
         why = ledger.in_force(finding_id)["not_spec_gap"]
         override = f" not-spec-gap: {' '.join(why.split())}" if why else ""
         lines.append(f"finding {finding_id} {event['type']} {' '.join(event['loc'].split())} {status}{by}{override}")
+    lines += [f"standing-extension {number}: up to {event['rounds']} rounds per loop phase"
+              for number, event in enumerate(ledger.standings, 1)]
+    lines += [f"extension {event['loop']} {event['phase']} +{event['rounds']} cites standing-extension {event['standing']}"
+              for event in ledger.extensions if "standing" in event]
     print("\n".join(lines))
     return 0
 
@@ -2014,6 +2037,8 @@ def _unbacked_extensions(ledger, units):
         key = (event["loop"], event["phase"])
         cap = caps.get(key, PHASE_CAPS[event["phase"]])
         caps[key] = cap + event["rounds"]
+        if "standing" in event:  # backed by its standing-extension: see `_standing_failures`
+            continue
         capped = next(round_event for _, round_event in ledger.round_events if (round_event["loop"], round_event["phase"]) == key and round_event["round"] == cap)
         in_force = (ledger.extension_amends.get(number) or [event])[-1]
         low, high, quote = _instant(capped["time"], "the ledger"), _instant(in_force["time"], "the ledger"), _normalise(in_force["quote"])
@@ -2030,6 +2055,55 @@ def _names_whole_number(text, number):
     """True when `text` holds `number` as a whole number: not inside a longer number such as 1300 or 1,300. Comma groups of three
     digits, such as 1,100, are read as the number 1100."""
     return any(re.search(rf"(?<!\d)(?<!\d[,.]){form}(?!\d)(?![,.]\d)", text) is not None for form in (str(number), f"{number:,}"))
+
+
+def _standing_failures(ledger, units):
+    """The S5 evidence lines of the standing-extension events that no AskUserQuestion answer backs, and of the extensions that cite one
+    that is not backed or that go past its limit. A standing-extension is backed like a size-approval: the answer holds the quote, belongs
+    to a call whose question names `rounds` as a whole number, is not after the event, and backs one event only. An extension that cites
+    event n is within the limit while the rounds of all extensions that cite n, for its loop phase, add up to at most `rounds` of n."""
+    used, backed, failures = set(), set(), []
+    for number, event in enumerate(ledger.standings, 1):
+        quote, high = _normalise(event["quote"]), _instant(event["time"], "the ledger")
+        stage, found = None, None  # stage: how far the best quote match got through the rules
+        for position, (moment, text, questions) in enumerate(units):
+            if quote not in text:
+                continue
+            if questions is None:
+                reached = 0
+            elif not any(_names_whole_number(question, event["rounds"]) for question in questions):
+                reached = 1
+            elif moment is None or moment > high:
+                reached = 2
+            elif position in used:
+                reached = 3
+            else:
+                found = position
+                break
+            stage = reached if stage is None else max(stage, reached)
+        head = f"standing-extension {number} ({event['rounds']} rounds)"
+        if found is not None:
+            used.add(found)
+            backed.add(number)
+        elif stage is None:
+            failures.append(f"{head}: quote not found in real user input")
+        else:
+            reason = ("the quote is in typed user text, not in an AskUserQuestion answer", "the question does not name the approved rounds",
+                      "the answer is after the event", "the answer already backs another standing-extension")[stage]
+            failures.append(f"{head}: {reason}")
+    total = {}
+    for number, event in enumerate(ledger.extensions, 1):
+        if "standing" not in event:
+            continue
+        standing, key = event["standing"], (event["standing"], event["loop"], event["phase"])
+        total[key] = total.get(key, 0) + event["rounds"]
+        head = f"extension {number} ({event['loop']} {event['phase']} +{event['rounds']})"
+        if standing not in backed:
+            failures.append(f"{head}: cites standing-extension {standing}, which no answer backs")
+        elif total[key] > ledger.standings[standing - 1]["rounds"]:
+            failures.append(f"{head}: past the limit of {ledger.standings[standing - 1]['rounds']} rounds of standing-extension {standing}"
+                            f" for {event['loop']} {event['phase']}")
+    return failures
 
 
 def _unbacked_size_approvals(ledger, units):
@@ -2099,11 +2173,12 @@ def check_s5(ledger, audited, problem, worktree=None, base_branch=None):
             elif (loop, phase) == FINAL_REVIEW:
                 detail = note
             failures.append(f"{loop} {phase}: round {number} is past the cap of {cap}{detail}")
-    if ledger.extensions or ledger.approvals:
+    if ledger.extensions or ledger.standings or ledger.approvals:
         if audited is None:
             return False, problem
         units = _real_input(audited)
-        failures += _unbacked_extensions(ledger, units) + _unbacked_size_approvals(ledger, units)
+        failures += (_unbacked_extensions(ledger, units) + _standing_failures(ledger, units)
+                     + _unbacked_size_approvals(ledger, units))
     if failures:
         return False, _truncate_lines(failures)
     return True, f"{len(ledger.round_events)} rounds in {len(ledger.rounds)} loop phases, none past a cap" + (
@@ -2807,6 +2882,9 @@ def _plan_review_view(ledger):
     """A new Ledger with the round, finding and extension events of the pre-dispatch loops and the status and finding-amend events of those findings."""
     view, findings, view_number, seen = Ledger(), set(), {}, 0  # view_number: the number of a kept extension -> its number in the view
     for event in ledger.events:
+        if event["kind"] == "standing-extension":  # kept whole, so that the number of each one holds in the view
+            view.apply(event)
+            continue
         if event["kind"] == "extension":
             seen += 1
             if event["loop"] in PRE_DISPATCH_LOOPS:
