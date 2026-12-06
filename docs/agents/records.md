@@ -12,7 +12,8 @@ Each row names one record and the failure that it prevents. A failure is a crash
 | `finding-amend` | A Blocking finding whose reason lacks its quote: L1 and S10 judge the reason in force. |
 | `verdict` | A Blocking finding fixed with no second agent: S4 needs the verifier verdict. |
 | `status` | A finding that stays open or is closed with no record: S3 reads the status, and `ledger report` prints it for L3. |
-| `extension` | A round past a cap with no owner decision: S5 needs the owner's words. |
+| `extension` | A round past a cap with no owner decision: S5 needs the owner's words, or a `standing-extension` that it cites. |
+| `standing-extension` | An owner approval of extra rounds given before any cap: S5 needs its AskUserQuestion answer and checks the limit per loop phase. |
 | `extension-amend` | An extension that the owner's own answer does not back: S5 reads the latest amendment. |
 | `size-approval` | A task above the small-task size with no owner decision: S5 and L5 need it. |
 | `size-approval-amend` | A size approval that no owner answer backs: S5 reads the latest amendment. |
@@ -35,7 +36,7 @@ Each row names one record and the failure that it prevents. A failure is a crash
 | S2 | A task done with no run of the declared test command (local or CI). |
 | S3 | An open finding, an unfixed superseding finding, or a capped loop with no extension. |
 | S4 | A Blocking finding with no verifier verdict. |
-| S5 | An extension or size approval that no owner answer backs. |
+| S5 | An extension, standing extension or size approval that no owner answer backs, or an extension past the limit of its standing extension. |
 | S6 | A final round on a commit that is not an ancestor of HEAD. |
 | S7 | A subagent or worker that did not run on a Sonnet model. |
 | S8 | A commit that is not conventional, or that holds attribution. |
