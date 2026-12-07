@@ -428,8 +428,24 @@ class FreshCiRuleTest(RuleTextCase):
         self.assertLess(step_3.index("git cat-file -e"), step_3.index("git merge-base"))
         self.assertLess(step_3.index("the CI result is stale: go to step 4"), step_3.index("git merge-base"))
 
-    def test_a_base_tip_that_is_not_an_ancestor_goes_to_step_4(self):
-        self.assert_in(self.step(3), "go to step 6. If it is not, go to step 4.")
+    def test_a_base_tip_that_is_not_an_ancestor_goes_to_step_4_unless_the_base_delta_has_no_file_change(self):
+        self.assert_in(self.step(3), "If it is not, check whether the base side brings a file change: ",
+                       "`git diff --quiet <tested head>...<base tip>` exits 0, go to step 6",
+                       "Otherwise, go to step 4.")
+
+    def test_a_base_delta_with_no_file_change_needs_exactly_one_merge_base(self):
+        self.assert_in(self.step(3), "when `git merge-base --all <tested head> <base tip>` prints exactly one line and ")
+
+    def test_the_no_file_change_check_comes_after_the_stale_head_check_and_the_ancestry_check(self):
+        step_3 = self.step(3)
+        self.assertLess(step_3.index("the CI result is stale: go to step 4"), step_3.index("git diff --quiet"))
+        self.assertLess(step_3.index("git merge-base --is-ancestor"), step_3.index("git diff --quiet"))
+
+    def test_the_no_file_change_check_names_its_reason(self):
+        self.assert_in(self.step(3), "git-flow release")
+
+    def test_the_rebase_ban_is_unchanged(self):
+        self.assert_in(self.rule, "Never rebase a PR branch for this: a rebase rewrites audited commits and needs a force-push.")
 
     def test_step_4_opens_with_the_two_cases_that_lead_to_it(self):
         self.assert_in(self.step(4), "4. If the base tip is not an ancestor of the tested head, or the tested head is stale, merge the base into the PR branch:")
