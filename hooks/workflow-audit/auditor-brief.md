@@ -61,6 +61,8 @@ When the ledger holds a link, one more line follows the own events: `linked from
 
 A call of `python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree <path>` for the audited worktree counts for S2 as a run of the declared command, with the same rules as a direct run, except that the folder of the shell does not matter: the helper runs the command in the worktree root itself.
 
+S2 also passes with no run when the diff against the PR target holds only `docs/**/*.md` files and the repo does not declare `Doc tests: yes` in its `### Test command` section. Its evidence starts with `docs-only diff`. A done report that has no test run then does not contradict S2: do not require a run.
+
 A test run that the owner typed with the `!` prefix does not count for S2. The transcript holds no tool result for it, so S2 cannot see that it passed. If S2 fails for this reason, report it as it is: do not ask the owner for another `!` run, because it cannot help. The owner can still run the PR command (`gh pr create`) with the `!` prefix, which overrides a failed audit.
 
 ## The verdict file

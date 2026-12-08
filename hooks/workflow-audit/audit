@@ -158,6 +158,8 @@ FAILED_LINE = "command-failed"
 FAILED_SUFFIX = " || echo " + FAILED_LINE
 TEST_COMMAND_HEADING = "### Test command"
 CI_CHECK_PREFIX = "CI check: "  # a line of the test command section, outside the fence, that names the one CI check S2 accepts
+DOC_TESTS_PREFIX = "Doc tests:"  # a line of the test command section, outside the fence: `Doc tests: yes` says the test command reads docs
+DOC_TESTS_VALUE = "yes"
 DECLARATION_FILES = (".claude/CLAUDE.md", "CLAUDE.md", "AGENTS.md")
 MAX_LINK_HOPS = 40  # the links S2 follows to reach a declaration file, as the kernel limits a path lookup
 # S7: a worker session is a session whose main transcript has a user text row that holds both phrases of the Orca dispatch preamble.
@@ -880,8 +882,8 @@ def _declaration_text(worktree, path):
 
 
 def _sections(text):
-    """The fenced blocks (trimmed content) and the `CI check: <name>` lines outside a fence of each `### Test command` section in a
-    markdown text, as one `(blocks, ci lines)` pair per section."""
+    """The fenced blocks (trimmed content), the `CI check: <name>` lines and the `Doc tests:` values outside a fence of each
+    `### Test command` section in a markdown text, as one `(blocks, ci lines, doc tests values)` triple per section."""
     sections, current, fence, block = [], None, None, None
     for line in text.splitlines():
         ticks = re.match(r"`{3,}", line)
@@ -896,19 +898,22 @@ def _sections(text):
         if ticks:
             fence, block = len(ticks.group()), []
         elif line.rstrip() == TEST_COMMAND_HEADING:
-            current = ([], [])
+            current = ([], [], [])
             sections.append(current)
         elif re.match(r"#{1,6} ", line):
             current = None
         elif current is not None and line.startswith(CI_CHECK_PREFIX):
             current[1].append(line[len(CI_CHECK_PREFIX):].strip())
+        elif current is not None and line.startswith(DOC_TESTS_PREFIX):
+            current[2].append(line[len(DOC_TESTS_PREFIX):].strip())
     if fence is not None and current is not None:
         current[0].append("\n".join(block).strip())  # a fence that is never closed runs to the end of the file
     return sections
 
 
 def _declared_command(worktree):
-    """(the declared test command or "none", the declared CI check name or None). Raises ValueError for a declaration problem."""
+    """(the declared test command or "none", the declared CI check name or None, whether the repo declares doc tests). Raises ValueError
+    for a declaration problem."""
     sections, seen = [], set()
     for path in DECLARATION_FILES:
         found = _declaration_text(worktree, path)
@@ -918,12 +923,14 @@ def _declared_command(worktree):
             sections += _sections(text)
     if len(sections) != 1:
         raise ValueError(f"expected exactly one '{TEST_COMMAND_HEADING}' section in {', '.join(DECLARATION_FILES)}, found {len(sections)}")
-    blocks, ci_lines = sections[0]
+    blocks, ci_lines, doc_lines = sections[0]
     if len(blocks) != 1 or not blocks[0]:
         raise ValueError(f"the '{TEST_COMMAND_HEADING}' section needs exactly one non-empty fenced block, found {len(blocks)}")
     if len(ci_lines) > 1 or "" in ci_lines:
         raise ValueError(f"the '{TEST_COMMAND_HEADING}' section needs at most one non-empty '{CI_CHECK_PREFIX.strip()}' line, found {len(ci_lines)}")
-    return blocks[0], (ci_lines[0] if ci_lines else None)
+    if len(doc_lines) > 1 or any(value != DOC_TESTS_VALUE for value in doc_lines):
+        raise ValueError(f"the '{TEST_COMMAND_HEADING}' section needs at most one '{DOC_TESTS_PREFIX} {DOC_TESTS_VALUE}' line and no other '{DOC_TESTS_PREFIX}' value, found {len(doc_lines)} line(s)")
+    return blocks[0], (ci_lines[0] if ci_lines else None), bool(doc_lines)
 
 
 def _is_after(run, run_transcript, edit, edit_transcript):
@@ -1123,12 +1130,43 @@ def _s2_ci(worktree, branch, remote_url, check_name):
     return True, f"CI check {check_name!r} succeeded on the audited HEAD {head}"
 
 
-def check_s2(worktree, audited, branch, remote_url):
-    """Returns (passed, evidence). A declared CI check is a second way to pass, tried only when the local runs do not pass."""
+def _s2_docs_only(worktree, base_result):
+    """(True, evidence) when the branch changes only `docs/**/*.md` files: every path since the merge base with the PR target, and every
+    path that the worktree changed but did not commit. Else (False, None). An empty diff, no merge base and a git failure all give
+    (False, None), so S2 then needs a run (fail safe). `base_result` is the (base, why) pair of `_commit_base`."""
+    import subprocess  # imported here: the hook's common path never runs git
+
+    base = base_result[0]
+    if base is None:
+        return False, None
+    commands = (("diff", "--name-only", "--no-renames", "-z", base, "HEAD"), ("diff", "--name-only", "--no-renames", "-z", "HEAD"),
+                ("ls-files", "--others", "--exclude-standard", "-z"))
+    outputs = []
     try:
-        declared, ci_check = _declared_command(worktree)
+        for command in commands:
+            result = _git(worktree, *command)
+            if result.returncode != 0:
+                return False, None
+            outputs.append([path for path in result.stdout.split("\0") if path])
+    except (subprocess.TimeoutExpired, OSError):
+        return False, None
+    committed = outputs[0]
+    if not committed or not all(path.startswith("docs/") and path.endswith(".md") for path in committed + outputs[1] + outputs[2]):
+        return False, None
+    return True, f"docs-only diff ({len(committed)} files), no doc tests declared: no test run needed"
+
+
+def check_s2(worktree, audited, branch, remote_url, base_result):
+    """Returns (passed, evidence). A docs-only diff without declared doc tests passes with no run. A declared CI check is another way to
+    pass, tried only when the local runs do not pass."""
+    try:
+        declared, ci_check, doc_tests = _declared_command(worktree)
     except ValueError as problem:
         return False, str(problem)
+    if declared != "none" and not doc_tests:
+        docs_only, docs_evidence = _s2_docs_only(worktree, base_result)
+        if docs_only:
+            return True, docs_evidence
     passed, evidence = _s2_local(worktree, audited, declared)
     if passed or ci_check is None:
         return passed, evidence
@@ -2791,21 +2829,21 @@ def _now(timespec="seconds"):
     return datetime.now(timezone.utc).isoformat(timespec=timespec)
 
 
-def _transcript_items(worktree, dir_fd, branch, remote_url):
+def _transcript_items(worktree, dir_fd, branch, remote_url, base_result):
     """(the S1 and S2 items, the audited transcripts, the subagent map, the reason they cannot be read). Evidence that cannot be read
     fails both items with "evidence unavailable"; the transcripts and the map are then None."""
     try:
         audited, agents = _audited_transcripts(worktree, dir_fd)
     except Unavailable as problem:
         return [_s_item(name, False, str(problem)) for name in ("S1", "S2")], None, None, problem
-    items = [_check_item("S1", check_s1, worktree, audited), _check_item("S2", check_s2, worktree, audited, branch, remote_url)]
+    items = [_check_item("S1", check_s1, worktree, audited), _check_item("S2", check_s2, worktree, audited, branch, remote_url, base_result)]
     return items, audited, agents, None
 
 
 def _run_items(worktree, dir_fd, branch, remote_url, base_result, base_branch):
     """(the items S1 to S11 and XC in record order, the audited transcripts, the reason they cannot be read).
     The transcripts are None when they cannot be read. `base_result` is the (base, why) pair of `_commit_base`."""
-    items, audited, agents, problem = _transcript_items(worktree, dir_fd, branch, remote_url)
+    items, audited, agents, problem = _transcript_items(worktree, dir_fd, branch, remote_url, base_result)
     ledger_items, ledger, s3_evidence = _ledger_items(worktree, dir_fd, branch, remote_url, audited, agents, problem, base_branch)
     items += ledger_items
     items.append(_check_item("S7", check_s7, audited, str(problem)))
@@ -4676,7 +4714,7 @@ def cmd_run_declared(argv):
     try:
         if len(argv) != 2 or argv[0] != "--worktree" or not os.path.isabs(argv[1]):
             raise Refusal(USAGE)
-        declared, _ = _declared_command(argv[1])
+        declared = _declared_command(argv[1])[0]
         if declared == "none":
             raise Refusal("no tests declared (`none`): nothing to run")
         import subprocess  # imported here: the hook's common path never runs a command

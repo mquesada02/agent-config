@@ -33,7 +33,7 @@ Each row names one record and the failure that it prevents. A failure is a crash
 | Record | Failure it prevents |
 | --- | --- |
 | S1 | An edit in the main checkout instead of the worktree. |
-| S2 | A task done with no run of the declared test command (local or CI). |
+| S2 | A task done with no run of the declared test command (local or CI). A diff of only `docs/**/*.md` files passes with no run, unless the repo declares `Doc tests: yes`. |
 | S3 | An open finding, an unfixed superseding finding, or a capped loop with no extension. |
 | S4 | A Blocking finding with no verifier verdict. |
 | S5 | An extension, standing extension or size approval that no owner answer backs, or an extension past the limit of its standing extension. |
