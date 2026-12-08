@@ -691,6 +691,11 @@ class TestCommandDeclarationTest(unittest.TestCase):
         self.assertEqual(len(blocks), 1)
         self.assertEqual(len(blocks[0]), 1)
 
+    def test_the_project_declares_doc_tests_outside_the_fence(self):
+        text = re.sub(r"^```.*?^```", "", read(PROJECT_CLAUDE_MD), flags=re.DOTALL | re.MULTILINE)
+        body = re.search(r"^### Test command\n(.*?)(?=^#{1,3} |\Z)", text, re.DOTALL | re.MULTILINE).group(1)
+        self.assertEqual(re.findall(r"^Doc tests:.*$", body, re.MULTILINE), ["Doc tests: yes"])
+
     def command(self):
         return declared_commands(read(PROJECT_CLAUDE_MD))[0][0].strip()
 
