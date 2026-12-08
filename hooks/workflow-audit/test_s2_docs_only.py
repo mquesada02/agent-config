@@ -97,6 +97,11 @@ class S2DocsOnlyTest(TranscriptCase):
         self.assertEqual(item["result"], "fail", item["evidence"])
         self.assertIn("Doc tests:", item["evidence"])
 
+    def test_a_docs_only_diff_passes_before_a_declared_ci_check_is_asked(self):
+        item = self.s2({"docs/a.md": "a\n"}, lines=("CI check: test",))
+        self.assertEqual(item["result"], "pass", item["evidence"])
+        self.assertTrue(item["evidence"].startswith(PASS_EVIDENCE), item["evidence"])
+
     def test_the_none_value_keeps_its_result(self):
         item = self.s2({"docs/a.md": "a\n"}, command="none")
         self.assertEqual(item["result"], "pass", item["evidence"])
