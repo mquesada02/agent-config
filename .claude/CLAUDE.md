@@ -20,4 +20,8 @@ Run this command from the repo root to run every test file of the hook and skill
 python3 scripts/run-tests.py
 ```
 
+Doc tests: yes
+
+This line is needed because `hooks/workflow-audit/test_claude_md.py` reads `docs/agents/docker.md`, so a change to a docs file can break a test.
+
 The full run can take longer than the 600 s foreground limit. Start this exact command with `run_in_background: true`, and wait for its completion notification.
