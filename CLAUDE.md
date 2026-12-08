@@ -214,8 +214,8 @@ Before you give the owner the merge command, check that the CI result of the PR 
 5. On a merge conflict, give no merge command: report the conflicting files to the owner and ask how to go on. Do not resolve them on your own.
 6. Wait for the CI run on the head with a blocking `gh pr checks --watch`, not a poll loop. If no run appears for the head within about 10 minutes, tell the owner and stop.
 7. If the run fails, give no merge command: report the failing check with its link to the owner and ask how to go on. Do not fix it on your own.
-8. If you merged the base in step 4, run the section 6 step 5 audit again on the new head.
-9. Give the merge command only after the run is green and, when step 8 applied, the audit passed.
+8. If you merged the base in step 4, run the section 6 step 5 audit again on the new head only when one of these holds: the merge had a conflict, or was a local `git merge` instead of the update-branch call; the new head is not a merge commit whose first parent is the audited head and whose second parent is the fetched base tip (so the branch holds another commit after the last passing audit); the repo declares no `CI check:` line in its `### Test command` section; or the declared CI check is not green on the new head. Otherwise the green declared CI check on the new head (step 6) is enough, and the audit record and the done report stay the ones of the audited head, so the done report and the PR body need not name the update-branch merge.
+9. Give the merge command only after the run is green and, when step 8 requires a new audit, the audit passed.
 
 Never rebase a PR branch for this: a rebase rewrites audited commits and needs a force-push.
 

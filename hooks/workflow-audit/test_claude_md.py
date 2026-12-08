@@ -466,9 +466,22 @@ class FreshCiRuleTest(RuleTextCase):
         self.assert_in(self.rule, "7. If the run fails, give no merge command: report the failing check with its link to the owner and ask how to go on. "
                                   "Do not fix it on your own.")
 
-    def test_the_updated_head_is_audited_again_before_the_merge_command(self):
-        self.assert_in(self.rule, "8. If you merged the base in step 4, run the section 6 step 5 audit again on the new head.",
-                       "9. Give the merge command only after the run is green and, when step 8 applied, the audit passed.")
+    def test_the_updated_head_is_audited_again_only_in_the_named_cases(self):
+        self.assert_in(self.step(8), "8. If you merged the base in step 4, run the section 6 step 5 audit again on the new head only when one of these holds: ",
+                       "the merge had a conflict, or was a local `git merge` instead of the update-branch call; ",
+                       "or the declared CI check is not green on the new head.")
+        self.assert_in(self.step(9), "9. Give the merge command only after the run is green and, when step 8 requires a new audit, the audit passed.")
+
+    def test_a_merge_commit_check_uses_the_first_and_second_parent(self):
+        self.assert_in(self.step(8), "the new head is not a merge commit whose first parent is the audited head and whose second parent is the fetched base tip ",
+                       "(so the branch holds another commit after the last passing audit)")
+
+    def test_a_repo_with_no_ci_check_line_still_gets_the_audit(self):
+        self.assert_in(self.step(8), "the repo declares no `CI check:` line in its `### Test command` section; ")
+
+    def test_a_clean_update_branch_merge_with_a_green_declared_check_needs_no_new_audit(self):
+        self.assert_in(self.step(8), "Otherwise the green declared CI check on the new head (step 6) is enough, ",
+                       "and the audit record and the done report stay the ones of the audited head, so the done report and the PR body need not name the update-branch merge.")
 
     def test_the_steps_come_in_the_order_the_session_meets_them(self):
         marks = {1: "1. Fetch", 2: "2. If no run exists", 3: "3. Find the head", 4: "4. If the base tip is not an ancestor",
