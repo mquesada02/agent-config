@@ -274,40 +274,40 @@ class SectionSevenTest(RuleTextCase):
                        "a plain `worker-start --worktree path:<absolute path>` into a worktree on a `research/*` branch (section 8)",
                        "A context-handoff successor of the main session runs the audit again before its next dispatch")
 
-    def test_dependent_tickets_run_in_one_chain_worker_one_ticket_at_a_time(self):
+    def test_dependent_tickets_run_in_a_new_worker_per_ticket_one_ticket_at_a_time(self):
         self.assert_in(self.text,
                        "A ticket of a chain follows the chain rules below this list.",
                        "A ticket is dependent when it has a blocking edge to or from another ticket of step 4.",
                        "A chain is a set of tickets that blocking edges connect, directly or through other tickets.",
-                       "Step 5 dispatches one worker per independent ticket, as above, and one chain worker per chain.",
-                       "The coordinator gives the chain worker the tickets of its chain in blocking order, "
-                       "an order that puts each ticket after the tickets that block it.",
-                       "For each ticket, the coordinator creates the child worktree as section 10 says, based on `main`.",
-                       "The chain worker runs steps 5.1 to 5.6 for that ticket in that worktree, with absolute paths, and sends `worker_done` for that ticket.",
-                       "After the `worker_done`, the chain worker sends an Orca `ask` to the coordinator for the next ticket "
-                       "and waits for the `reply` in the foreground.",
-                       "After the owner merges the PR, the coordinator creates the worktree of the next ticket from the new `main` and sends its path in the `reply`.",
-                       "When the chain has no next ticket, the `reply` says so, and the chain worker ends.",
+                       "Step 5 dispatches one worker per independent ticket, as above, and one worker per ticket of a chain, started one after the other.",
+                       "A chain runs its tickets in blocking order, an order that puts each ticket after the tickets that block it.",
+                       "A chain runs one ticket at a time, because `worker_done` settles the Dispatch of a worker, so one worker cannot report a second ticket.",
+                       "For the first ticket, and after the owner merges the PR of each ticket, the coordinator creates the child worktree of the next ticket "
+                       "as section 10 says, based on the new `main`, and starts a new worker in it with `worker-start --worktree path:<that path>`.",
+                       "The spec of that worker is the chain brief: the current ticket, the tickets that the chain already merged (with their PR links), "
+                       "and the tickets still to come.",
+                       "Each chain worker runs steps 5.1 to 5.6 for its one ticket, with absolute paths, and ends with `worker_done`.",
                        "A failed audit or a merge conflict of one ticket stops the chain.",
-                       "does not reply with the next ticket until the owner decides.")
+                       "does not start the worker of the next ticket until the owner decides.")
         self.assert_in(section(read(ROOT_CLAUDE_MD), 10),
                        "- Every ticket gets its own child worktree, also in a chain (section 7 step 5): its parent (lineage) is the coordinator's worktree, "
                        "and its git base is the repository's default branch, not the coordinator's branch.")
         self.assert_not_in(section(read(ROOT_CLAUDE_MD), 10), "Every Orca ticket worker gets its own child worktree")
 
-    def test_the_chain_worker_next_ticket_ask_is_outside_the_six_ask_conditions(self):
-        self.assert_in(self.text,
-                       "The next-ticket `ask` of a chain worker (the chain rules of step 5) is not a question for the owner, "
-                       "and it is outside these 6 conditions.")
+    def test_a_chain_has_no_next_ticket_ask_and_no_session_that_outlives_worker_done(self):
+        self.assert_not_in(self.text,
+                           "one chain worker per chain",
+                           "next-ticket `ask`",
+                           "keeps one session",
+                           "waits for the `reply` in the foreground",
+                           "sends its path in the `reply`",
+                           "until the chain worker ends")
+        self.assert_not_in(section(read(ROOT_CLAUDE_MD), 8), "until the chain worker ends", "stay until the chain")
 
-    def test_the_coordinator_cleans_the_merged_chain_worktrees_when_the_chain_worker_ends(self):
+    def test_the_coordinator_cleans_a_merged_chain_worktree_like_any_other_ticket(self):
         self.assert_in(self.text,
-                       "- The coordinator keeps the worktrees of the merged tickets of a chain until the chain worker ends, "
-                       "then runs the cleanup command of section 8 for each of them.",
-                       "The post-merge filing of the deferred Minor findings (section 8) does not wait.")
-        self.assert_in(section(read(ROOT_CLAUDE_MD), 8),
-                       "Exception: the worktrees of the merged tickets of a chain stay until the chain worker ends (section 7 chain rules); "
-                       "the filing of the deferred Minor findings stays right after each merge.")
+                       "After the merge and the post-merge filing of the deferred Minor findings (section 8), the coordinator runs the cleanup command "
+                       "of section 8 for the worktree of that ticket, as for any other ticket.")
 
     def test_the_step_3_and_step_4_1_loops_share_one_worktree_until_the_pre_dispatch_audit_passes(self):
         rule = "The step 3 and step 4.1 plan-review loops run in one worktree"

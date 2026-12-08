@@ -1218,7 +1218,7 @@ class WorkerTestCase(LaunchTestCase):
         worktree = worktree or self.worktree
         return (
             f"1) {cli} orchestration worker-stop --dispatch {DISPATCH};"
-            " if step 1 returns alreadySettled=true (the Task is settled, normal for a chain worker after its worker_done; worker-start --retry-of then fails with task_not_startable),"
+            " if step 1 returns alreadySettled=true (the Task is settled, normal for a worker after its worker_done; worker-start --retry-of then fails with task_not_startable),"
             f" skip steps 2 and 3: run {cli} terminal close --terminal {OLD_HANDLE}, then start a new Task with"
             f" {cli} orchestration worker-start --spec-file <brief file> --worktree {shlex.quote('path:' + worktree)} --terminal {successor}"
             f" (write the brief file first: it points to {self.quoted_handoff} and to the worker's own brief; this form needs a passing pre-dispatch record in the coordinator session,"
