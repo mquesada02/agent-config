@@ -16,7 +16,7 @@ import sys
 HOOKS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AUDIT = os.path.join(HOOKS, "workflow-audit", "audit")
 SHARED = os.path.join(HOOKS, "bash-reader", "bash_reader.py")
-DENY_NOTICE = "recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp or use a new folder for the next probe"
+DENY_NOTICE = "recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp, or put the probe in a script that cleans up its own temp folder (own-folder cleanup, CLAUDE.md section 13)"
 
 
 def load_audit():

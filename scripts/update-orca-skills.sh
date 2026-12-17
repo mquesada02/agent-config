@@ -39,9 +39,20 @@ $changes"
 
 # Download the commit into a temporary folder. Nothing in $REPO changes until
 # every skill folder is there. Ignore global and system git config, so a
-# `url.*.insteadOf` rule cannot redirect the download. The folder is in /tmp,
-# which the system clears.
+# `url.*.insteadOf` rule cannot redirect the download. This script removes the
+# folder when it ends (CLAUDE.md section 13, own-folder cleanup), except when
+# the swap below fails: then the folder holds the old skill folders.
 tmp=$(mktemp -d)
+keep_tmp=0
+remove_tmp() {
+  if (( keep_tmp )); then
+    echo "Kept the temporary folder: $tmp (the previous skill folders are in $tmp/old)" >&2
+  else
+    find "$tmp" -mindepth 1 -delete
+    rmdir "$tmp"
+  fi
+}
+trap remove_tmp EXIT
 (
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   git -C "$tmp" init -q
@@ -60,12 +71,14 @@ warn_mixed() {
 }
 trap warn_mixed ERR
 trap 'warn_mixed; exit 130' INT TERM
+keep_tmp=1
 mkdir -p "$tmp/old/skills" "$REPO/skills"
 for p in "${paths[@]}"; do
   if [[ -e $REPO/$p || -L $REPO/$p ]]; then mv "$REPO/$p" "$tmp/old/$p"; fi
   mv "$tmp/new/$p" "$REPO/$p"
 done
 trap - ERR INT TERM  # the swap is complete; later failures are not "mixed"
+keep_tmp=0           # the old folders are in git HEAD, so the temporary folder can go
 
 # Mark only untracked files as intent-to-add (this stages no content), then diff
 # against HEAD so new, changed and deleted files all show.
@@ -82,4 +95,3 @@ if (( ${#new_files[@]} )); then
   echo "New files are marked intent-to-add (nothing is staged): ${new_files[*]}"
 fi
 echo "Then commit, and name Orca commit $ref in the message."
-echo "The previous skill folders are in $tmp/old until the system clears /tmp."

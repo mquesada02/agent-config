@@ -282,11 +282,13 @@ A notification with nothing new needs only a text reply, not a tool call.
 
 Never use `rm -rf` or other recursive deletes. To remove something:
 - If it may be needed again, move it to a dated backup folder (`<dir>-backup-YYYY-MM-DD/`) and tell the user the path.
-- If it must go, move it to `/tmp`, which the system clears, or give the user the command to delete it manually.
+- If it must go, move it to `/tmp`, or give the user the command to delete it manually. The system clears `/tmp` only at boot, so that is no reason to leave per-run folders there: a script that makes a temporary folder removes it (own-folder cleanup below).
 - To delete tracked files or folders from the repository as part of a change, use `git rm -r <path>` without `-f` or `--force`. Without them, git refuses to delete a file with uncommitted changes, so every deleted file stays in the git history. Do not use it on a file marked `assume-unchanged` or `skip-worktree`: git does not see its edits.
 - To remove a worktree folder, use `~/.claude/hooks/worktree-cleanup/cleanup <worktree path>` (section 8). It is the only way a session removes a worktree folder. For a PR that was closed without a merge, use `cleanup --closed-unmerged <worktree path>` after the owner approves it (section 7).
 
-The cleanup command and `git rm -r` without `-f` are the only exceptions to this rule; the user's `!` overrides are user actions, not session exceptions.
+Own-folder cleanup: a script file or a Python harness may delete the temporary folder that the same script made with `mktemp -d` or `tempfile`, when that script ends. It uses an `EXIT` trap (for example `trap 'find "$work" -mindepth 1 -delete; rmdir "$work"' EXIT`) or a context manager (`tempfile.TemporaryDirectory()`), and it deletes only that folder. A script that runs many times (for example once per mutation of a mutation test) cleans up on each run. An inline Bash call is not covered: the ban and the recursive-delete hook stay.
+
+The cleanup command, `git rm -r` without `-f` and the own-folder cleanup are the only exceptions to this rule; the user's `!` overrides are user actions, not session exceptions.
 
 ## 14. Docker containers
 

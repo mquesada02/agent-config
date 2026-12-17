@@ -679,6 +679,16 @@ class WorktreeCleanupRuleTest(RuleTextCase):
         self.assert_in(section(read(ROOT_CLAUDE_MD), 13), "the only exceptions to this rule",
                        "the user's `!` overrides are user actions, not session exceptions")
 
+    def test_section_thirteen_allows_own_folder_cleanup_only_for_a_script_and_not_for_an_inline_call(self):
+        """Issue #1213: /tmp is cleared only at boot, so a script removes the temp folder that it made itself."""
+        text = section(read(ROOT_CLAUDE_MD), 13)
+        self.assert_in(text, "The system clears `/tmp` only at boot", "Own-folder cleanup:",
+                       "the temporary folder that the same script made with `mktemp -d` or `tempfile`",
+                       "an `EXIT` trap", "a context manager", "it deletes only that folder",
+                       "once per mutation of a mutation test", "An inline Bash call is not covered",
+                       "The cleanup command, `git rm -r` without `-f` and the own-folder cleanup are the only exceptions")
+        self.assert_not_in(text, "`/tmp`, which the system clears")
+
     def test_section_thirteen_allows_git_rm_r_without_force(self):
         """Issue #979: a tracked folder is deleted with `git rm -r` without `-f`, so every deleted file stays in the git history."""
         self.assert_in(section(read(ROOT_CLAUDE_MD), 13), "use `git rm -r <path>` without `-f` or `--force`",
