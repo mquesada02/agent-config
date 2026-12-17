@@ -334,6 +334,50 @@ class HookTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, b""))
 
 
+WITHOUT_TEMP_DIR = """import runpy, sys, tempfile
+def no_temp_dir():
+    raise FileNotFoundError("No usable temporary directory found")
+tempfile.gettempdir = no_temp_dir
+runpy.run_path(sys.argv[1], run_name="__main__")
+"""
+
+
+class NoUsableTempDirTest(unittest.TestCase):
+    """The hook runs with a `tempfile.gettempdir()` that raises (issue #1214): it reads its input and decides as usual."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.wrapper = os.path.join(cls.folder.name, "wrapper.py")
+        with open(cls.wrapper, "w") as handle:
+            handle.write(WITHOUT_TEMP_DIR)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def run_hook(self, command, subagent=True, **extra):
+        data = {"tool_name": "Bash", "tool_input": {"command": command}, **extra}
+        if subagent:
+            data.update(agent_id="agent-1", agent_type="general-purpose")
+        result = subprocess.run([sys.executable, "-I", self.wrapper, HOOK], input=json.dumps(data).encode(), capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)["hookSpecificOutput"] if result.stdout.strip() else None
+
+    def test_a_main_session_call_gets_no_output(self):
+        self.assertIsNone(self.run_hook("git push", subagent=False))
+
+    def test_a_subagent_read_only_command_is_not_denied(self):
+        self.assertIsNone(self.run_hook("ls"))
+
+    def test_a_subagent_write_under_tmp_is_allowed(self):
+        self.assertIsNone(self.run_hook("git commit -m x", cwd=PROBE))
+
+    def test_a_subagent_remote_write_is_denied(self):
+        output = self.run_hook("git push")
+        self.assertEqual(output["permissionDecision"], "deny")
+
+
 def _hook_module():
     """The hook as a module, read as data (no `.pyc` is written)."""
     previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
