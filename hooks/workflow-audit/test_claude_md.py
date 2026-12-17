@@ -291,7 +291,8 @@ class SectionSevenTest(RuleTextCase):
                        "A chain runs its tickets in blocking order, an order that puts each ticket after the tickets that block it.",
                        "A chain runs one ticket at a time, because `worker_done` settles the Dispatch of a worker, so one worker cannot report a second ticket.",
                        "For the first ticket, and after the owner merges the PR of each ticket, the coordinator creates the child worktree of the next ticket "
-                       "as section 10 says, based on the new `main`, and starts a new worker in it with `worker-start --worktree path:<that path>`.",
+                       "as section 10 says, based on the new tip of the development branch (section 10), and starts a new worker in it with "
+                       "`worker-start --worktree path:<that path>`.",
                        "The spec of that worker is the chain brief: the current ticket, the tickets that the chain already merged (with their PR links), "
                        "and the tickets still to come.",
                        "Each chain worker runs steps 5.1 to 5.6 for its one ticket, with absolute paths, and ends with `worker_done`.",
@@ -299,8 +300,12 @@ class SectionSevenTest(RuleTextCase):
                        "does not start the worker of the next ticket until the owner decides.")
         self.assert_in(section(read(ROOT_CLAUDE_MD), 10),
                        "- Every ticket gets its own child worktree, also in a chain (section 7 step 5): its parent (lineage) is the coordinator's worktree, "
-                       "and its git base is the repository's default branch, not the coordinator's branch.")
-        self.assert_not_in(section(read(ROOT_CLAUDE_MD), 10), "Every Orca ticket worker gets its own child worktree")
+                       "and its git base is the development branch (`develop` when the repo has one, else the default branch), "
+                       "not the coordinator's branch. When the development branch is not the repo default base, "
+                       "pass `--base-branch <development branch>` to `orca worktree create`.")
+        self.assert_not_in(section(read(ROOT_CLAUDE_MD), 10), "Every Orca ticket worker gets its own child worktree",
+                           "its git base is the repository's default branch")
+        self.assert_not_in(self.text, "based on the new `main`")
 
     def test_a_chain_has_no_next_ticket_ask_and_no_session_that_outlives_worker_done(self):
         self.assert_not_in(self.text,
