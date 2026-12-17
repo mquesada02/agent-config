@@ -54,6 +54,8 @@ class BriefTextTest(unittest.TestCase):
                        "Form (b): the draft done report holds the ruling `Ruling: skip steps 5.2 and 5.3, <why>, <cost if wrong>` "
                        "and the ticket's links to the general spec sections, both as lines of the draft done report. "
                        "Check only that these lines are there: do not judge whether the links are correct, because the step 4.1 review does that.",
+                       "A passing pair of lines: `Ruling: skip steps 5.2 and 5.3, the ticket adds no decision that the general spec lacks, "
+                       "the ticket spec is not reviewed on its own` and `Spec sections: <link to a general spec section>` with at least one link.",
                        "A ticket with no plan-review rounds in either place and without form (b) fails."):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, item)
