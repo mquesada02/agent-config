@@ -468,7 +468,7 @@ class S9CommentTest(S9Case):
 
 
 DELETE_DENY = ("PreToolUse:Bash hook error: Blocked by ~/.claude/hooks/deny-recursive-delete/deny_recursive_delete.py (recursive rm): "
-               "recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp or use a new folder for the next probe")
+               "recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp, or put the probe in a script that cleans up its own temp folder (own-folder cleanup, CLAUDE.md section 13)")
 
 
 def deny_row(call_id, seconds, text=DELETE_DENY, is_error=True, as_list=False):

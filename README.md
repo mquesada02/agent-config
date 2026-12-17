@@ -96,7 +96,8 @@ them again.
 
 The script uses only git: it downloads that one commit into a temporary folder
 and swaps the three skill folders only after all of them downloaded. The
-previous folders stay in that temporary folder, in `/tmp`.
+script removes that temporary folder when it ends. If the swap fails, it keeps
+the folder (it holds the previous folders) and prints its path.
 
 ## Safety notes
 
