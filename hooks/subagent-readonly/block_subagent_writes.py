@@ -82,7 +82,16 @@ GIT_TAG_VALUE_OPTIONS = frozenset(("-m", "-F", "-u", "--message", "--file", "--l
                                    "--points-at", "--contains", "--no-contains", "--merged", "--no-merged"))
 GIT_TAG_LIST_OPTIONS = frozenset(("-l", "--list", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged"))
 # A local git write is allowed only in a repository under one of these folders (a probe repository of a verifier).
-TEMP_ROOTS = tuple({os.path.realpath("/tmp"), os.path.realpath(tempfile.gettempdir())})
+def _temp_roots():
+    """`/tmp` and the temp folder. `tempfile.gettempdir()` raises when no candidate folder is usable (for example when the inodes are full).
+    Then `/tmp` alone counts, which shrinks the allow set and never grows it; the hook must still read its input and decide."""
+    try:
+        return tuple({os.path.realpath("/tmp"), os.path.realpath(tempfile.gettempdir())})
+    except OSError:
+        return (os.path.realpath("/tmp"),)
+
+
+TEMP_ROOTS = _temp_roots()
 # `terraform [-chdir=...] <subcommand>`
 TERRAFORM_WRITE = {"apply", "destroy", "import", "force-unlock"}
 TERRAFORM_STATE_WRITE = {"rm", "mv", "push"}
