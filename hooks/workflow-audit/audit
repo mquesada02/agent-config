@@ -1005,9 +1005,13 @@ def _sections(text):
     return sections
 
 
+class NoTestCommandSection(ValueError):
+    """The declaration files hold no test command section. A repo with no section declares no doc tests, so the docs-only path still applies."""
+
+
 def _declared_command(worktree):
     """(the declared test command or "none", the declared CI check name or None, whether the repo declares doc tests). Raises ValueError
-    for a declaration problem."""
+    for a declaration problem, and its subclass NoTestCommandSection when there is no section at all."""
     sections, seen = [], set()
     for path in DECLARATION_FILES:
         found = _declaration_text(worktree, path)
@@ -1016,7 +1020,8 @@ def _declared_command(worktree):
             seen.add(resolved)
             sections += _sections(text)
     if len(sections) != 1:
-        raise ValueError(f"expected exactly one '{TEST_COMMAND_HEADING}' section in {', '.join(DECLARATION_FILES)}, found {len(sections)}")
+        problem = NoTestCommandSection if not sections else ValueError
+        raise problem(f"expected exactly one '{TEST_COMMAND_HEADING}' section in {', '.join(DECLARATION_FILES)}, found {len(sections)}")
     blocks, ci_lines, doc_lines = sections[0]
     if len(blocks) != 1 or not blocks[0]:
         raise ValueError(f"the '{TEST_COMMAND_HEADING}' section needs exactly one non-empty fenced block, found {len(blocks)}")
@@ -1255,6 +1260,9 @@ def check_s2(worktree, audited, branch, remote_url, base_result):
     pass, tried only when the local runs do not pass."""
     try:
         declared, ci_check, doc_tests = _declared_command(worktree)
+    except NoTestCommandSection as problem:
+        docs_only, docs_evidence = _s2_docs_only(worktree, base_result)
+        return (True, docs_evidence) if docs_only else (False, str(problem))
     except ValueError as problem:
         return False, str(problem)
     if declared != "none" and not doc_tests:

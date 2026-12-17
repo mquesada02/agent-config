@@ -25,10 +25,12 @@ class S2DocsOnlyTest(TranscriptCase):
                 handle.write(text)
             self.git("add", path)
 
-    def s2(self, branch_files, lines=(), command="make test", main_files=None, uncommitted=None, base="main", move=None):
+    def s2(self, branch_files, lines=(), command="make test", main_files=None, uncommitted=None, base="main", move=None, text=None):
         """The S2 item of a branch whose base declares `command` and the extra declaration `lines`. `main_files` are committed on main,
-        `branch_files` on the branch, `move` is a (from, to) rename on the branch and `uncommitted` files are written after the commit."""
-        text = declaration(command) + "".join("\n" + line + "\n" for line in lines)
+        `branch_files` on the branch, `move` is a (from, to) rename on the branch and `uncommitted` files are written after the commit.
+        `text` replaces the whole CLAUDE.md text of the base."""
+        if text is None:
+            text = declaration(command) + "".join("\n" + line + "\n" for line in lines)
         self.put({"CLAUDE.md": text, **(main_files or {})})
         self.git("commit", "-q", "--allow-empty", "-m", "docs: declare the tests")
         self.git("push", "-q", "origin", "main")
@@ -101,6 +103,21 @@ class S2DocsOnlyTest(TranscriptCase):
         item = self.s2({"docs/a.md": "a\n"}, lines=("CI check: test",))
         self.assertEqual(item["result"], "pass", item["evidence"])
         self.assertTrue(item["evidence"].startswith(PASS_EVIDENCE), item["evidence"])
+
+    def test_a_docs_only_diff_with_no_test_command_section_passes(self):
+        item = self.s2({"docs/research/topic.md": "a\n"}, text="# no section\n")
+        self.assertEqual(item["result"], "pass", item["evidence"])
+        self.assertEqual(item["evidence"], "docs-only diff (1 files), no doc tests declared: no test run needed")
+
+    def test_a_diff_outside_docs_with_no_test_command_section_fails_with_found_0(self):
+        item = self.s2({"docs/a.md": "a\n", "README.md": "r\n"}, text="# no section\n")
+        self.assertEqual(item["result"], "fail", item["evidence"])
+        self.assertIn("found 0", item["evidence"])
+
+    def test_a_docs_only_diff_with_two_test_command_sections_still_fails(self):
+        item = self.s2({"docs/a.md": "a\n"}, text=declaration("make test") + "\n" + declaration("make other"))
+        self.assertEqual(item["result"], "fail", item["evidence"])
+        self.assertIn("found 2", item["evidence"])
 
     def test_the_none_value_keeps_its_result(self):
         item = self.s2({"docs/a.md": "a\n"}, command="none")
