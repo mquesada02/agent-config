@@ -13,6 +13,15 @@ Residual risks (the later tickets add theirs to this comment):
   so its output reaches the model through PostToolUseFailure, unredacted.
 - With the rewrite, the model sees `command-failed`, not the exit code number, and a failed call no longer
   has the native error flag.
+- In auto mode, the rewrite makes the classifier give "no verdict" for every rewritten Bash call after the first
+  one of a response (probe, Claude Code 2.1.351: 1 call passes; with 2 or 3 parallel calls only the first passes).
+  Resending the rewritten input exactly passes. After 3 refusals in a row auto mode stops at a prompt for a person.
+  Tested and rejected: a `PermissionDenied` hook fires, but its `reason` is the same text for every no-verdict
+  denial ("Classifier unavailable"), so it cannot match this denial alone, and `retry: true` changed nothing
+  (the refusal text already tells the model to resend). A managed-settings `PostToolUse` hook runs for a failed
+  Bash call in the main session (the response is a string), but not in a subagent (only `PostToolUseFailure`
+  fires, which cannot replace the output), so it cannot replace the rewrite. The mitigation is the rule "One Bash
+  call per response" in CLAUDE.md (section 6 reviewer rules, section 7 worker text).
 - Some commands (a heredoc, a last line that ends with `;`, `&`, a backslash, `|`, `||` or `&&`, a comment) are
   refused once by the rewrite hook and must be rephrased.
 - A numeric-only secret under a matched key passes the value guard.
