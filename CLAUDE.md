@@ -250,7 +250,7 @@ Always work inside a git worktree, for every task, including one-line fixes, non
   - /mattpocock-skills:code-review runs and their verifier subagents: section 6 and section 7, step 5.5.
   - The auditor subagent: section 6 step 5 and section 7.
 - Subagents are read-only toward remote state, whatever their prompt says. A subagent cannot run a `gh` write: the hook denies it. The hook `~/.claude/hooks/subagent-readonly/block_subagent_writes.py` enforces it for the calls that carry an `agent_id`. It does not cover main sessions or Orca workers, or a write hidden in a script that a subagent runs. Say "read-only" in the prompt of every review subagent anyway.
-- Say in the prompt of every subagent that it must not stop or suggest a fresh session for context, and that it must finish the task. Size each brief for one subagent: one review axis, one finding to verify, or one audit.
+- Say in the prompt of every subagent that it must not stop or suggest a fresh session for context, and that it must finish the task. Also say that it must send each Bash call in its own response (the reviewer rule "One Bash call per response" of section 6), so this covers the auditor and every other subagent that you spawn. Size each brief for one subagent: one review axis, one finding to verify, or one audit.
 - Skills that start their own subagents (for example /mattpocock-skills:research or /simplify) may do so. This rule covers subagents you spawn yourself.
 - Use Orca for all other delegation:
   - /orchestration: coordinating workers and waiting for results (task DAGs, ask/reply, worker_done, escalations). The section 7 coordinator uses this.

@@ -620,6 +620,10 @@ class ContextStopRuleTest(RuleTextCase):
         read_only = next(i for i, line in enumerate(lines) if "Say \"read-only\" in the prompt" in line)
         self.assertIn("must not stop or suggest a fresh session for context", lines[read_only + 1])
 
+    def test_every_subagent_prompt_says_to_send_one_bash_call_per_response(self):
+        self.assert_in(self.text, 'Also say that it must send each Bash call in its own response (the reviewer rule "One Bash call per response" of section 6), '
+                                  "so this covers the auditor and every other subagent that you spawn.")
+
     def test_briefs_stay_sized_for_one_subagent(self):
         self.assert_in(self.text, "Size each brief for one subagent: one review axis, one finding to verify, or one audit.")
 

@@ -105,6 +105,11 @@ class SkillFilesTest(unittest.TestCase):
         self.assertIn("the ledger, when given", process)
         self.assertIn("report only findings that are new to the ledger", process)
 
+    def test_every_subagent_is_told_to_send_one_bash_call_per_response_and_resend_a_refused_call_exactly(self):
+        process = skill_section(self.skill, "Process").lower()
+        self.assertIn("tell it to send each bash call in its own response", process)
+        self.assertIn('resend a call that auto mode refuses with "no verdict" exactly, alone in the next response', process)
+
     def test_process_requires_sonnet_and_report_shape(self):
         text = skill_section(self.skill, "Process").lower()
         self.assertIn("set a sonnet model in each agent call", text)
