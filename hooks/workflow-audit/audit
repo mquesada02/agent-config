@@ -468,6 +468,7 @@ class Transcript:
         self.answered = []   # dicts of the user rows with a tool_result block: index, raw time, tool_use ids, raw toolUseResult.answers; only S5 reads them
         self.cwds = set()
         self.versions = set()
+        self.cut_rows = []   # row numbers of the cut attachment rows that `_read_transcript` skipped; only the warning reads them
         self.report_texts = []  # the text of the assistant rows and the message input of the SubagentHandback calls; only the quote check reads them
         self.models = set()  # the message.model of the assistant rows, None when it is not a string
         self.model_events = []  # in row order: ("assistant", message.model or None) and ("fallback", row) for each system row with subtype model_fallback; only S7 reads them
@@ -645,6 +646,90 @@ def _read_row(transcript, index, row):
                                     "answers": result.get("answers", ABSENT) if isinstance(result, dict) else ABSENT})
 
 
+def _cut_summary(prefix):
+    """(top-level keys, readable `type` value of the attachment or None) of `prefix`, a row object that was cut off.
+    Raises ValueError when the text does not start as a row object."""
+    stack, top_keys, attachment_type, attachment_open = [], [], None, False
+    i = 0
+    while i < len(prefix):
+        char = prefix[i]
+        if char == '"':
+            end = i + 1
+            while end < len(prefix) and prefix[end] != '"':
+                end += 2 if prefix[end] == "\\" else 1
+            value, terminated = prefix[i + 1:end], end < len(prefix)
+            i = end + 1
+            if not stack:
+                raise ValueError("not a row object")
+            top = stack[-1]
+            if top["expect_key"]:  # only an object expects a key
+                if terminated and prefix[i:].lstrip().startswith(":"):
+                    top["key"] = value
+                    if len(stack) == 1:
+                        top_keys.append(value)
+            elif len(stack) == 2 and stack[0]["key"] == "attachment" and top["kind"] == "obj" and top["key"] == "type":
+                attachment_type = value
+            continue
+        if not stack and char not in " \t\r{":
+            raise ValueError("not a row object")
+        if char in "{[":
+            if len(stack) == 1 and char == "{" and stack[0]["key"] == "attachment":
+                attachment_open = True
+            stack.append({"kind": "obj" if char == "{" else "arr", "expect_key": char == "{", "key": None})
+        elif char in "}]" and stack:
+            stack.pop()
+        elif char == "," and stack and stack[-1]["kind"] == "obj":
+            stack[-1]["expect_key"] = True
+        elif char == ":" and stack and stack[-1]["kind"] == "obj":
+            stack[-1]["expect_key"] = False
+        i += 1
+    if not attachment_open:
+        top_keys = [key for key in top_keys if key != "attachment"]
+    return top_keys, attachment_type
+
+
+def _recover_cut_line(name, number, line):
+    """The rows that follow the cut of a line that a full disk cut and that is not valid JSON, in order.
+    The cut part is skipped only when it is visibly an attachment row that is not a `queued_command` (and so holds no tool call or result).
+    Every other broken line raises Unavailable."""
+    problem = Unavailable(f"not valid JSON (cut line) in {name} row {number}")
+    decoder = json.JSONDecoder()
+    try:
+        decoder.raw_decode(line)
+    except ValueError:
+        pass
+    else:
+        raise problem  # a complete row with text after it is not a cut line
+    start = line.find("{", 1)
+    while start != -1:
+        try:
+            first, end = decoder.raw_decode(line, start)
+        except ValueError:
+            first = None
+        if isinstance(first, dict) and isinstance(first.get("type"), str):
+            break
+        start = line.find("{", start + 1)
+    if start == -1:
+        raise problem
+    try:
+        keys, attachment_type = _cut_summary(line[:start])
+    except ValueError:
+        raise problem
+    if "attachment" not in keys or "message" in keys or attachment_type is None or "queued_command".startswith(attachment_type):
+        raise problem
+    rows = [first]
+    while True:
+        while end < len(line) and line[end] in " \t\r":
+            end += 1
+        if end == len(line):
+            return rows
+        try:
+            row, end = decoder.raw_decode(line, end)
+        except ValueError:
+            raise problem  # the rest after the cut is not made of complete rows
+        rows.append(row)
+
+
 def _read_transcript(path, text):
     transcript = Transcript(os.path.basename(path))
     for index, line in enumerate(text.split("\n")):  # not splitlines(): U+2028 and others stay inside a row
@@ -653,7 +738,11 @@ def _read_transcript(path, text):
         try:
             row = json.loads(line)
         except ValueError:
-            row = None
+            rows = _recover_cut_line(transcript.name, index + 1, line)
+            transcript.cut_rows.append(index + 1)
+            for row in rows:
+                _read_row(transcript, index, row)
+            continue
         _read_row(transcript, index, row)
     _settle_malformed(transcript)
     return transcript
@@ -765,14 +854,19 @@ def _audited_transcripts(worktree, dir_fd):
 
 
 def _versions_warning(audited):
-    """The warning line for transcript versions not in TESTED_VERSIONS: "" when every version is tested or the transcripts cannot be
-    read (`audited` is None). It never changes a result."""
+    """The warning lines of the transcripts, joined with a newline: one for the versions not in TESTED_VERSIONS and one for each cut
+    attachment row that the reader skipped. "" when there is none or the transcripts cannot be read (`audited` is None).
+    It never changes a result."""
     if audited is None:
         return ""
+    lines = []
     versions = sorted({v for transcripts in audited for t in transcripts for v in t.versions} - set(TESTED_VERSIONS))
-    if not versions:
-        return ""
-    return f"warning: transcripts from untested Claude Code version{'s' if len(versions) > 1 else ''} {', '.join(versions)}"
+    if versions:
+        lines.append(f"warning: transcripts from untested Claude Code version{'s' if len(versions) > 1 else ''} {', '.join(versions)}")
+    for transcripts in audited:
+        for transcript in transcripts:
+            lines += [f"warning: cut attachment row skipped in {transcript.name} row {number}" for number in transcript.cut_rows]
+    return "\n".join(lines)
 
 
 def _main_checkout(worktree):
