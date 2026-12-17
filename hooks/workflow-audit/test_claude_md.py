@@ -126,6 +126,14 @@ class SectionSixTest(RuleTextCase):
         self.assertGreater(self.text.index("Reviewer rules."), self.text.index("- **Fixer**"))
         self.assertLess(self.text.index("Reviewer rules."), self.text.index("Ledger: the loop session"))
 
+    def test_reviewers_and_verifiers_send_one_bash_call_per_response_and_resend_a_refused_call_exactly(self):
+        paragraph = re.search(r"^Reviewer rules\..*?(?=^Ledger:)", self.text, re.DOTALL | re.MULTILINE).group(0)
+        self.assert_in(paragraph,
+                       "- **One Bash call per response.** The loop session also puts this rule in the brief of every reviewer and verifier.",
+                       'every rewritten call after the first one in a response is refused with "no verdict"',
+                       "So send each Bash call in its own response.",
+                       'When a call is refused with "no verdict", resend it exactly as the refusal quotes it, alone in the next response.')
+
     def test_the_session_that_got_the_approval_writes_the_extension_with_an_absolute_worktree_path(self):
         self.assert_in(self.text, "At a cap, the session that asked the user and got the approval writes the `extension` event "
                        "(for a worker, the coordinator), with `--worktree` as an absolute path (never `~` or `$HOME`) "
@@ -361,6 +369,11 @@ class SectionSevenTest(RuleTextCase):
         self.assert_in(self.text, "A worker never ends its turn while an `ask`, a background test run or a CI watch is open.",
                        "It waits on them in the foreground (a blocking wait with no short timeout)",
                        "or it keeps working on parts that they do not touch")
+
+    def test_a_worker_sends_one_bash_call_per_response_and_resends_a_refused_call_exactly(self):
+        self.assert_in(self.text,
+                       "A worker sends each Bash call in its own response. "
+                       'When auto mode refuses a call with "no verdict", it resends the call exactly as the refusal quotes it, alone in the next response.')
 
     def test_the_coordinator_confirms_a_new_turn_after_every_reply_and_wakes_the_worker_if_not(self):
         self.assert_in(self.text, "After every `reply` to a worker, the coordinator reads the worker's terminal and confirms that a new turn started.",
