@@ -307,6 +307,14 @@ class SectionSevenTest(RuleTextCase):
                            "its git base is the repository's default branch")
         self.assert_not_in(self.text, "based on the new `main`")
 
+    def test_both_small_dispatch_forms_use_the_development_branch_as_git_base(self):
+        self.assert_in(self.text,
+                       "`orca agent launch --agent claude --model sonnet --worktree path:<absolute path> --prompt <text>`. "
+                       "The git base of the worktree is the development branch, as section 10 says: "
+                       "add `--base-branch <development branch>` to the create command when the development branch is not the repo default base.",
+                       "after the record step for `<n>`, with the same git base rule (the development branch, "
+                       "and `--base-branch <development branch>` when it is not the repo default base, as section 10 says).")
+
     def test_a_chain_has_no_next_ticket_ask_and_no_session_that_outlives_worker_done(self):
         self.assert_not_in(self.text,
                            "one chain worker per chain",
