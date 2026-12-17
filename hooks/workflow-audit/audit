@@ -662,7 +662,7 @@ def _cut_summary(prefix):
             if not stack:
                 raise ValueError("not a row object")
             top = stack[-1]
-            if top["kind"] == "obj" and top["expect_key"]:
+            if top["expect_key"]:  # only an object expects a key
                 if terminated and prefix[i:].lstrip().startswith(":"):
                     top["key"] = value
                     if len(stack) == 1:
@@ -703,7 +703,7 @@ def _recover_cut_line(name, number, line):
     start = line.find("{", 1)
     while start != -1:
         try:
-            first, _ = decoder.raw_decode(line, start)
+            first, end = decoder.raw_decode(line, start)
         except ValueError:
             first = None
         if isinstance(first, dict) and isinstance(first.get("type"), str):
@@ -717,17 +717,17 @@ def _recover_cut_line(name, number, line):
         raise problem
     if "attachment" not in keys or "message" in keys or attachment_type is None or "queued_command".startswith(attachment_type):
         raise problem
-    rows = []
+    rows = [first]
     while True:
+        while end < len(line) and line[end] in " \t\r":
+            end += 1
+        if end == len(line):
+            return rows
         try:
-            row, start = decoder.raw_decode(line, start)
+            row, end = decoder.raw_decode(line, end)
         except ValueError:
             raise problem  # the rest after the cut is not made of complete rows
         rows.append(row)
-        while start < len(line) and line[start] in " \t\r":
-            start += 1
-        if start == len(line):
-            return rows
 
 
 def _read_transcript(path, text):
