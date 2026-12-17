@@ -267,11 +267,17 @@ class SectionSevenTest(RuleTextCase):
 
     def test_the_worker_pushes_and_reports_the_branch_and_the_worktree(self):
         self.assert_in(self.text, "5.6. Push the branch.", "the branch name, the worktree path and the list of rulings in the `worker_done` report",
+                       "When steps 5.2 and 5.3 were skipped, also put the ticket's links to the general spec sections there, as one line `Spec sections: <link 1>, <link 2>`.",
                        "Do not open the PR")
+        self.assertLess(self.text.index("`Spec sections: <link 1>, <link 2>`"), self.text.index("Do not open the PR"))
 
     def test_the_coordinator_audits_on_worker_done_and_opens_the_pr_after_a_pass(self):
         self.assert_in(self.text, "When a `worker_done` arrives, the coordinator audits the ticket as in section 6 step 5",
                        "This replaces the manual evidence check", "After a pass, the coordinator opens the PR with `gh pr create`")
+
+    def test_the_coordinator_copies_the_skip_ruling_and_the_spec_sections_line_into_the_draft_done_report(self):
+        self.assert_in(self.text, "For a ticket that skipped steps 5.2 and 5.3, the draft done report copies the skip ruling "
+                       "and the `Spec sections:` line of the `worker_done` report, each as its own line.")
 
     def test_the_main_session_runs_the_pre_dispatch_audit_before_the_first_dispatch(self):
         self.assert_in(self.text, "Before the first dispatch, the main section 7 session runs the pre-dispatch audit",
