@@ -98,7 +98,7 @@ class ProcessTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 output = json.loads(result.stdout)["hookSpecificOutput"]
                 self.assertEqual(output["permissionDecision"], "deny")
-                self.assertIn("recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp or use a new folder for the next probe",
+                self.assertIn("recursive deletes are not allowed (CLAUDE.md section 13): move the folder to /tmp, or put the probe in a script that cleans up its own temp folder (own-folder cleanup, CLAUDE.md section 13)",
                               output["permissionDecisionReason"])
 
     def test_an_ordinary_command_is_allowed_with_no_output(self):
