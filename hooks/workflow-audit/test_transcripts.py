@@ -948,6 +948,76 @@ class RecordTest(TranscriptCase):
             self.assertNotIn(secret, handle.read())
 
 
+class CutLineTest(TranscriptCase):
+    """A full disk can cut a row in the middle; the next row is then written on the same line (masked fixtures)."""
+    CUT = "not valid JSON (cut line)"
+    ATTACHMENT = '{"parentUuid":"X","isSidechain":false,"attachment":{"type":"%s'
+
+    def glued(self, cut, *rows):
+        return cut + "".join(json.dumps(row) for row in rows)
+
+    def test_a_cut_non_queued_command_attachment_row_is_skipped_with_a_warning_and_the_glued_row_is_read(self):
+        # the glued row is the only own edit: S1 passes only when it is read
+        self.register_session("s1", [self.glued(self.ATTACHMENT % "de", self.own_edit())])
+        tip = self.branch()
+        result = self.record()
+        self.assertEqual(self.item(tip, "S1")["result"], "pass")
+        self.assertEqual(self.read_record(tip)["warning"], "warning: cut attachment row skipped in s1.jsonl row 1")
+        self.assertEqual(result.stdout.decode().splitlines().count("warning: cut attachment row skipped in s1.jsonl row 1"), 1)
+
+    def test_a_cut_attachment_row_with_a_hook_content_string_is_skipped(self):
+        cut = ('{"parentUuid":"X","isSidechain":false,"attachment":{"type":"X","hookName":"PreToolUse:Bash","hookEvent":"PreToolUse",'
+               '"content":"')
+        self.register_session("s1", [self.own_edit(), self.glued(cut, self.own_edit("e2", 11))])
+        self.assert_item(self.items(), "S1", "pass")
+
+    def test_a_cut_attachment_whose_type_is_a_prefix_of_queued_command_fails_closed(self):
+        for cut_type in ("", "queued_c", "queued_command"):
+            with self.subTest(cut_type=cut_type):
+                self.setUp()
+                self.register_session("s1", [self.glued(self.ATTACHMENT % cut_type, self.own_edit())])
+                self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_cut_attachment_without_a_type_value_fails_closed(self):
+        self.register_session("s1", [self.glued('{"attachment":{"hookName":"x","content":"', self.own_edit())])
+        self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_cut_row_with_a_message_key_fails_closed(self):
+        for kind in ("user", "assistant"):
+            with self.subTest(kind=kind):
+                self.setUp()
+                cut = '{"type":"%s","message":{"role":"%s","content":[{"type":"text","text":"cut here' % (kind, kind)
+                self.register_session("s1", [self.glued(cut, self.own_edit())])
+                self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_cut_attachment_row_with_a_message_key_before_the_cut_fails_closed(self):
+        cut = '{"message":{"content":"x"},"attachment":{"type":"de'
+        self.register_session("s1", [self.glued(cut, self.own_edit())])
+        self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_broken_line_with_no_full_row_after_the_cut_fails_closed(self):
+        self.register_session("s1", [self.own_edit(), self.ATTACHMENT % "de"])
+        self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_broken_line_whose_rest_is_not_made_of_full_rows_fails_closed(self):
+        self.register_session("s1", [self.glued(self.ATTACHMENT % "de", self.own_edit()) + '{"type":"assistant","mess'])
+        self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_full_row_followed_by_text_is_not_a_cut_line(self):
+        self.register_session("s1", [json.dumps(self.own_edit()) + "garbage"])
+        self.assert_item(self.items(), "S1", "fail", self.CUT)
+
+    def test_a_valid_json_row_with_no_string_type_keeps_the_unknown_row_shape_message(self):
+        self.register_session("s1", [self.own_edit(), json.dumps({"version": VERSION})])
+        self.assert_item(self.items(), "S1", "fail", "unknown row shape")
+
+    def test_sessions_show_reads_the_glued_row(self):
+        self.register_session("s1", [self.glued(self.ATTACHMENT % "de", self.own_edit())])
+        self.branch()
+        result = self.audit("sessions", "show", "--worktree", self.repo)
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+
 class FixtureTest(TranscriptCase):
     def tested_versions(self):
         with open(os.path.join(HERE, "audit")) as handle:
