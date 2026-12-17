@@ -372,8 +372,8 @@ class SectionSevenTest(RuleTextCase):
 
     def test_a_worker_sends_one_bash_call_per_response_and_resends_a_refused_call_exactly(self):
         self.assert_in(self.text,
-                       "A worker sends each Bash call in its own response. "
-                       'When auto mode refuses a call with "no verdict", it resends the call exactly as the refusal quotes it, alone in the next response.')
+                       'A worker follows the reviewer rule "One Bash call per response" (section 6): it sends each Bash call in its own response, '
+                       'and it resends a call that auto mode refuses with "no verdict" exactly, alone in the next response.')
 
     def test_the_coordinator_confirms_a_new_turn_after_every_reply_and_wakes_the_worker_if_not(self):
         self.assert_in(self.text, "After every `reply` to a worker, the coordinator reads the worker's terminal and confirms that a new turn started.",
