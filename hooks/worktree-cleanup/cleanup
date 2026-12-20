@@ -163,11 +163,11 @@ def check_merged(target, branch, tip, named_base, closed_unmerged=False):
     if named_base:
         candidates = [named_base]
     else:
-        # Without --base the work may be on the development branch, as switch_target chooses it, or on the default branch.
-        sha, error = remote_ref_sha(target, f"{BRANCH_PREFIX}{DEVELOPMENT}")
+        # Without --base the work may be on the development branch or on the default branch.
+        development, error = development_base(target, default)
         if error:
-            return [f"Merged: could not read {REMOTE}/{DEVELOPMENT}: {error}"], None, None, None, False
-        candidates = [DEVELOPMENT, default] if sha and default != DEVELOPMENT else [default]
+            return [f"Merged: {error}"], None, None, None, False
+        candidates = list(dict.fromkeys([development, default]))
     problems = []
     for base in candidates:
         problem = fetch_base(target, base)
@@ -271,13 +271,20 @@ def check_pushed(target, branch, tip, numbers):
     return [f"Pushed: {branch} is absent on {REMOTE} and {problem}"], True
 
 
+def development_base(target, default):
+    """Return (branch, error): develop when origin has it, else the default branch."""
+    sha, error = remote_ref_sha(target, f"{BRANCH_PREFIX}{DEVELOPMENT}")
+    if error:
+        return None, f"could not read {REMOTE}/{DEVELOPMENT}: {error}"
+    return (DEVELOPMENT if sha else default), None
+
+
 def switch_target(target, checkout, default):
     """Return (branch, reasons). The main checkout returns to develop when origin has it, else to the default branch.
     Every check that the switch and pull need runs here, because act() deletes the remote branch before it switches."""
-    sha, error = remote_ref_sha(target, f"{BRANCH_PREFIX}{DEVELOPMENT}")
+    branch, error = development_base(target, default)
     if error:
-        return None, [f"Main checkout: could not read {REMOTE}/{DEVELOPMENT}: {error}"]
-    branch = DEVELOPMENT if sha else default
+        return None, [f"Main checkout: {error}"]
     problem = fetch_base(target, branch)
     if problem:
         return None, [f"Main checkout: {problem}"]
