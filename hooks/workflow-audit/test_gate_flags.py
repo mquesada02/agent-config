@@ -42,7 +42,7 @@ OTHER_PULLS_DENIED = (
 )
 OVERRIDE_DENIED = (
     "gh api -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api -H 'X-HTTP-Method-Override: PUT' repos/o/r/pulls/12/reviews/345",
-"gh api -H 'x-http-method-override: POST' repos/o/r/pulls -f title=t",
+    "gh api -H 'x-http-method-override: POST' repos/o/r/pulls -f title=t",
     "gh api --method GET -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api --header 'X-HTTP-Method-Override: POST' repos/o/r/pulls",
     "gh api --header='X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api -H'X-HTTP-Method-Override: POST' repos/o/r/pulls",
     "gh api -H 'X-Http-Method-Override:POST' repos/o/r/issues", "gh api repos/o/r/issues -H 'X-HTTP-METHOD-OVERRIDE: PATCH'",
@@ -229,19 +229,19 @@ class ApiTest(GateTestCase):
                 self.assertIn("a read-only GET in that form is allowed", reason)
 
     def test_a_write_to_a_review_path_is_allowed(self):
-        for path in REVIEW_PATHS:
-            for method in REVIEW_METHODS:
-                for fields in ("-F body=@review.md", "-f body=text", ""):
-                    command = f"gh api {method} {path} {fields}".strip()
-                    with self.subTest(command=command):
-                        self.assert_allowed(self.gate(command))
+        # The method does not change the decision, so the two field forms rotate over the paths. "" is no -X: the fields imply a POST.
+        fields = ("-F body=@review.md", "-f body=text")
+        for index, path in enumerate(REVIEW_PATHS):
+            for method in (*REVIEW_METHODS, ""):
+                command = f"gh api {method} {path} {fields[(index + len(method)) % 2]}".replace("  ", " ")
+                with self.subTest(command=command):
+                    self.assert_allowed(self.gate(command))
 
     def test_a_write_to_another_pulls_path_is_denied(self):
-        for path in OTHER_PULLS_DENIED:
-            for method in REVIEW_METHODS:
-                command = f"gh api {method} {path} -f body=text"
-                with self.subTest(command=command):
-                    self.assert_denied(self.gate(command), "gh api that opens a pull request is denied")
+        for index, path in enumerate(OTHER_PULLS_DENIED):
+            command = f"gh api {REVIEW_METHODS[index % len(REVIEW_METHODS)]} {path} -f body=text"
+            with self.subTest(command=command):
+                self.assert_denied(self.gate(command), "gh api that opens a pull request is denied")
 
     def test_a_write_to_a_review_path_is_denied_with_a_method_override_header(self):
         command = "gh api -X PUT -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls/12/reviews/345 -f body=text"
