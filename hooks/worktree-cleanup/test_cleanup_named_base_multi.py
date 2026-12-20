@@ -72,6 +72,13 @@ class NamedBaseMultiTest(CleanupCase):
                                  {"number": 8, "headRefOid": self.tip, "baseRefName": "main"}])
         self.assert_refused(self.run_cleanup(self.wt), "matching PRs have different base branches")
 
+    def test_a_named_base_ignores_a_matching_pr_with_an_unreadable_base(self):
+        self.stub_gh_merged(prs=[{"number": 7, "headRefOid": self.tip, "baseRefName": None},
+                                 {"number": 8, "headRefOid": self.tip, "baseRefName": "develop"}])
+        result = self.run_cleanup("--base", "develop", self.wt)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_removed()
+
     def test_matching_prs_with_different_bases_are_refused_with_another_base(self):
         self.stub_matching()
         self.assert_refused(self.run_cleanup("--base", "missing", self.wt), "matching PRs have different base branches")

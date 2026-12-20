@@ -6,7 +6,8 @@
 # Check 5 also passes, with no merged PR, a tip that is on origin/<base> after a fetch (#300); <base> is --base or the default branch.
 # It also passes when every file the branch changes is the same on origin/<base>, or when a merged PR's head contains the tip
 # (a squash-merged coordinator PR, #787); that PR's base is then used.
-# A merged PR at the tip takes precedence: its base is used and --base is ignored.
+# A merged PR at the tip takes precedence: its base is used and --base is ignored, unless those PRs have different bases.
+# Then --base settles the choice when it names one of them (#1207), as it does for merged PRs that contain the tip.
 # --closed-unmerged (#1122) makes check 5 also pass a tip that is the head of a PR closed without a merge; that PR's base is then
 # used, the other checks and the actions are the same, and the output names the pull/<n>/head ref that keeps the commits.
 # A merged PR at the tip keeps its normal path. With no merged PR at the tip, the flag skips the on-base and containing-PR paths.
@@ -172,6 +173,7 @@ def check_merged(target, branch, tip, named_base, closed_unmerged=False):
         problem += "; the search for a merged PR that contains it failed"
     elif len(containing) > 1:
         if named_base in containing:
+            # Each of these PRs is merged and its head holds the tip, so the work is on that base without a fetch.
             return [], named_base, default, [], False
         return ["Merged: merged PRs that contain the tip have different base branches, the base cannot be chosen"], None, None, None, False
     elif containing:
@@ -191,7 +193,7 @@ def check_closed_unmerged(target, branch, tip, default):
     bases = {pr["baseRefName"] for pr in matching}
     if not bases:
         return [f"Closed unmerged: no PR closed without a merge has the local tip {tip[:12]} as its head"], None, None, None, False
-    if len(bases) > 1:
+    if len(bases) > 1:  # --base does not settle this case: this path does not read it (out of scope of #1207)
         return ["Closed unmerged: matching PRs have different base branches, the base cannot be chosen"], None, None, None, False
     return [], bases.pop(), default, sorted(pr["number"] for pr in matching), True
 
