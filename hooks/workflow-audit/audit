@@ -4150,6 +4150,10 @@ DISPATCH_FORM = GatedForm(_is_worker_start, "orchestration worker-start", "worke
 SMALL_POINTER = ", after the small-dispatch record step (CLAUDE.md section 7)"
 CLEANUP_POINTER = f", or use {CLEANUP_COMMAND}"
 PR_POINTER = ". Open the pull request with `gh pr create` as a plain command, after the audit"
+# The text of a `gh api` call that the gate cannot read does not show whether the call opens a pull request, so it keeps the PR pointer, after the
+# way to write a call that the gate reads (a read-only GET in that form is allowed).
+API_POINTER = (". Write the call as one plain command with literal arguments (no `$`, backtick, loop or pipe before it); a read-only GET "
+               "in that form is allowed. To open a pull request, use `gh pr create` as a plain command, after the audit")
 # `gh api` can open a pull request with no `gh pr create`. A wrapped `gh api` is denied whatever it does, as every wrapped form is.
 API_PULLS = re.compile(r"(?:^|/)pulls/?(?:[?#].*)?$", re.IGNORECASE)
 API_GRAPHQL = re.compile(r"graphql/?(?:[?#].*)?$", re.IGNORECASE)  # the GraphQL endpoint with a trailing slash, a query string or any case
@@ -4253,12 +4257,12 @@ def _api_whole_head(segment):
 
 
 API_FORM = GatedForm(_has_head(_api_head), "gh api pulls", "gh api pulls",
-                     "unchecked command form: the command cannot be parsed; run gh api pulls as a plain command",
+                     "unchecked command form: the command cannot be parsed; run gh api pulls as a plain command" + API_POINTER,
                      # The reach is API_TEXT_REACH characters, so that many starts cannot make the count slow; a call with that many more that
                      # cannot be read is counted. The reach does not stop at a `;`, `&` or `|`: the text cannot tell one in a quote from a separator.
                      _cli_pattern("gh", GH_VALUE_OPTIONS, f"api(?![\\w.-])(?:.{{0,{API_TEXT_REACH}}}?(?i:pulls|graphql|createpullrequest|[$`])|.{{{API_TEXT_REACH}}})"),
                      _api_whole_head, _denies_api_pull,
-                     "gh api that opens a pull request is denied" + PR_POINTER, PR_POINTER)
+                     "gh api that opens a pull request is denied" + PR_POINTER, API_POINTER)
 ALIAS_FORM = GatedForm(_has_head(_alias_head), "gh alias set", "gh alias set",
                        "unchecked command form: the command cannot be parsed; run gh alias set as a plain command",
                        _cli_pattern("gh", GH_VALUE_OPTIONS, "alias", "set(?![\\w.-])"), _alias_head, _denies_alias_pull,
