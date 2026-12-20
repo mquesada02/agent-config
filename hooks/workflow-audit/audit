@@ -4167,6 +4167,8 @@ API_REVIEW_PATH = re.compile(
 # decision). `gh pr edit` fails on some repositories, so this call is the way to change a body. No query string, no encoded character.
 API_EDIT_PATH = re.compile(r"/?repos/(?!\.\.?/)[\w.-]+/(?!\.\.?/)[\w.-]+/pulls/[0-9]+", re.IGNORECASE)
 API_EDIT_FIELDS = frozenset(("body", "title"))
+# A word that starts with `-` and a letter that is no short option with a value (`-if`): a cluster of flags that cannot be read here.
+API_BUNDLED_FLAG = re.compile("-[^-" + "".join(sorted(option[1] for option in GH_API_VALUE_OPTIONS if len(option) == 2)) + "]")
 API_GRAPHQL = re.compile(r"graphql/?(?:[?#].*)?$", re.IGNORECASE)  # the GraphQL endpoint with a trailing slash, a query string or any case
 METHOD_OVERRIDE_HEADER = "x-http-method-override"
 
@@ -4202,8 +4204,8 @@ def _is_body_edit(arguments, endpoint):
     key that is another name, holds a `$` or a backtick, or has no `=` is not read as a body edit, so the call stays denied."""
     words = _before_dashes(arguments)
     # `--input`, or a bundled short flag (`-if state=open`): a word that starts a cluster with a flag that takes no value cannot be read here
-    if _api_method(arguments) != "PATCH" or not API_EDIT_PATH.fullmatch(endpoint) or any(
-            word.startswith("--input") or re.match(r"-[^-XfFHqtp]", word) for word in words):
+    if not API_EDIT_PATH.fullmatch(endpoint) or _api_method(arguments) != "PATCH" or any(
+            word.startswith("--input") or API_BUNDLED_FLAG.match(word) for word in words):
         return False
     fields = [value for short, long in (("-f", "--raw-field"), ("-F", "--field")) for value in _api_option_values(arguments, short, long)]
     return bool(fields) and all("=" in value and value.split("=", 1)[0] in API_EDIT_FIELDS for value in fields)
