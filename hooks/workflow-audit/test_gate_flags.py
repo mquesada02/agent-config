@@ -201,6 +201,14 @@ class ApiTest(GateTestCase):
             with self.subTest(command=command):
                 self.assert_denied(self.gate(f"bash -c {shlex.quote(command)}"), "unchecked command form: run gh api pulls as a plain command")
 
+    def test_a_read_only_call_with_a_shell_variable_gets_the_way_to_write_it_readably(self):
+        for command in ("bash -c 'for n in 1 2 3; do gh api repos/o/r/issues/$n --jq .title; done'", 'gh api repos/o/r/issues/$n "open'):
+            with self.subTest(command=command):
+                reason = self.denial(self.gate(command))
+                self.assertIsNotNone(reason)
+                self.assertIn("one plain command with literal arguments (no `$`, backtick, loop or pipe before it)", reason)
+                self.assertIn("a read-only GET in that form is allowed", reason)
+
     def test_a_read_only_call_and_another_write_are_allowed(self):
         for command in API_ALLOWED:
             with self.subTest(command=command):
