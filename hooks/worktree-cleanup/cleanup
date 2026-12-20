@@ -3,7 +3,7 @@
 #   cleanup [--skip-ownership] [--closed-unmerged] [--base <branch>] <worktree path>
 # Runs checks 1 (Target), 2 (Ownership), 3 (Clean), 4 (Submodules pushed), 5 (Merged), 6 (Pushed), 7 (Main checkout) and 8 (Docker),
 # then the section 8 after-merge actions: remote branch delete, main-checkout switch and pull, `orca worktree rm --force`, local branch delete.
-# Check 5 also passes, with no merged PR, a tip that is on origin/<base> after a fetch (#300); <base> is --base or the default branch.
+# Check 5 also passes, with no merged PR, a tip that is on origin/<base> after a fetch (#300); <base> is --base, else origin/develop (when origin has it) or the default branch (#1209).
 # It also passes when every file the branch changes is the same on origin/<base>, or when a merged PR's head contains the tip
 # (a squash-merged coordinator PR, #787); that PR's base is then used.
 # A merged PR at the tip takes precedence: its base is used and --base is ignored, unless those PRs have different bases.
@@ -160,14 +160,25 @@ def check_merged(target, branch, tip, named_base, closed_unmerged=False):
         return [], bases.pop(), default, sorted(pr["number"] for pr in matching if isinstance(pr.get("number"), int)), False
     if closed_unmerged:
         return check_closed_unmerged(target, branch, tip, default)
-    base = named_base or default
-    problem = fetch_base(target, base)
-    if problem is None:
-        problem = ancestor_problem(target, tip, base)
-        if problem and changes_on_base(target, tip, base):
+    if named_base:
+        candidates = [named_base]
+    else:
+        # Without --base the work may be on the development branch or on the default branch.
+        development, error = development_base(target, default)
+        if error:
+            return [f"Merged: {error}"], None, None, None, False
+        candidates = list(dict.fromkeys([development, default]))
+    problems = []
+    for base in candidates:
+        problem = fetch_base(target, base)
+        if problem is None:
+            problem = ancestor_problem(target, tip, base)
+            if problem and changes_on_base(target, tip, base):
+                problem = None
+        if not problem:
             return [], base, default, [], False
-    if not problem:
-        return [], base, default, [], False
+        problems.append(problem)
+    problem = "; ".join(problems)
     containing = containing_pr_bases(target, tip)
     if containing is None:
         problem += "; the search for a merged PR that contains it failed"
@@ -260,13 +271,20 @@ def check_pushed(target, branch, tip, numbers):
     return [f"Pushed: {branch} is absent on {REMOTE} and {problem}"], True
 
 
+def development_base(target, default):
+    """Return (branch, error): develop when origin has it, else the default branch."""
+    sha, error = remote_ref_sha(target, f"{BRANCH_PREFIX}{DEVELOPMENT}")
+    if error:
+        return None, f"could not read {REMOTE}/{DEVELOPMENT}: {error}"
+    return (DEVELOPMENT if sha else default), None
+
+
 def switch_target(target, checkout, default):
     """Return (branch, reasons). The main checkout returns to develop when origin has it, else to the default branch.
     Every check that the switch and pull need runs here, because act() deletes the remote branch before it switches."""
-    sha, error = remote_ref_sha(target, f"{BRANCH_PREFIX}{DEVELOPMENT}")
+    branch, error = development_base(target, default)
     if error:
-        return None, [f"Main checkout: could not read {REMOTE}/{DEVELOPMENT}: {error}"]
-    branch = DEVELOPMENT if sha else default
+        return None, [f"Main checkout: {error}"]
     problem = fetch_base(target, branch)
     if problem:
         return None, [f"Main checkout: {problem}"]

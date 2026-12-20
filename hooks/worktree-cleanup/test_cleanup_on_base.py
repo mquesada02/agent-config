@@ -87,16 +87,43 @@ class OnBaseTest(CleanupCase):
         self.assertEqual(len(self.starts(result, "Clean")), 1)
         self.assertTrue(os.path.isdir(self.wt))
 
-    def test_a_named_base_is_used_for_the_comparison_and_the_switch(self):
+    def add_develop(self):
+        """Create origin/develop one commit ahead of main and return its tip."""
         git("checkout", "-q", "-b", "develop", cwd=self.main, env=self.env)
         self.commit(self.main, "develop.txt")
         git("push", "-q", "-u", "origin", "develop", cwd=self.main, env=self.env)
         git("checkout", "-q", "main", cwd=self.main, env=self.env)
-        self.move_branch_to(self.git_out(self.main, "rev-parse", "develop"))
-        refused = self.run_cleanup(self.wt)
+        return self.git_out(self.main, "rev-parse", "develop")
+
+    def test_a_tip_on_develop_only_with_no_pr_is_removed_without_a_base_flag(self):
+        self.move_branch_to(self.add_develop())
+        result = self.run_cleanup(self.wt)
+        self.assert_removed(result, base="develop")
+        self.assertFalse(self.starts(result, "Merged"))
+
+    def test_a_tip_on_main_with_no_pr_is_removed_when_develop_exists(self):
+        self.add_develop()
+        self.move_branch_to(self.main_tip())
+        self.assert_removed(self.run_cleanup(self.wt), base="develop")
+
+    def test_a_named_base_is_used_for_the_comparison_and_the_switch(self):
+        self.move_branch_to(self.add_develop())
+        refused = self.run_cleanup("--base", "main", self.wt)
         self.assertEqual(refused.returncode, 1)
         self.assertIn("not on origin/main", self.starts(refused, "Merged")[0])
+        self.assertNotIn("origin/develop", self.starts(refused, "Merged")[0])
         self.assert_removed(self.run_cleanup("--base", "develop", self.wt), base="develop")
+
+    def test_a_tip_on_neither_base_is_refused_and_the_text_names_both(self):
+        self.add_develop()
+        git("push", "-q", "origin", "--delete", self.BRANCH, cwd=self.main, env=self.env)
+        result = self.run_cleanup(self.wt)
+        self.assertEqual(result.returncode, 1)
+        text = self.starts(result, "Merged")[0]
+        self.assertIn("not on origin/develop", text)
+        self.assertIn("not on origin/main", text)
+        self.assertTrue(os.path.isdir(self.wt))
+        self.assertEqual(self.rm_calls(), [])
 
     def test_a_named_base_that_is_absent_on_origin_is_refused(self):
         self.move_branch_to(self.main_tip())
