@@ -321,6 +321,12 @@ class SectionSevenTest(RuleTextCase):
                        "after the record step for `<n>`, with the same git base rule (the development branch, "
                        "and `--base-branch <development branch>` when it is not the repo default base, as section 10 says).")
 
+    def test_section_seven_names_the_linear_form_of_the_small_task_dispatch_path(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 7),
+                       "`--issue` takes the Linear key (for example `ENG-42`) and the step reads the ticket with `orca linear issue <key> --comments --json`",
+                       "Any read failure refuses.",
+                       "The create needs `--issue <n>`, or `--linear-issue <key>` (a Linear key or a Linear URL of that key), and a record for `<n>` or for the key.")
+
     def test_a_chain_has_no_next_ticket_ask_and_no_session_that_outlives_worker_done(self):
         self.assert_not_in(self.text,
                            "one chain worker per chain",
