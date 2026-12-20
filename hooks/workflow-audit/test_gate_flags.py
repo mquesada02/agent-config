@@ -95,6 +95,9 @@ BODY_EDIT_DENIED = (
     "gh api -X PATCH repos/../r/pulls/12 -f body=t", "gh api -X PATCH repos/o/r/pulls/$N -f body=t",
     "gh api -X PATCH https://api.github.com/repos/o/r/pulls/12 -f body=t",
     "gh api -X PATCH repos/o/r/pulls/12#x -f body=t", "gh api -X PATCH -X POST repos/o/r/pulls/12 -f body=t",
+    # the value must be a literal or `@file` (#1238, item 1): a `$` or a backtick in the value, or in the `@file` path, is denied
+    "gh api -X PATCH repos/o/r/pulls/12 -f body=$X", "gh api -X PATCH repos/o/r/pulls/12 -f 'body=$(cat f)'", "gh api -X PATCH repos/o/r/pulls/12 -f title=`id`",
+    "gh api -X PATCH repos/o/r/pulls/12 -F body=@$FILE", "gh api -X PATCH repos/o/r/pulls/12 -F 'body=@`ls`'", "gh api -X PATCH repos/o/r/pulls/12 -f body='a $X b'",
     # a bundled short flag (here -i with -f) is a cluster that the gate cannot read, so it fails closed
     "gh api -X PATCH repos/o/r/pulls/12 -f body=t -if state=open", "gh api -X PATCH repos/o/r/pulls/12 -iF state=open",
 )

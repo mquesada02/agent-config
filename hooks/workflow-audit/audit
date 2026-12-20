@@ -4201,14 +4201,16 @@ def _api_method(arguments):
 
 def _is_body_edit(arguments, endpoint):
     """A PATCH of the exact `repos/O/R/pulls/N` endpoint whose fields are all `body` or `title` (at least one), with no `--input`. A field
-    key that is another name, holds a `$` or a backtick, or has no `=` is not read as a body edit, so the call stays denied."""
+    with another key, with no `=`, or with a `$` or a backtick anywhere (the value must be a literal or `@file`) is not read as a body edit,
+    so the call stays denied."""
     words = _before_dashes(arguments)
     # `--input`, or a bundled short flag (`-if state=open`): a word that starts a cluster with a flag that takes no value cannot be read here
     if not API_EDIT_PATH.fullmatch(endpoint) or _api_method(arguments) != "PATCH" or any(
             word.startswith("--input") or API_BUNDLED_FLAG.match(word) for word in words):
         return False
     fields = [value for short, long in (("-f", "--raw-field"), ("-F", "--field")) for value in _api_option_values(arguments, short, long)]
-    return bool(fields) and all("=" in value and value.split("=", 1)[0] in API_EDIT_FIELDS for value in fields)
+    return bool(fields) and all(
+        "=" in value and value.split("=", 1)[0] in API_EDIT_FIELDS and not re.search(r"[$`]", value) for value in fields)
 
 
 # The alias rule (`appendable`) is stricter than "deny an expansion that opens a pull request" (decided by the owner, #519): an expansion
