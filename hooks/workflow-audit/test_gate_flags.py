@@ -24,8 +24,25 @@ API_DENIED = (
     "gh api 'graphql?x=1' -f query='mutation { createPullRequest(input: {}) { clientMutationId } }'",
     "gh api /graphql/ --input query.json",
 )
+# Owner decision (#1219): only the review and review-comment endpoints take a non-GET call; every other `pulls` path is denied.
+REVIEW_PATHS = (
+    "repos/o/r/pulls/12/reviews", "repos/o/r/pulls/12/reviews/345", "repos/o/r/pulls/12/reviews/345/events", "repos/o/r/pulls/12/reviews/345/dismissals",
+    "repos/o/r/pulls/12/reviews/345/comments", "repos/o/r/pulls/12/comments", "repos/o/r/pulls/12/comments/6/replies", "repos/o/r/pulls/comments/6",
+    "/repos/o/r/pulls/12/reviews/345", "repos/o/r/pulls/12/reviews/345?x=1",
+    # CLAUDE.md section 8 step 4 merges the base into a PR branch with this call; it cannot open or reopen a pull request (owner, #1219)
+    "repos/o/r/pulls/12/update-branch",
+)
+REVIEW_METHODS = ("-X PUT", "-X PATCH", "-X POST", "-X DELETE")
+OTHER_PULLS_DENIED = (
+    "repos/o/r/pulls", "repos/o/r/pulls/12", "repos/o/r/pulls/12/merge", "repos/o/r/pulls/12/update-branch/x", "repos/o/r/pulls/12/requested_reviewers",
+    "repos/o/r/pulls/12/files", "repos/o/r/pulls/12/reviews/345/other", "repos/o/r/pulls/12/reviews/x", "repos/o/r/pulls/x/reviews", "repos/o/r/pulls/comments",
+    "repos/o/r/pulls/12/comments/6", "repos/o/r/pulls/12/reviews/345/", "repos/o/r/pulls/12/reviews/345/events/9", "repos/o/r/pulls/12/%2Freviews",
+    "repos/o/r/pulls/12/reviews/345/../../../12", "repos/../r/pulls/12/reviews", "repos/o/../pulls/12/reviews", "repos/o/r/pulls/12/reviews/$ID",
+    "repos/o/r/pulls/12/reviews/`id`", "repos/o/r/pulls/12/reviews%2f345", "https://api.github.com/repos/o/r/pulls/12/reviews/345",
+)
 OVERRIDE_DENIED = (
-    "gh api -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api -H 'x-http-method-override: POST' repos/o/r/pulls -f title=t",
+    "gh api -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api -H 'X-HTTP-Method-Override: PUT' repos/o/r/pulls/12/reviews/345",
+"gh api -H 'x-http-method-override: POST' repos/o/r/pulls -f title=t",
     "gh api --method GET -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api --header 'X-HTTP-Method-Override: POST' repos/o/r/pulls",
     "gh api --header='X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api -H'X-HTTP-Method-Override: POST' repos/o/r/pulls",
     "gh api -H 'X-Http-Method-Override:POST' repos/o/r/issues", "gh api repos/o/r/issues -H 'X-HTTP-METHOD-OVERRIDE: PATCH'",
@@ -49,6 +66,8 @@ ALIAS_DENIED = (
     "gh alias set pc 'api -X POST'", "gh alias set pc 'api'", "gh alias set pc '-R o/r api repos/o/r/pulls'", "gh alias set pc -- 'api repos/o/r/pulls'",
     "gh alias set pc 'api -H \"X-HTTP-Method-Override: POST\" repos/o/r/issues'", "gh alias set pc 'api repos/o/r/pulls; pr view'",
     "gh alias set pc 'api \"repos/o/r/pulls'",
+    # #1219: an alias call may append to the endpoint, so even a review path in an expansion is denied
+    "gh alias set pc 'api -X PUT repos/o/r/pulls/12/reviews/345'", "gh alias set pc 'api repos/o/r/pulls/comments/6'",
 )
 ALIAS_ALLOWED = ("gh alias set pv 'pr view'", "gh alias set --shell pv '!gh pr list | head'", "gh alias list", "gh alias set --help",
                  "gh alias set me 'api user --jq .login'", "gh alias set iss 'api repos/o/r/issues -H \"Accept: application/json\"'")
@@ -208,6 +227,32 @@ class ApiTest(GateTestCase):
                 self.assertIsNotNone(reason)
                 self.assertIn("one plain command with literal arguments (no `$`, backtick, loop or pipe before it)", reason)
                 self.assertIn("a read-only GET in that form is allowed", reason)
+
+    def test_a_write_to_a_review_path_is_allowed(self):
+        for path in REVIEW_PATHS:
+            for method in REVIEW_METHODS:
+                for fields in ("-F body=@review.md", "-f body=text", ""):
+                    command = f"gh api {method} {path} {fields}".strip()
+                    with self.subTest(command=command):
+                        self.assert_allowed(self.gate(command))
+
+    def test_a_write_to_another_pulls_path_is_denied(self):
+        for path in OTHER_PULLS_DENIED:
+            for method in REVIEW_METHODS:
+                command = f"gh api {method} {path} -f body=text"
+                with self.subTest(command=command):
+                    self.assert_denied(self.gate(command), "gh api that opens a pull request is denied")
+
+    def test_a_write_to_a_review_path_is_denied_with_a_method_override_header(self):
+        command = "gh api -X PUT -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls/12/reviews/345 -f body=text"
+        self.assert_denied(self.gate(command), "gh api with a method-override header is denied")
+
+    def test_a_write_to_a_review_path_is_denied_when_wrapped(self):
+        command = "gh api -X PUT repos/o/r/pulls/12/reviews/345 -f body=text"
+        self.assert_denied(self.gate(f"bash -c {shlex.quote(command)}"), "unchecked command form: run gh api pulls as a plain command")
+
+    def test_a_graphql_call_that_reads_its_query_from_a_file_is_still_denied(self):
+        self.assert_denied(self.gate("gh api graphql -F query=@update.graphql -f id=ID"), "gh api that opens a pull request is denied")
 
     def test_a_read_only_call_and_another_write_are_allowed(self):
         for command in API_ALLOWED:
