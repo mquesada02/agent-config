@@ -118,6 +118,7 @@ class LaunchTestCase(unittest.TestCase):
             "model": "claude-sonnet-5-5[1m]",
             "permission_mode": "auto",
             "effort": "medium",
+            "chrome": "",
             "cwd": self.cwd,
             "role": "plain",
         }
@@ -356,6 +357,26 @@ class PlainSuccessTest(LaunchTestCase):
         self.assert_start_command(self.option(self.call("terminal create"), "--command"), flags="")
         self.assertIn(shlex.quote(self.prompt_without_handle()), self.read("manual"))
         self.assertNotIn("--model", self.read("manual"))
+
+    def assert_chrome_argument(self, chrome):
+        status, _ = self.launch(self.arguments(chrome=chrome))
+        self.assertEqual(status, "ok")
+        flags = " --model 'claude-sonnet-5-5[1m]' --permission-mode auto --effort medium " + chrome
+        self.assert_start_command(self.option(self.call("terminal create"), "--command"), flags=flags)
+        self.assertIn(" --effort medium " + chrome + " ", self.read("manual"))
+
+    def test_the_chrome_flag_is_added_to_the_successor_command(self):
+        self.assert_chrome_argument("--chrome")
+
+    def test_the_no_chrome_flag_is_added_to_the_successor_command(self):
+        self.assert_chrome_argument("--no-chrome")
+
+    def test_an_empty_chrome_argument_gives_the_current_command(self):
+        status, _ = self.launch(self.arguments(chrome=""))
+        self.assertEqual(status, "ok")
+        command = self.option(self.call("terminal create"), "--command")
+        self.assertNotIn("chrome", command)
+        self.assert_start_command(command)
 
     def test_paths_with_spaces_and_quotes(self):
         parent = self.use_odd_handoff_folder()
@@ -793,6 +814,8 @@ class EarlyFailureTest(LaunchTestCase):
             "c1": self.arguments(permission_mode="a\x85b"),
             "space in model": self.arguments(model="a b"),
             "semicolon in model": self.arguments(model="a;b"),
+            "other chrome value": self.arguments(chrome="--plugin-dir"),
+            "chrome with a value": self.arguments(chrome="--chrome=1"),
             "leading dash": self.arguments(model="--dangerous"),
             "folder name": self.arguments(runtime_dir=other, handoff=os.path.join(other, SESSION + ".handoff.md")),
             "not normalized": self.arguments(runtime_dir=self.folder + "/../claude-context-handoff", handoff=self.folder + "/../claude-context-handoff/" + SESSION + ".handoff.md"),
@@ -1263,6 +1286,17 @@ class WorkerTestCase(LaunchTestCase):
 
 
 class WorkerSuccessTest(WorkerTestCase):
+    def test_the_worker_form_refuses_a_bad_chrome_value(self):
+        status, _ = self.launch(self.worker_arguments(chrome="--plugin-dir"))
+        self.assertEqual(status, "failed")
+        self.assertEqual(self.names(), [])
+
+    def test_the_worker_form_carries_the_chrome_flag(self):
+        status, _ = self.launch(self.worker_arguments(chrome="--chrome"))
+        self.assertEqual(status, "ok")
+        flags = " --model 'claude-sonnet-5-5[1m]' --permission-mode auto --effort medium --chrome"
+        self.assert_start_command(self.option(self.call("terminal create"), "--command"), flags=flags)
+
     def test_call_order_start_command_and_prompt(self):
         status, text = self.worker_launch()
         self.assertEqual((status, text), ("ok", f"context handoff done: successor {NEW_HANDLE}"))

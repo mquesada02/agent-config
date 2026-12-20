@@ -3,7 +3,7 @@
 # Orca terminal in the same worktree, proves that the successor is alive, sends it the prompt, and prints exactly one
 # result line ("<status word> <user text>") for the hook. It always exits 0 and writes nothing to stderr.
 #
-# Arguments: session_id runtime_dir handoff model permission_mode effort cwd role
+# Arguments: session_id runtime_dir handoff model permission_mode effort chrome cwd role
 # The role worker adds four more: worker_handle task_id dispatch_id coordinator_handle.
 # The plain and coordinator roles share one path. The worker role follows the same path, checks its Dispatch with worker-show
 # first, and sends an escalation to the coordinator after the successor has taken its prompt.
@@ -37,10 +37,11 @@ MAX_OUTPUT_BYTES = 1024 * 1024
 CLI_FALLBACK = "orca-ide"  # never bare `orca` outside an Orca terminal: there it starts the GNOME screen reader
 
 LINE_SEPARATORS = "\u2028\u2029"
-ARGUMENT_NAMES = ("session_id", "runtime_dir", "handoff", "model", "permission_mode", "effort", "cwd", "role")
+ARGUMENT_NAMES = ("session_id", "runtime_dir", "handoff", "model", "permission_mode", "effort", "chrome", "cwd", "role")
 WORKER_ARGUMENT_NAMES = ("worker_handle", "task_id", "dispatch_id", "coordinator_handle")
 ROLES = ("plain", "coordinator", "worker")
 FLAG_NAMES = ("--model", "--permission-mode", "--effort")
+CHROME_VALUES = ("--chrome", "--no-chrome")  # the chrome argument is one of these or empty; the same two words as CHROME_FLAGS in hook.py
 VALUE_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]*")
 HANDLE_PATTERN = re.compile(r"[A-Za-z0-9_.:][A-Za-z0-9_.:-]*")
 TITLE_NUMBER_PATTERN = re.compile(r"(.*) ↻([0-9]{1,6})", re.DOTALL)
@@ -101,7 +102,7 @@ def check_arguments(argv):
     names = ARGUMENT_NAMES + WORKER_ARGUMENT_NAMES if worker else ARGUMENT_NAMES
     if len(argv) != len(names):
         return f"expected {len(names)} arguments"
-    session, folder, handoff, model, mode, effort, cwd, _role = argv[:base]
+    session, folder, handoff, model, mode, effort, chrome, cwd, _role = argv[:base]
     for name, value in zip(names, argv):
         if clean(value) != value:
             return f"{name} has a control character"
@@ -116,6 +117,8 @@ def check_arguments(argv):
     for name, value in (("model", model), ("permission_mode", mode), ("effort", effort)):
         if value and not VALUE_PATTERN.fullmatch(value):
             return f"{name} has a character that is not allowed"
+    if chrome and chrome not in CHROME_VALUES:
+        return "chrome is not valid"
     if os.path.normpath(folder) != folder or os.path.basename(folder) != runtime_dir.FOLDER_NAME:
         return "runtime_dir is not the runtime folder"
     if handoff != os.path.join(folder, session + ".handoff.md"):
@@ -123,11 +126,13 @@ def check_arguments(argv):
     return None
 
 
-def claude_arguments(model, mode, effort):
+def claude_arguments(model, mode, effort, chrome):
     arguments = ["claude"]
     for flag, value in zip(FLAG_NAMES, (model, mode, effort)):
         if value:
             arguments += [flag, value]
+    if chrome:
+        arguments.append(chrome)
     return arguments
 
 
@@ -170,11 +175,11 @@ def successor_title(title):
 class Launch:
     def __init__(self, argv, start, dir_fd):
         self.dir_fd = dir_fd
-        self.session, self.folder, self.handoff, self.model, self.mode, self.effort, self.cwd, self.role = argv[: len(ARGUMENT_NAMES)]
+        self.session, self.folder, self.handoff, self.model, self.mode, self.effort, self.chrome, self.cwd, self.role = argv[: len(ARGUMENT_NAMES)]
         self.worker = self.role == "worker"
         if self.worker:
             self.worker_handle, self.task, self.dispatch, self.coordinator = argv[len(ARGUMENT_NAMES):]
-        self.claude = claude_arguments(self.model, self.mode, self.effort)
+        self.claude = claude_arguments(self.model, self.mode, self.effort, self.chrome)
         self.work_end = start + WORK_SECONDS
         self.total_end = start + OVERALL_SECONDS
         old_handle = os.environ.get("ORCA_TERMINAL_HANDLE", "")
