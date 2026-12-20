@@ -3108,6 +3108,11 @@ def _pre_dispatch(argv):
     return 0 if result == "pass" else 1
 
 
+def _issue_value(text):
+    """An int for a GitHub issue number and the str itself for a Linear key."""
+    return int(text) if MAP_ISSUE.fullmatch(text) else text
+
+
 def _small_dispatch_arguments(argv):
     """(issue, worktree path) of `record --small-dispatch`: the bare flag once, and `--issue` and `--worktree` once each, in any order.
     The issue is an int for a GitHub issue number and a str for a Linear key.
@@ -3122,7 +3127,7 @@ def _small_dispatch_arguments(argv):
                       "or a Linear key (1 to 10 capital letters or digits starting with a letter, a dash, then such a number)")
     if not RESEARCH_PATH.fullmatch(worktree) or os.path.normpath(worktree) != worktree:
         raise Refusal("bad --worktree: need a normalised absolute path of letters, digits and . + @ % / - _ only")
-    return (int(issue) if MAP_ISSUE.fullmatch(issue) else issue), worktree
+    return _issue_value(issue), worktree
 
 
 def _gh_read(endpoint):
@@ -4602,7 +4607,7 @@ def _small_path_record(runtime_dir, dir_fd, session_id, path):
     names = re.compile(re.escape(SMALL_DISPATCH_PREFIX % session_id) + "(" + MAP_ISSUE.pattern + "|" + MAP_LINEAR_KEY.pattern + r")\.json")
     for name in sorted(os.listdir(dir_fd)):
         found = names.fullmatch(name)
-        record = _small_record(runtime_dir, dir_fd, session_id, int(found.group(1)) if MAP_ISSUE.fullmatch(found.group(1)) else found.group(1)) if found else None
+        record = _small_record(runtime_dir, dir_fd, session_id, _issue_value(found.group(1))) if found else None
         if record and record["worktree"] == path:
             return True
     return False
