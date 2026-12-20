@@ -148,7 +148,10 @@ def check_merged(target, branch, tip, named_base, closed_unmerged=False):
     matching = [pr for pr in prs if isinstance(pr, dict) and pr.get("headRefOid") == tip]
     bases = {pr.get("baseRefName") for pr in matching}
     if len(bases) > 1:
-        return ["Merged: matching PRs have different base branches, the base cannot be chosen"], None, None, None, False
+        if named_base is None or named_base not in bases:
+            return ["Merged: matching PRs have different base branches, the base cannot be chosen"], None, None, None, False
+        matching = [pr for pr in matching if pr.get("baseRefName") == named_base]
+        bases = {named_base}
     default = default_branch(target)
     if not default:
         return ["Merged: could not read the default branch from GitHub"], None, None, None, False
@@ -168,6 +171,8 @@ def check_merged(target, branch, tip, named_base, closed_unmerged=False):
     if containing is None:
         problem += "; the search for a merged PR that contains it failed"
     elif len(containing) > 1:
+        if named_base in containing:
+            return [], named_base, default, [], False
         return ["Merged: merged PRs that contain the tip have different base branches, the base cannot be chosen"], None, None, None, False
     elif containing:
         return [], containing.pop(), default, [], False
