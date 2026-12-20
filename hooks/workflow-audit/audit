@@ -4155,7 +4155,14 @@ PR_POINTER = ". Open the pull request with `gh pr create` as a plain command, af
 API_POINTER = (". Write the call as one plain command with literal arguments (no `$`, backtick, loop or pipe before it); a read-only GET "
                "in that form is allowed. To open a pull request, use `gh pr create` as a plain command, after the audit")
 # `gh api` can open a pull request with no `gh pr create`. A wrapped `gh api` is denied whatever it does, as every wrapped form is.
-API_PULLS = re.compile(r"(?:^|/)pulls/?(?:[?#].*)?$", re.IGNORECASE)
+# `pulls` as a path part: the endpoint, a pull request, or any sub-path. An encoded slash (`%2F`) counts as a slash on both sides.
+API_PULLS = re.compile(r"(?:^|/|%2f)pulls(?:/|%2f|[?#]|$)", re.IGNORECASE)
+# The only `pulls` endpoints that a non-GET call may use: the reviews, the review comments and update-branch (CLAUDE.md section 8 step 4);
+# none of them can open or reopen a pull request.
+# O and R are literal path parts, N and ID are decimal numbers; a `$`, a backtick or an encoded slash never matches (see `_denies_api_pull`).
+API_REVIEW_PATH = re.compile(
+    r"/?repos/(?!\.\.?/)[\w.-]+/(?!\.\.?/)[\w.-]+/pulls/(?:[0-9]+/reviews(?:/[0-9]+(?:/(?:events|dismissals|comments))?)?"
+    r"|[0-9]+/comments(?:/[0-9]+/replies)?|comments/[0-9]+|[0-9]+/update-branch)(?:[?#].*)?", re.IGNORECASE)
 API_GRAPHQL = re.compile(r"graphql/?(?:[?#].*)?$", re.IGNORECASE)  # the GraphQL endpoint with a trailing slash, a query string or any case
 METHOD_OVERRIDE_HEADER = "x-http-method-override"
 
@@ -4191,7 +4198,8 @@ def _api_method(arguments):
 # expansion, so the method, the fields and the endpoint of the expansion are not final: `gh alias set x 'api -X GET repos/o/r/pulls'`
 # and `'api'` can still open a pull request once the call adds `-X POST -f ...` or an endpoint.
 def _denies_api_pull(segment, appendable=False):
-    """A `gh api` call that sends a request that is not a GET to a `.../pulls` endpoint (which opens a pull request), or a GraphQL call
+    """A `gh api` call that sends a request that is not a GET to a `.../pulls` endpoint (which opens or changes a pull request) that is not
+    a review or review-comment endpoint (`API_REVIEW_PATH`), or a GraphQL call
     that holds the `createPullRequest` mutation, or whose query or endpoint cannot be read here (a variable, `--input`, `=@file`).
     `appendable` is for the expansion of an alias: `gh` appends the arguments of the alias call to it, so its method, its fields and an
     endpoint that it lacks are not final. Then any call to `pulls` or GraphQL, or with no endpoint, is denied whatever its method."""
@@ -4204,7 +4212,8 @@ def _denies_api_pull(segment, appendable=False):
     found = _words(_positionals(_significant(arguments), GH_API_VALUE_OPTIONS, 1))
     endpoint = found[0] if found else ""
     graphql = bool(API_GRAPHQL.search(endpoint))
-    if re.search(r"[$`]", endpoint) or API_PULLS.search(endpoint) or (appendable and (not endpoint or graphql)):
+    review = not appendable and API_REVIEW_PATH.fullmatch(endpoint)  # an alias call may append to the endpoint, so no path is final there
+    if re.search(r"[$`]", endpoint) or (API_PULLS.search(endpoint) and not review) or (appendable and (not endpoint or graphql)):
         return True
     return graphql and any(
         re.search(r"[$`]|=@", word) or word.startswith("--input") or "createpullrequest" in word.lower() for word in arguments)
