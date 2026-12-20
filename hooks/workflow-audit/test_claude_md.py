@@ -180,6 +180,23 @@ class SectionSixTest(RuleTextCase):
                        "`! gh pr create`", "the coordinator audits it")
 
 
+class LocalOnlyRepoRuleTest(RuleTextCase):
+    def test_section_6_step_5_runs_the_review_loop_and_skips_push_audit_and_pr(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 6),
+                       "A task in a local-only repo (a git repo with no remote) runs steps 1 to 4 with the ledger, "
+                       "and is not pushed, audited or opened as a PR; the session reports the `audit ledger report` block to the owner.")
+
+    def test_section_8_ends_a_local_only_task_at_a_commit_the_owner_merges_locally(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 8),
+                       "Exception: in a local-only repo (a git repo with no remote) the task ends at a commit on a `<type>/<description>` branch, "
+                       "with no push, audit or PR, and the owner merges the branch locally.")
+
+    def test_section_10_works_a_local_only_repo_in_place_with_no_worktree_and_no_cleanup(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 10),
+                       "A local-only repo (a git repo with no remote) is worked in place, on a `<type>/<description>` branch, "
+                       "with no Orca worktree and no cleanup command.")
+
+
 class SectionSevenTest(RuleTextCase):
     def setUp(self):
         self.text = section(read(ROOT_CLAUDE_MD), 7)

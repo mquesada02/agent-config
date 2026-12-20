@@ -186,7 +186,7 @@ class MalformedEventTest(LedgerCase):
         self.git("checkout", "--detach")
         self.refused("round", *ROUND)
         self.git("checkout", "feature")
-        self.git("remote", "remove", "origin")
+        self.git("remote", "rename", "origin", "other")
         self.refused("round", *ROUND)
         self.assertFalse(os.path.exists(self.ledger_file()))
 
@@ -482,7 +482,7 @@ class ShowTest(LedgerCase):
         self.git("checkout", "--detach")
         self.assert_refused_like_append(self.show(), self.ledger("round", *ROUND))
         self.git("checkout", "feature")
-        self.git("remote", "remove", "origin")
+        self.git("remote", "rename", "origin", "other")
         self.assert_refused_like_append(self.show(), self.ledger("round", *ROUND))
 
     def test_an_unsafe_runtime_folder_is_refused_like_an_append(self):
@@ -874,7 +874,7 @@ class LinkRefuseTest(LinkCase):
         self.git("checkout", "--detach")
         self.link_refused()
         self.git("checkout", "feature")
-        self.git("remote", "remove", "origin")
+        self.git("remote", "rename", "origin", "other")
         self.link_refused()
         self.link_refused(worktree=self.root)
         self.assertEqual(self.gh_calls(), [])
