@@ -4506,10 +4506,10 @@ def _gate_reason(runtime_dir, dir_fd, cwd, arguments):
         branch = head.split(":", 1)[1] if ":" in head else head
     if not branch:
         return "no branch to check: not in a git repository, or HEAD is detached and there is no --head"
+    if _is_local_only(cwd):  # decided from `git remote`, not from the refs: a leftover origin ref does not make a remote
+        return LOCAL_ONLY_MESSAGE
     tip = _git_output(cwd, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}")
     if not tip:
-        if _is_local_only(cwd):
-            return LOCAL_ONLY_MESSAGE
         return f"push first: origin/{branch} does not exist in {cwd}. Push the branch, then run the audit."
     url = _git_output(cwd, "remote", "get-url", "origin", no_result=(2, 128))
     if url is None:

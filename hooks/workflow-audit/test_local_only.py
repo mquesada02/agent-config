@@ -90,6 +90,13 @@ class RemoteCommandsTest(LocalOnlyCase):
         self.assertIsNotNone(reason)
         self.assertTrue(reason.startswith("this repo has no remote (local-only)"), reason)
 
+    def test_a_leftover_origin_ref_does_not_change_the_local_only_refusals(self):
+        self.git("update-ref", "refs/remotes/origin/feature", "HEAD")
+        reason = self.denial(self.gate("gh pr create --title t --body b"))
+        self.assertTrue(reason.startswith("this repo has no remote (local-only)"), reason)
+        self.assert_local_only_refusal(self.audit("check", "--worktree", self.repo, "--base", "main"))
+        self.assert_local_only_refusal(self.record())
+
     def test_pre_dispatch_is_refused(self):
         self.write_llm({"L1": PASSING_LLM["L1"]})
         self.assert_local_only_refusal(self.audit(
