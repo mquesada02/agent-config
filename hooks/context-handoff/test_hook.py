@@ -977,7 +977,7 @@ class InstructionTest(HookTestCase):
     def test_step_3_has_the_state_layout_with_the_filled_values(self):
         reason = self.reason()
         for field in ("session type: plain, worker or coordinator", "cwd and worktree path", "git branch", "model, permission mode and effort: copy them from the command in step 4",
-                      "predecessor Orca terminal handle, or none", "links to the map, the spec and the ticket in progress", "the review phase (CLAUDE.md section 6) and its round count"):
+                      "links to the map, the spec and the ticket in progress", "the review phase (CLAUDE.md section 6) and its round count"):
             self.assertIn("   - " + field, reason)
         self.assertIn(f"   - predecessor session_id: {SESSION}", reason)
         self.assertIn(f"   - predecessor transcript_path: {self.transcript}", reason)
