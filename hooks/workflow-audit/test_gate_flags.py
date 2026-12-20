@@ -34,7 +34,7 @@ REVIEW_PATHS = (
 )
 REVIEW_METHODS = ("-X PUT", "-X PATCH", "-X POST", "-X DELETE")
 OTHER_PULLS_DENIED = (
-    "repos/o/r/pulls", "repos/o/r/pulls/12", "repos/o/r/pulls/12/merge", "repos/o/r/pulls/12/update-branch/x", "repos/o/r/pulls/12/requested_reviewers",
+    "repos/o/r/pulls", "repos/o/r/pulls/12/merge", "repos/o/r/pulls/12/update-branch/x", "repos/o/r/pulls/12/requested_reviewers",
     "repos/o/r/pulls/12/files", "repos/o/r/pulls/12/reviews/345/other", "repos/o/r/pulls/12/reviews/x", "repos/o/r/pulls/x/reviews", "repos/o/r/pulls/comments",
     "repos/o/r/pulls/12/comments/6", "repos/o/r/pulls/12/reviews/345/", "repos/o/r/pulls/12/reviews/345/events/9", "repos/o/r/pulls/12/%2Freviews",
     "repos/o/r/pulls/12/reviews/345/../../../12", "repos/../r/pulls/12/reviews", "repos/o/../pulls/12/reviews", "repos/o/r/pulls/12/reviews/$ID",
@@ -70,6 +70,33 @@ ALIAS_DENIED = (
     "gh alias set pc 'api \"repos/o/r/pulls'",
     # #1219: an alias call may append to the endpoint, so even a review path in an expansion is denied
     "gh alias set pc 'api -X PUT repos/o/r/pulls/12/reviews/345'", "gh alias set pc 'api repos/o/r/pulls/comments/6'",
+    # #1238: the same for the body edit endpoint
+    "gh alias set pc 'api -X PATCH repos/o/r/pulls/12 -f body=text'",
+)
+# #1238 (owner decision "Allow body/title only"): a PATCH of the exact pull request endpoint passes when every field is `body` or `title`.
+BODY_EDIT_ALLOWED = (
+    "gh api -X PATCH repos/o/r/pulls/12 -F body=@pr-body.md", "gh api -X PATCH repos/o/r/pulls/12 -f title=x",
+    "gh api -X PATCH repos/o/r/pulls/12 -F body=@pr-body.md -f title=x", "gh api --method PATCH repos/o/r/pulls/12 --field body=@f",
+    "gh api --method=PATCH repos/o/r/pulls/12 --raw-field title=x", "gh api -XPATCH repos/o/r/pulls/12 -fbody=text", "gh api -X patch repos/o/r/pulls/12 -f body=t",
+    "gh api repos/o/r/pulls/12 -X PATCH -F body=@f", "gh api -X PATCH /repos/o/r/pulls/12 -f body=t", "gh api -X PATCH repos/o/r/pulls/12 --field=title=x",
+    "gh api -X PATCH repos/o/r/pulls/12 -F body=@f -F body=@g", "gh api -X PATCH repos/o/r/pulls/12 -Fbody=@f",
+    "gh api -X PATCH repos/o/r/pulls/12 --raw-field=title=x", "gh api -X=PATCH repos/o/r/pulls/12 -f body=t", "gh api -X POST -X PATCH repos/o/r/pulls/12 -f body=t",
+)
+BODY_EDIT_DENIED = (
+    "gh api -X PATCH repos/o/r/pulls/12 -f state=open", "gh api -X PATCH repos/o/r/pulls/12 -f body=t -f state=open", "gh api -X PATCH repos/o/r/pulls/12 -f base=main",
+    "gh api -X PATCH repos/o/r/pulls/12 -f maintainer_can_modify=true -f title=x", "gh api -X PATCH repos/o/r/pulls/12 -f body=t -F base=main",
+    "gh api -X PATCH repos/o/r/pulls/12 -f $KEY=open", "gh api -X PATCH repos/o/r/pulls/12 -f \"$KEY=open\"", "gh api -X PATCH repos/o/r/pulls/12 -f `key`=open",
+    "gh api -X PATCH repos/o/r/pulls/12 -f body", "gh api -X PATCH repos/o/r/pulls/12 -f =x", "gh api -X PATCH repos/o/r/pulls/12 -f Body=x",
+    "gh api -X PATCH repos/o/r/pulls/12", "gh api -X PATCH repos/o/r/pulls/12 --input body.json", "gh api -X PATCH repos/o/r/pulls/12 -f body=t --input body.json",
+    "gh api -X POST repos/o/r/pulls/12 -f body=t", "gh api -X PUT repos/o/r/pulls/12 -f body=t", "gh api -X DELETE repos/o/r/pulls/12 -f body=t",
+    "gh api repos/o/r/pulls/12 -f body=t", "gh api -X PATCH repos/o/r/pulls/12?state=open -f body=t", "gh api -X PATCH repos/o/r/pulls/12/ -f body=t",
+    "gh api -X PATCH repos/o/r/pulls/x -f body=t", "gh api -X PATCH repos/o/r/pulls%2F12 -f body=t", "gh api -X PATCH repos/o/r/pulls/12%2Fx -f body=t",
+    "gh api -X PATCH repos/o/r/pulls -f body=t", "gh api -X PATCH repos/o/r/pulls/12/merge -f body=t", "gh api -X PATCH repos/o/r/pulls/12/files -f body=t",
+    "gh api -X PATCH repos/../r/pulls/12 -f body=t", "gh api -X PATCH repos/o/r/pulls/$N -f body=t",
+    "gh api -X PATCH https://api.github.com/repos/o/r/pulls/12 -f body=t",
+    "gh api -X PATCH repos/o/r/pulls/12#x -f body=t", "gh api -X PATCH -X POST repos/o/r/pulls/12 -f body=t",
+    # a bundled short flag (here -i with -f) is a cluster that the gate cannot read, so it fails closed
+    "gh api -X PATCH repos/o/r/pulls/12 -f body=t -if state=open", "gh api -X PATCH repos/o/r/pulls/12 -iF state=open",
 )
 ALIAS_ALLOWED = ("gh alias set pv 'pr view'", "gh alias set --shell pv '!gh pr list | head'", "gh alias list", "gh alias set --help",
                  "gh alias set me 'api user --jq .login'", "gh alias set iss 'api repos/o/r/issues -H \"Accept: application/json\"'")
@@ -245,6 +272,19 @@ class ApiTest(GateTestCase):
             with self.subTest(command=command):
                 self.assert_denied(self.gate(command), "gh api that opens a pull request is denied")
 
+    def test_a_patch_of_a_pull_request_with_only_a_body_or_title_field_is_allowed(self):
+        for command in BODY_EDIT_ALLOWED:
+            with self.subTest(command=command):
+                self.assert_allowed(self.gate(command))
+
+    def test_a_body_edit_is_denied_with_a_method_override_header(self):
+        command = "gh api -X PATCH -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls/12 -f body=text"
+        self.assert_denied(self.gate(command), "gh api with a method-override header is denied")
+
+    def test_a_body_edit_is_denied_when_wrapped(self):
+        command = "gh api -X PATCH repos/o/r/pulls/12 -f body=text"
+        self.assert_denied(self.gate(f"bash -c {shlex.quote(command)}"), "unchecked command form: run gh api pulls as a plain command")
+
     def test_a_write_to_a_review_path_is_denied_with_a_method_override_header(self):
         command = "gh api -X PUT -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls/12/reviews/345 -f body=text"
         self.assert_denied(self.gate(command), "gh api with a method-override header is denied")
@@ -260,6 +300,19 @@ class ApiTest(GateTestCase):
         for command in API_ALLOWED:
             with self.subTest(command=command):
                 self.assert_allowed(self.gate(command))
+
+
+def _body_edit_denied_test(command):
+    def test(self):
+        reason = self.denial(self.gate(command))
+        self.assertIsNotNone(reason)
+        self.assertIn("gh api", reason)
+    return test
+
+
+# #1238: "Each deny case of item 2 is denied, one test per case." One test method per command of BODY_EDIT_DENIED.
+for _index, _command in enumerate(BODY_EDIT_DENIED):
+    setattr(ApiTest, f"test_a_body_edit_deny_case_{_index:02d}_is_denied", _body_edit_denied_test(_command))
 
 
 class ApiOverrideTest(GateTestCase):
