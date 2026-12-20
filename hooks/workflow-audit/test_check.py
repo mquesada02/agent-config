@@ -526,7 +526,7 @@ class SessionsShowTest(SessionCase):
         self.git("checkout", "--detach")
         self.refused_like_ledger_show()
         self.git("checkout", "feature")
-        self.git("remote", "remove", "origin")
+        self.git("remote", "rename", "origin", "other")
         self.refused_like_ledger_show()
         self.assertFalse(os.path.exists(self.runtime))
         self.git("remote", "add", "origin", self.origin)
@@ -538,7 +538,7 @@ class SessionsShowTest(SessionCase):
         self.git("checkout", "-b", "feature")
         os.makedirs(self.runtime)
         os.chmod(self.runtime, 0o755)
-        self.git("remote", "remove", "origin")
+        self.git("remote", "rename", "origin", "other")
         self.refused_like_ledger_show()
         self.assertIn(b"no remote URL for origin", self.show().stderr)
 

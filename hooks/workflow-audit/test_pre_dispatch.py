@@ -430,7 +430,7 @@ class RefusalTest(PreDispatchCase):
         self.assert_nothing_written(self.pre_dispatch(worktree=self.root))
 
     def test_no_origin_url_is_refused(self):
-        self.git("remote", "remove", "origin")
+        self.git("remote", "rename", "origin", "other")
         result = self.pre_dispatch()
         self.assert_nothing_written(result)
         self.assertIn(b"no remote URL for origin", result.stderr)
