@@ -1137,9 +1137,10 @@ class NoTestSwitchTest(unittest.TestCase):
     def test_the_hook_reads_only_the_documented_environment(self):
         with open(HOOK) as handle:
             source = handle.read()
-        self.assertEqual(source.count("os.environ"), 2)  # CLAUDE_CODE_SESSION_ATTENDED and CONTEXT_HANDOFF_SUCCESSOR; TMPDIR is read in runtime_dir
+        self.assertEqual(source.count("os.environ"), 3)  # CLAUDE_CODE_SESSION_ATTENDED, CONTEXT_HANDOFF_SUCCESSOR and ORCA_TERMINAL_HANDLE; TMPDIR is read in runtime_dir
         self.assertIn('"CLAUDE_CODE_SESSION_ATTENDED"', source)
         self.assertIn('"CONTEXT_HANDOFF_SUCCESSOR"', source)
+        self.assertIn('"ORCA_TERMINAL_HANDLE"', source)
 
 
 if __name__ == "__main__":
