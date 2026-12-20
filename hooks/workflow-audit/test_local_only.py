@@ -1,5 +1,4 @@
 # A repo with no remote (local-only): `audit ledger` keys the ledger by the repo path; every check that needs a remote refuses.
-import hashlib
 import os
 import unittest
 
@@ -20,9 +19,11 @@ class LocalOnlyCase(AuditCase):
         self.start_branch("feature", "feat: a")
         self.git("remote", "remove", "origin")
 
+    def local_key(self):
+        return "local-only\0" + os.path.realpath(os.path.join(self.main, ".git"))
+
     def local_ledger_file(self, branch="feature"):
-        key = "local-only\0" + os.path.realpath(os.path.join(self.main, ".git"))
-        return os.path.join(self.runtime, "ledger-" + hashlib.sha256(f"{key}\n{branch}".encode()).hexdigest() + ".jsonl")
+        return self.ledger_file(branch, url=self.local_key())
 
     def ok(self, kind, *flags):
         result = self.ledger(kind, *flags)
@@ -57,8 +58,7 @@ class LedgerTest(LocalOnlyCase):
         self.assertFalse(os.path.exists(self.local_ledger_file()))
 
     def test_link_is_refused_with_the_local_only_message(self):
-        key = "local-only\0" + os.path.realpath(os.path.join(self.main, ".git"))
-        self.write_ledger("src", [round_event(loop="plan-review-5.3")], url=key)
+        self.write_ledger("src", [round_event(loop="plan-review-5.3")], url=self.local_key())
         result = self.ledger("link", "--from-branch", "src", "--ticket", "T-1")
         self.assertEqual(result.returncode, 2)
         self.assertIn(MESSAGE, result.stderr)

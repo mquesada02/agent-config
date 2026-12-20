@@ -1727,6 +1727,15 @@ def _refuse_local_only(worktree):
         raise Refusal(LOCAL_ONLY_MESSAGE)
 
 
+def _origin_url(worktree):
+    """The origin URL of `worktree`. Refuses with the local-only message in a repo with no remote, else when `origin` is missing."""
+    remote_url = _git_output(worktree, "remote", "get-url", "origin", no_result=(2, 128))
+    if not remote_url:
+        _refuse_local_only(worktree)
+        raise Refusal("no remote URL for origin")
+    return remote_url
+
+
 def _open_ledger_dir(worktree):
     """(the open audit runtime folder, the branch, the origin URL or the local-only repo key) that key the ledger of `worktree`;
     the caller closes the folder."""
@@ -2986,15 +2995,12 @@ def _record(argv):
     branch = _git_output(worktree, "symbolic-ref", "--short", "-q", "HEAD")
     if not branch:
         raise Refusal(f"no branch to record: {worktree} is not a git worktree or HEAD is detached")
-    _refuse_local_only(worktree)
+    remote_url = _origin_url(worktree)
     tip = _git_output(worktree, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}")
     if not tip:
         raise Refusal(f"push first: origin/{branch} does not exist")
     if _git_output(worktree, "rev-parse", "HEAD") != tip:
         raise Refusal(f"push first: HEAD differs from origin/{branch}")
-    remote_url = _git_output(worktree, "remote", "get-url", "origin", no_result=(2, 128))
-    if not remote_url:
-        raise Refusal("no remote URL for origin")
     runtime_dir = _runtime()
     dir_fd = runtime_dir.open_runtime_dir(runtime_dir.runtime_dir_path(FOLDER_NAME))
     if dir_fd is None:
@@ -3103,10 +3109,7 @@ def _pre_dispatch(argv):
     branch = _git_output(worktree, "symbolic-ref", "--short", "-q", "HEAD")
     if not branch:
         raise Refusal(f"no branch to record: {worktree} is not a git worktree or HEAD is detached")
-    _refuse_local_only(worktree)
-    remote_url = _git_output(worktree, "remote", "get-url", "origin", no_result=(2, 128))
-    if not remote_url:
-        raise Refusal("no remote URL for origin")
+    remote_url = _origin_url(worktree)
     dir_fd = runtime_dir.open_runtime_dir(runtime_dir.runtime_dir_path(FOLDER_NAME))
     if dir_fd is None:
         raise Refusal("unsafe runtime folder")
@@ -3228,9 +3231,10 @@ def _small_dispatch(argv):
         remote_url, pair = None, None  # a Linear ticket: no GitHub origin is read
         _check_triaged_linear_issue(issue)
     else:
-        _refuse_local_only(worktree)
         remote_url = _git_output(worktree, "remote", "get-url", "origin", no_result=(2, 128))
-        pair = _github_pair(remote_url) if remote_url else None
+        if not remote_url:
+            _refuse_local_only(worktree)
+        pair =_github_pair(remote_url) if remote_url else None
         if pair is None:
             raise Refusal(f"no GitHub origin URL in {worktree}: gh was not run")
         _check_triaged_issue(pair, issue)
@@ -3461,10 +3465,7 @@ def _check(argv):
     branch = _git_output(worktree, "symbolic-ref", "--short", "-q", "HEAD")
     if not branch:
         raise Refusal(f"no branch to check: {worktree} is not a git worktree or HEAD is detached")
-    _refuse_local_only(worktree)
-    remote_url = _git_output(worktree, "remote", "get-url", "origin", no_result=(2, 128))
-    if not remote_url:
-        raise Refusal("no remote URL for origin")
+    remote_url = _origin_url(worktree)
     runtime_dir = _runtime()
     dir_fd = runtime_dir.open_runtime_dir(runtime_dir.runtime_dir_path(FOLDER_NAME))
     if dir_fd is None:
@@ -4505,10 +4506,10 @@ def _gate_reason(runtime_dir, dir_fd, cwd, arguments):
         branch = head.split(":", 1)[1] if ":" in head else head
     if not branch:
         return "no branch to check: not in a git repository, or HEAD is detached and there is no --head"
-    if _is_local_only(cwd):
-        return LOCAL_ONLY_MESSAGE
     tip = _git_output(cwd, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}^{{commit}}")
     if not tip:
+        if _is_local_only(cwd):
+            return LOCAL_ONLY_MESSAGE
         return f"push first: origin/{branch} does not exist in {cwd}. Push the branch, then run the audit."
     url = _git_output(cwd, "remote", "get-url", "origin", no_result=(2, 128))
     if url is None:
