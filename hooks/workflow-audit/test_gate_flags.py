@@ -39,6 +39,8 @@ OTHER_PULLS_DENIED = (
     "repos/o/r/pulls/12/comments/6", "repos/o/r/pulls/12/reviews/345/", "repos/o/r/pulls/12/reviews/345/events/9", "repos/o/r/pulls/12/%2Freviews",
     "repos/o/r/pulls/12/reviews/345/../../../12", "repos/../r/pulls/12/reviews", "repos/o/../pulls/12/reviews", "repos/o/r/pulls/12/reviews/$ID",
     "repos/o/r/pulls/12/reviews/`id`", "repos/o/r/pulls/12/reviews%2f345", "https://api.github.com/repos/o/r/pulls/12/reviews/345",
+    # an encoded slash next to the pulls word is a slash for the server (#1219: "an encoded slash stays denied")
+    "repos/o/r/pulls%2F12/reviews", "repos/o/r/pulls%2f12/reviews/345", "repos/o/r/pulls%2F", "repos/o/r%2Fpulls/12/reviews", "repos/o/r%2fpulls",
 )
 OVERRIDE_DENIED = (
     "gh api -H 'X-HTTP-Method-Override: POST' repos/o/r/pulls", "gh api -H 'X-HTTP-Method-Override: PUT' repos/o/r/pulls/12/reviews/345",
