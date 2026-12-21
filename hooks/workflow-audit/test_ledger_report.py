@@ -74,7 +74,7 @@ class RecordsDocTest(unittest.TestCase):
         path = pathlib.Path(__file__).resolve().parents[2] / "docs" / "agents" / "records.md"
         rows = [line for line in path.read_text().splitlines() if line.startswith("| ") and not line.startswith("| ---")]
         first_cells = [row.split("|")[1].strip() for row in rows]
-        records = [f"`{kind}`" for kind in ("round", "round-retire", "finding", "finding-amend", "verdict", "status", "extension",
+        records = [f"`{kind}`" for kind in ("round", "round-retire", "finding", "finding-amend", "verdict", "verdict-retire", "status", "extension",
                                            "extension-amend", "standing-extension", "size-approval", "size-approval-amend", "phase-commit", "link")]
         records += [f"S{n}" for n in range(1, 12)] + ["XC"] + [f"L{n}" for n in range(1, 7)]
         records += ["Draft done report, `ledger report` block", "Draft done report, summary and rulings", "Verdict file"]
