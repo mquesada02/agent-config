@@ -44,6 +44,13 @@ class ResearchExemptionTest(ResearchWorktreeCase):
             with self.subTest(command=command):
                 self.assert_allowed(self.gate(command))
 
+    def test_the_local_environment_does_not_allow_another_option_that_can_change_where_the_worker_runs(self):
+        path = self.worktree("research/x")
+        for command in (f"{WS} --environment local --on srv --worktree path:{path}", f"{WS} --environment=local --repo path:/x --worktree path:{path}",
+                        f"{WS} --environment local --worktree path:{self.worktree('feat/x')}"):
+            with self.subTest(command=command):
+                self.assert_no_record(command)
+
     def test_a_research_worktree_is_allowed_in_an_unsafe_runtime_folder_and_with_no_session_id(self):
         path = self.worktree("research/x")
         os.makedirs(self.runtime, 0o700, exist_ok=True)
