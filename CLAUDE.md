@@ -243,6 +243,7 @@ Always work inside a git worktree, for every task, including one-line fixes, non
   - The hook `~/.claude/hooks/worktree-branch/check_branch_name.py` denies `orca worktree create` without a valid `--branch`, and `worker-start` with `--worktree new-child` or `new-top-level`. Existing branches keep their names.
 - Outside a git repository, skip worktrees and work in place.
 - A local-only repo (a git repo with no remote) is worked in place, on a `<type>/<description>` branch, with no Orca worktree and no cleanup command.
+- When a local-only repo gets a remote, start the next task of that repo in a new session. Audit check S1 reads the whole session transcript and counts the earlier in-place edits as edits outside the worktree.
 - After the branch is merged, clean up with `~/.claude/hooks/worktree-cleanup/cleanup <worktree path>` (see section 8).
 
 ## 11. Task delegation
