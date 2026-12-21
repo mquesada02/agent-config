@@ -36,6 +36,14 @@ class ResearchExemptionTest(ResearchWorktreeCase):
             with self.subTest(options=options):
                 self.assert_allowed(self.gate(f"{WS} {options} --worktree path:{path}"))
 
+    def test_the_local_environment_is_allowed_next_to_a_research_worktree(self):
+        path = self.worktree("research/x")
+        for command in (f"{WS} --environment local --worktree path:{path}", f"{WS} --environment=local --worktree path:{path}",
+                        f"{WS} --worktree path:{path} --environment local", f"{WS} --worktree path:{path} --environment=local",
+                        f"{WS} --model m --environment local --json --worktree path:{path}"):
+            with self.subTest(command=command):
+                self.assert_allowed(self.gate(command))
+
     def test_a_research_worktree_is_allowed_in_an_unsafe_runtime_folder_and_with_no_session_id(self):
         path = self.worktree("research/x")
         os.makedirs(self.runtime, 0o700, exist_ok=True)
@@ -131,6 +139,16 @@ class ResearchFailClosedTest(ResearchWorktreeCase):
         path = self.worktree("research/x")
         for option in ("--on srv", "--on=srv", "--repo path:/x", "--environment e", "--pairing-code c", "--run r", "--parent t0",
                        "--from t0", "--base-branch main", "--terminal term_abc", "--deps d", "--unknown", "--unknown v", "--spec-x v", "-x", "--task=t", "--retry-request"):
+            for command in (f"{WS} {option} --worktree path:{path}", f"{WS} --worktree path:{path} {option}"):
+                with self.subTest(command=command):
+                    self.assert_no_record(command)
+
+    def test_an_environment_other_than_local_is_denied(self):
+        path = self.worktree("research/x")
+        for option in ("--environment remote-a", "--environment=remote-a", "--environment ''", "--environment=", "--environment", "--environment=-x",
+                       "--environment -x", "--environment --json", "--environment Local", "--environment local2",
+                       "--environment local --environment local", "--environment=local --environment=local",
+                       "--environment local --environment=local", "--environment local --environment remote-a"):
             for command in (f"{WS} {option} --worktree path:{path}", f"{WS} --worktree path:{path} {option}"):
                 with self.subTest(command=command):
                     self.assert_no_record(command)
