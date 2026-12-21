@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Safe worktree cleanup (spec #156, ticket spec #172). Standard library only.
-#   cleanup [--skip-ownership] [--closed-unmerged] [--base <branch>] <worktree path>
+#   cleanup [--skip-ownership] [--closed-unmerged | --abandon] [--base <branch>] <worktree path>
 # Runs checks 1 (Target), 2 (Ownership), 3 (Clean), 4 (Submodules pushed), 5 (Merged), 6 (Pushed), 7 (Main checkout) and 8 (Docker),
 # then the section 8 after-merge actions: remote branch delete, main-checkout switch and pull, `orca worktree rm --force`, local branch delete.
 # Check 5 also passes, with no merged PR, a tip that is on origin/<base> after a fetch (#300); <base> is --base, else origin/develop (when origin has it) or the default branch (#1209).
@@ -12,10 +12,15 @@
 # used, the other checks and the actions are the same, and the output names the pull/<n>/head ref that keeps the commits.
 # A merged PR at the tip keeps its normal path. With no merged PR at the tip, the flag skips the on-base and containing-PR paths.
 # The flag drops unmerged work, so the session asks the owner before it uses it.
+# --abandon (#1252) is for a branch that was never pushed and has no PR. Check 5 passes it only when the branch is absent on origin,
+# no PR of any state has the branch as its head, and the tip is not on the base yet. Before any removal it saves the branch as a
+# git bundle in <worktree>-backup-YYYY-MM-DD/ and verifies it; a failed write or verify refuses. It cannot be combined with
+# --closed-unmerged or --base. It drops unmerged work from the disk, so the session asks the owner before it uses it.
 # --base only feeds check 5, the merged check; it does not choose the switch target.
 # The main checkout returns to origin/develop when it exists, else to the default branch (#869);
 # every check that this switch and the pull need runs before the first action.
 # Exit codes: 0 every step done; 1 usage error or refusal, nothing changed; 2 an action failed (done steps reported).
+import datetime
 import os
 import sys
 import time
@@ -25,9 +30,11 @@ from ownership import (BRANCH_PREFIX, REMOTE, SKIP_COMMAND, anchor_worktree, bou
                        run_proof)
 
 DEVELOPMENT = "develop"
-USAGE = ("Usage: cleanup [--skip-ownership] [--closed-unmerged] [--base <branch>] <worktree path>\n"
+USAGE = ("Usage: cleanup [--skip-ownership] [--closed-unmerged | --abandon] [--base <branch>] <worktree path>\n"
          "--base affects only the merged check (check 5). The main checkout returns to develop when origin has it, else to the default branch.\n"
-         "--closed-unmerged lets check 5 pass a tip that is the head of a PR closed without a merge; the unmerged work is dropped.")
+         "--closed-unmerged lets check 5 pass a tip that is the head of a PR closed without a merge; the unmerged work is dropped.\n"
+         "--abandon is for a branch that was never pushed and has no PR: it saves the branch as a git bundle in <worktree>-backup-YYYY-MM-DD/, "
+         "then removes the worktree and the branch. It cannot be combined with --closed-unmerged or --base.")
 PROTECTED = (DEVELOPMENT, "main")
 SETTLED_STATES = ("succeeded", "failed", "abandoned", "stopped")
 DEFAULT_WAIT_INTERVAL = 1.0
@@ -56,6 +63,7 @@ def seconds(name, default):
 def parse(argv):
     skip = False
     closed = False
+    abandon = False
     base = None
     paths = []
     args = iter(argv)
@@ -64,6 +72,8 @@ def parse(argv):
             skip = True
         elif arg == "--closed-unmerged":
             closed = True
+        elif arg == "--abandon":
+            abandon = True
         elif arg == "--base" and base is None:
             base = next(args, "")
             if not base or base.startswith("-"):
@@ -72,9 +82,9 @@ def parse(argv):
             return None
         else:
             paths.append(arg)
-    if len(paths) != 1:
+    if len(paths) != 1 or (abandon and (closed or base is not None)):
         return None
-    return skip, closed, base, paths[0]
+    return skip, closed, abandon, base, paths[0]
 
 
 def worktree_paths(repo):
@@ -207,6 +217,63 @@ def check_closed_unmerged(target, branch, tip, default):
     if len(bases) > 1:  # --base does not settle this case: this path does not read it (out of scope of #1207)
         return ["Closed unmerged: matching PRs have different base branches, the base cannot be chosen"], None, None, None, False
     return [], bases.pop(), default, sorted(pr["number"] for pr in matching), True
+
+
+def check_abandon(target, branch, tip):
+    """Check 5 with the abandon flag (#1252): the branch was never pushed and has no PR. Return (reasons, base, default, numbers, closed)
+    as check_merged does, with numbers [] so that check 6 expects an absent remote branch. The base is the development branch."""
+    def refuse(reason):
+        return [f"Abandon: {reason}"], None, None, None, False
+
+    default = default_branch(target)
+    if not default:
+        return refuse("could not read the default branch from GitHub")
+    sha, error = remote_ref_sha(target, f"{BRANCH_PREFIX}{branch}")
+    if error:
+        return refuse(f"could not read {REMOTE}: {error}")
+    if sha:
+        return refuse(f"{branch} is on {REMOTE} at {sha[:12]}, so it was pushed; use the plain form or --closed-unmerged")
+    prs = read_json(run("gh", "pr", "list", "--head", branch, "--state", "all", "--json", "number,state", cwd=target))
+    if not isinstance(prs, list):
+        return refuse("could not read the PRs of the branch from GitHub")
+    if prs:
+        numbers = ", ".join(str(pr.get("number")) if isinstance(pr, dict) else "?" for pr in prs)
+        return refuse(f"the branch has a PR ({numbers}), so it is not an abandoned, never-pushed branch")
+    development, error = development_base(target, default)
+    if error:
+        return refuse(error)
+    for base in dict.fromkeys([development, default]):
+        problem = fetch_base(target, base)
+        if problem:
+            return refuse(problem)
+        problem = ancestor_problem(target, tip, base)
+        if problem is None:
+            return refuse(f"the tip {tip[:12]} is already on {REMOTE}/{base}; use the plain form")
+        if not problem.startswith("it is not on"):
+            return refuse(problem)
+    return [], development, default, [], False
+
+
+def write_bundle(target, branch, tip, base):
+    """Save the branch as a git bundle in <worktree>-backup-YYYY-MM-DD/ and verify it. Return (path, error)."""
+    folder = f"{target}-backup-{datetime.date.today().isoformat()}"
+    path = os.path.join(folder, f"{branch.replace('/', '-')}-{tip[:12]}.bundle")
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as error:
+        return None, f"could not create {folder}: {error}"
+    fork = git(target, "merge-base", tip, f"refs/remotes/{REMOTE}/{base}")
+    if fork.returncode > 1:
+        return None, f"git merge-base failed: {failure_text(fork)}"
+    # With no fork point with the base, the bundle holds the whole branch.
+    spec = f"{fork.stdout.strip()}..{BRANCH_PREFIX}{branch}" if fork.returncode == 0 else f"{BRANCH_PREFIX}{branch}"
+    created = git(target, "bundle", "create", path, spec)
+    if created.returncode != 0:
+        return None, f"git bundle create failed: {failure_text(created)}"
+    verified = git(target, "bundle", "verify", path)
+    if verified.returncode != 0:
+        return None, f"git bundle verify failed: {failure_text(verified)}"
+    return path, None
 
 
 def changes_on_base(target, tip, base):
@@ -428,7 +495,7 @@ def main(argv):
     if parsed is None or interval is None or limit is None:
         say(USAGE)
         return 1
-    skip, closed_unmerged, named_base, path = parsed
+    skip, closed_unmerged, abandon, named_base, path = parsed
     target = os.path.realpath(path)
     reasons, facts = check_target(target)
     if reasons:
@@ -449,7 +516,10 @@ def main(argv):
     reasons += check_clean(target)
     reasons += check_submodules(target)
     tip = git(target, "rev-parse", "HEAD").stdout.strip()
-    merged, _, default, numbers, closed = check_merged(target, facts["branch"], tip, named_base, closed_unmerged)
+    if abandon:
+        merged, abandon_base, default, numbers, closed = check_abandon(target, facts["branch"], tip)
+    else:
+        merged, _, default, numbers, closed = check_merged(target, facts["branch"], tip, named_base, closed_unmerged)
     reasons += merged
     pushed, ref_absent = check_pushed(target, facts["branch"], tip, numbers)
     reasons += pushed
@@ -461,6 +531,11 @@ def main(argv):
     reasons += check_docker(target)
     if reasons:
         return refuse(reasons)
+    if abandon:
+        bundle, error = write_bundle(target, facts["branch"], tip, abandon_base)
+        if error:
+            return refuse([f"Abandon: no bundle backup, nothing removed: {error}"])
+        say(f"Bundle: {bundle}")
     if closed:
         say("Closed unmerged: the commits stay on GitHub at " + ", ".join(f"pull/{number}/head" for number in numbers))
     own = not run_only and (anchor is None or anchor == record["id"])
