@@ -231,10 +231,12 @@ class LaunchTestCase(unittest.TestCase):
         return call["argv"][call["argv"].index(flag) + 1]
 
     def assert_start_command(self, command, flags=" --model 'claude-sonnet-5-5[1m]' --permission-mode auto --effort medium"):
-        """The start command is the plain one plus `--session-id <uuid>`. Returns the session ID."""
+        """The start command is the plain one plus `--session-id <uuid> --name <title>`; the name is the `--title=` of the create call. Returns the session ID."""
+        title = [part for part in self.call("terminal create")["argv"] if part.startswith("--title=")][0][len("--title="):]
         base = "env CONTEXT_HANDOFF_SUCCESSOR=" + shlex.quote(self.handoff) + " claude" + flags
-        self.assertTrue(command.startswith(base + " --session-id "), command)
-        session_id = command[len(base + " --session-id "):]
+        tail = " --name " + shlex.quote(title)
+        self.assertTrue(command.startswith(base + " --session-id ") and command.endswith(tail), command)
+        session_id = command[len(base + " --session-id "):-len(tail)]
         self.assertEqual(str(uuid.UUID(session_id)), session_id)
         return session_id
 
@@ -512,6 +514,17 @@ class TitleTest(LaunchTestCase):
         for title in ("[x] build", "(draft)", "- build", "# fix", "+ x"):
             with self.subTest(title=title):
                 self.assertEqual(self.title_of(title), title + " ↻1")
+
+    def name_of(self, shown):
+        """Returns (the --name value of the start command, the --title= value) for a predecessor title."""
+        title = self.title_of(shown)
+        words = shlex.split(self.option(self.call("terminal create"), "--command"))
+        return words[words.index("--name") + 1], title
+
+    def test_the_name_of_the_session_is_the_title(self):
+        for shown, expected in (("Fix the thing", "Fix the thing ↻1"), ("◐ Fix the thing", "Fix the thing ↻1"), ("✳ Fix ↻1", "Fix ↻2"), ("Fix ↻1", "Fix ↻2")):
+            with self.subTest(shown=shown):
+                self.assertEqual(self.name_of(shown), (expected, expected))
 
     def test_dash_title_is_one_argument(self):
         self.assertEqual(self.title_of("-dash"), "-dash ↻1")

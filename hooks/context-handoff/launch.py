@@ -441,10 +441,12 @@ class Launch:
                 return failure
 
         # No CLAUDE_CODE_DISABLE_TERMINAL_TITLE here (thirteenth amendment on #8): Orca reads Claude's title mark for idle detection, so the variable
-        # breaks the tui-idle wait and worker-start --terminal after the successor's first turn. The ↻<n> title therefore lasts until that turn.
-        start_command = "env CONTEXT_HANDOFF_SUCCESSOR=" + shlex.quote(self.handoff) + " " + shlex.join(self.claude + ["--session-id", self.successor_session])
+        # breaks the tui-idle wait and worker-start --terminal after the successor's first turn. --name gives the session the same title, so the
+        # ↻<n> title lasts for the whole session: Claude Code does not replace a name that it was given with a title from the first prompt.
+        title = self.title()
+        start_command = "env CONTEXT_HANDOFF_SUCCESSOR=" + shlex.quote(self.handoff) + " " + shlex.join(self.claude + ["--session-id", self.successor_session, "--name", title])
         # --keep-open: Orca closes the terminals that a worker created without it, about 2 minutes after the worker's accepted worker_done.
-        created = self.call(["terminal", "create", "--worktree", "path:" + worktree, "--title=" + self.title(), "--command", start_command, "--keep-open"])
+        created = self.call(["terminal", "create", "--worktree", "path:" + worktree, "--title=" + title, "--command", start_command, "--keep-open"])
         handle = created.get("result", "terminal", "handle")
         if not valid_handle(handle):
             return self.failed(created.error if not created.ok else "create gave no usable terminal handle", STRAY_NOTE)
