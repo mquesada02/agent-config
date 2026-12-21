@@ -58,7 +58,7 @@ STATE_CORE = """
    - model, permission mode, effort and Chrome flag: copy them from the command in step 4
    - predecessor session_id: {session_id}
    - predecessor transcript_path: {transcript_path}
-   - predecessor Orca terminal handle, or none
+   - predecessor Orca terminal handle: {terminal_handle}
    - links to the map, the spec and the ticket in progress
    - the review phase (CLAUDE.md section 6) and its round count
    Write unknown for a field that you do not know. Run no command to find it: step 1 allows no other Bash command."""
@@ -271,8 +271,14 @@ def _field(value):
     return value
 
 
+def terminal_handle():
+    """The Orca terminal handle of this session, from the environment: `none` outside an Orca terminal, `unknown` for an unsafe value."""
+    handle = os.environ.get("ORCA_TERMINAL_HANDLE", "")
+    return _field(handle) if handle else "none"
+
+
 def state_layout(data):
-    core = STATE_CORE.format(session_id=_field(data.get("session_id")), transcript_path=_field(data.get("transcript_path")))
+    core = STATE_CORE.format(session_id=_field(data.get("session_id")), transcript_path=_field(data.get("transcript_path")), terminal_handle=terminal_handle())
     steps = SUCCESSOR_COMMON_STEPS + PLAIN_SUCCESSOR_STEPS + COORDINATOR_SUCCESSOR_STEPS + WORKER_SUCCESSOR_STEPS
     return core + WORKER_STATE_BLOCK + COORDINATOR_STATE_BLOCK + PROGRESS_BLOCK + SUCCESSOR_STEPS_INTRO + steps
 

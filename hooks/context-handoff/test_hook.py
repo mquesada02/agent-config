@@ -1054,7 +1054,7 @@ class InstructionTest(HookTestCase):
     def test_step_3_has_the_state_layout_with_the_filled_values(self):
         reason = self.reason()
         for field in ("session type: plain, worker or coordinator", "cwd and worktree path", "git branch", "model, permission mode, effort and Chrome flag: copy them from the command in step 4",
-                      "predecessor Orca terminal handle, or none", "links to the map, the spec and the ticket in progress", "the review phase (CLAUDE.md section 6) and its round count"):
+                      "links to the map, the spec and the ticket in progress", "the review phase (CLAUDE.md section 6) and its round count"):
             self.assertIn("   - " + field, reason)
         self.assertIn(f"   - predecessor session_id: {SESSION}", reason)
         self.assertIn(f"   - predecessor transcript_path: {self.transcript}", reason)
@@ -1214,9 +1214,10 @@ class NoTestSwitchTest(unittest.TestCase):
     def test_the_hook_reads_only_the_documented_environment(self):
         with open(HOOK) as handle:
             source = handle.read()
-        self.assertEqual(source.count("os.environ"), 2)  # CLAUDE_CODE_SESSION_ATTENDED and CONTEXT_HANDOFF_SUCCESSOR; TMPDIR is read in runtime_dir
+        self.assertEqual(source.count("os.environ"), 3)  # CLAUDE_CODE_SESSION_ATTENDED, CONTEXT_HANDOFF_SUCCESSOR and ORCA_TERMINAL_HANDLE; TMPDIR is read in runtime_dir
         self.assertIn('"CLAUDE_CODE_SESSION_ATTENDED"', source)
         self.assertIn('"CONTEXT_HANDOFF_SUCCESSOR"', source)
+        self.assertIn('"ORCA_TERMINAL_HANDLE"', source)
 
 
 if __name__ == "__main__":
