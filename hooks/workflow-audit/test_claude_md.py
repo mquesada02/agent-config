@@ -734,6 +734,18 @@ class WorktreeCleanupRuleTest(RuleTextCase):
         self.assertIn(self.FINISH_FIRST, paragraph)
         self.assertGreater(paragraph.index(self.FINISH_FIRST), paragraph.index(self.COMMAND))
 
+    def test_sections_seven_eight_and_thirteen_name_the_abandon_form_with_the_owner_approval_rule(self):
+        """Issue #1252: a never-pushed branch with no PR is removed by `--abandon` after the owner approves it, and a bundle backup stays."""
+        text = read(ROOT_CLAUDE_MD)
+        self.assert_in(section(text, 7), "The `--abandon` form drops a never-pushed branch from the disk, "
+                       "so the session asks the owner with AskUserQuestion before it runs it.")
+        self.assert_in(section(text, 8), "For a branch that was never pushed and has no PR, run "
+                       "`~/.claude/hooks/worktree-cleanup/cleanup --abandon <worktree path>` instead, after the owner approves it (section 7)",
+                       "it first saves the branch as a git bundle in `<worktree path>-backup-YYYY-MM-DD/`",
+                       "removes nothing when that backup fails")
+        self.assert_in(section(text, 13), "For a branch that was never pushed and has no PR, use `cleanup --abandon <worktree path>` "
+                       "after the owner approves it (section 7)", "it keeps a bundle backup of the branch in a dated backup folder")
+
     def test_section_thirteen_names_the_command_as_the_only_exception_and_keeps_the_user_overrides_out(self):
         self.assert_in(section(read(ROOT_CLAUDE_MD), 13), "the only exceptions to this rule",
                        "the user's `!` overrides are user actions, not session exceptions")
