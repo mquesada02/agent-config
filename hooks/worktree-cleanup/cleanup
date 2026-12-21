@@ -246,11 +246,11 @@ def check_abandon(target, branch, tip):
         problem = fetch_base(target, base)
         if problem:
             return refuse(problem)
-        problem = ancestor_problem(target, tip, base)
-        if problem is None:
+        ancestor = git(target, "merge-base", "--is-ancestor", tip, f"refs/remotes/{REMOTE}/{base}")
+        if ancestor.returncode == 0:
             return refuse(f"the tip {tip[:12]} is already on {REMOTE}/{base}; use the plain form")
-        if not problem.startswith("it is not on"):
-            return refuse(problem)
+        if ancestor.returncode != 1:
+            return refuse(f"git merge-base failed: {failure_text(ancestor)}")
     return [], development, default, [], False
 
 

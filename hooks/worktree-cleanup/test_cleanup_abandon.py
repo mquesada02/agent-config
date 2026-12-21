@@ -121,12 +121,15 @@ class AbandonTest(CleanupCase):
         self.assert_kept()
         self.assertEqual(self.starts(result, "Bundle: "), [])
 
-    def test_with_no_fork_point_the_bundle_holds_the_whole_branch(self):
-        real = shutil.which("git")
+    def shim_git(self, cases):
+        """A `git` first on PATH: the shell `case` arms in `cases` match the joined arguments, every other call runs the real git."""
         shim = os.path.join(self.bin, "git")
         with open(shim, "w") as f:
-            f.write(f'#!/bin/sh\ncase " $* " in *" merge-base --is-ancestor "*) ;; *" merge-base "*) exit 1;; esac\nexec {real} "$@"\n')
+            f.write(f'#!/bin/sh\ncase " $* " in {cases} esac\nexec {shutil.which("git")} "$@"\n')
         os.chmod(shim, 0o755)
+
+    def test_with_no_fork_point_the_bundle_holds_the_whole_branch(self):
+        self.shim_git('*" merge-base --is-ancestor "*) ;; *" merge-base "*) exit 1;;')
         result = self.run_cleanup(FLAG, self.wt)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         bundle = self.starts(result, "Bundle: ")[0][len("Bundle: "):]
@@ -135,11 +138,7 @@ class AbandonTest(CleanupCase):
         self.assertIn(f"{self.tip} refs/heads/{self.BRANCH}", self.git_out(self.main, "bundle", "list-heads", bundle))
 
     def test_a_failed_bundle_verify_removes_nothing(self):
-        real = shutil.which("git")
-        shim = os.path.join(self.bin, "git")
-        with open(shim, "w") as f:
-            f.write(f'#!/bin/sh\ncase " $* " in *" bundle verify "*) exit 1;; esac\nexec {real} "$@"\n')
-        os.chmod(shim, 0o755)
+        self.shim_git('*" bundle verify "*) exit 1;;')
         result = self.run_cleanup(FLAG, self.wt)
         self.assertEqual(result.returncode, 1)
         self.assertTrue(self.starts(result, "Abandon: no bundle backup, nothing removed: git bundle verify failed"))
