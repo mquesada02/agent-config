@@ -141,7 +141,8 @@ class AgentLaunchTest(SmallGateCase):
                          "path:/work/../work/example-task", "id:r::/work/example-task", "/work/example-task"):
             self.assert_all((f"orca agent launch --agent claude --worktree {selector}",), NO_RECORD)
         self.assert_all(("orca agent launch --agent claude --prompt hello",
-                         f"{LAUNCH} --worktree path:/work/other-task", f"{LAUNCH} --environment srv", f"{LAUNCH} --repo x"), NO_RECORD)
+                         f"{LAUNCH} --worktree path:/work/other-task", f"{LAUNCH} --environment srv", f"{LAUNCH} --repo x",
+                         f"{LAUNCH} --environment local", f"{LAUNCH} --environment=local"), NO_RECORD)
 
     def test_a_shell_expansion_or_a_prefix_is_denied(self):
         self.small_record()

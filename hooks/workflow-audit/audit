@@ -3934,7 +3934,9 @@ RESEARCH_BRANCH = re.compile(r"research/[a-z0-9]+(?:[.-][a-z0-9]+)*")
 # The options of the dispatch command that only describe the worker, so they are harmless next to `--worktree path:<p>` (from `orca orchestration
 # worker-start --help`). Any other option can change where the worker runs (`--on`, `--environment`, `--pairing-code`, `--repo`, `--run`,
 # `--parent`, `--from`, and `--terminal`, which gives the Task to an agent in its own worktree; `--deps` has no described effect): the local
-# branch of the path says nothing then, so the exemption is denied. Keep the lists in step with orca.
+# branch of the path says nothing then, so the exemption is denied. Keep the lists in step with orca. The one exception is `--environment`:
+# the value `local` is accepted (once, by `_worktree_path` with `allow_local_environment`) because it pins the worker to this machine,
+# where the local branch check is valid, and the orca orchestration guide asks for it on every local start. Any other value stays denied.
 RESEARCH_VALUE_OPTIONS = frozenset(f"--{name}" for name in (
     "task", "spec", "spec-file", "task-title", "agent", "model", "effort", "comment", "display-name", "setup", "name", "timeout-ms"))
 RESEARCH_FLAGS = frozenset(("--keep-open", "--json"))
@@ -3942,18 +3944,28 @@ RESEARCH_FLAGS = frozenset(("--keep-open", "--json"))
 RESEARCH_PATH = re.compile(r"/[\w.+@%/-]*")
 
 
-def _worktree_path(arguments, value_options=RESEARCH_VALUE_OPTIONS, flags=RESEARCH_FLAGS):
+def _worktree_path(arguments, value_options=RESEARCH_VALUE_OPTIONS, flags=RESEARCH_FLAGS, allow_local_environment=False):
     """The path of the one `--worktree path:<absolute path>` option in the arguments of a dispatch, else None. The arguments are read as
     orca reads them: a value option takes the next word, so `--task --worktree path:/x` has no `--worktree` option. A second
     `--worktree`, a `--` (orca may read the words after it as positional words), an option outside the two lists below (it may change
     where the worker runs, as `--on` does), a value option with no value or with a value that starts with `-`, a positional word and a path that is not absolute or has a character outside `RESEARCH_PATH` (a shell could
-    expand it) give None."""
+    expand it) give None. With `allow_local_environment`, one `--environment local` or `--environment=local` is also read (any other value,
+    a missing value and a second `--environment` give None)."""
     if "--" in arguments:
         return None
-    found, position = [], 0
+    found, position, environments = [], 0, 0
     while position < len(arguments):
         word = arguments[position]
-        if word == "--worktree" or word in value_options:
+        if allow_local_environment and (word == "--environment" or word.startswith("--environment=")):
+            environments += 1
+            if word == "--environment":
+                value, step = arguments[position + 1] if position + 1 < len(arguments) else None, 2
+            else:
+                value, step = word[len("--environment="):], 1
+            if environments > 1 or value != "local":
+                return None
+            position += step
+        elif word == "--worktree" or word in value_options:
             # orca reads an option-looking word after a value option as an option (`--model --on srv` has a live `--on`)
             if position + 1 >= len(arguments) or arguments[position + 1].startswith("-"):
                 return None
@@ -4002,7 +4014,7 @@ def _is_dispatch(segment, alone):
         return False
     if not alone or len(_command_words(segment)) != len(segment) or any(marker in word for word in segment for marker in ("$", "`", "<(", ">(")):
         return True
-    path = _worktree_path(arguments)
+    path = _worktree_path(arguments, allow_local_environment=True)
     return path is None or not _is_research_worktree(path)
 
 
