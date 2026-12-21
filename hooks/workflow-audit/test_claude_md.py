@@ -106,6 +106,15 @@ class SectionSixTest(RuleTextCase):
         self.assertGreater(self.text.index("- `round-retire`:"), self.text.index("- `round`:"))
         self.assertLess(self.text.index("- `round-retire`:"), self.text.index("- `finding`:"))
 
+    def test_the_verdict_retire_bullet_follows_the_round_retire_bullet_and_says_when_xc_skips_the_check(self):
+        bullet = re.search(r"^- `verdict-retire`:.*$", self.text, re.MULTILINE).group(0)
+        self.assert_in(bullet, "`--finding`, `--verifier <old agent id>` and `--by <new agent id>`", "wrote a later `verdict` for the same finding",
+                       "(exit 2, nothing written)", "when the new verifier is the old verifier, or when that verdict is retired already",
+                       'XC then skips the "started before the previous round" check of the retired verdict only when the new verifier passes that check on its own',
+                       "Every other XC check of the retired verdict still runs", "both verdicts stay on the ledger")
+        self.assertGreater(self.text.index("- `verdict-retire`:"), self.text.index("- `round-retire`:"))
+        self.assertLess(self.text.index("- `verdict-retire`:"), self.text.index("- `finding`:"))
+
     def test_the_reviewer_rules_keep_two_reviewers_skip_unwritten_taste_set_no_cap_and_mark_a_failed_reviewer_not_run(self):
         paragraph = re.search(r"^Reviewer rules\..*?(?=^Ledger:)", self.text, re.DOTALL | re.MULTILINE).group(0)
         self.assert_in(paragraph,

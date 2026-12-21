@@ -45,6 +45,7 @@ EVENT_KEYS = {
     "finding": ("id", "loop", "phase", "round", "loc", "type", "reason"),
     "finding-amend": ("id", "reason"),
     "verdict": ("finding", "verifier", "result"),
+    "verdict-retire": ("finding", "verifier", "by"),
     "status": ("finding", "status"),
     "extension": ("loop", "phase", "rounds"),
     "standing-extension": ("rounds", "quote"),
@@ -1386,9 +1387,9 @@ VALID_VALUE = {
     "ticket": _plain_text(MAX_TICKET),
 }
 # A finding quote has no raw minimum: the quote rule judges the normalised length, so that a short quote is `quote too short`.
-# The `by` of a round-retire is the replacing round: a number, not a finding id.
+# The `by` of a round-retire is the replacing round: a number, not a finding id. The `by` of a verdict-retire is the agent id of the replacing verifier.
 KIND_VALUE = {("finding", "quote"): _plain_text(QUOTE_LIMIT), ("finding-amend", "quote"): _plain_text(QUOTE_LIMIT),
-              ("round-retire", "by"): lambda value: type(value) is int and value >= 1}
+              ("round-retire", "by"): lambda value: type(value) is int and value >= 1, ("verdict-retire", "by"): _matches(AGENT_ID)}
 
 
 def _event_keys(kind):
@@ -1428,6 +1429,7 @@ class Ledger:
         self.retired = {}       # (loop, phase, round) -> the later round that replaces it (the round-retire events)
         self.findings = {}      # id -> {"event": the finding event, "status": latest status or None, "by": id that the latest status supersedes it with or None, "amendments": the finding-amend events in order}
         self.verdicts = []
+        self.verdict_retires = {}  # (finding id, old verifier) -> the verifier that replaces it (the verdict-retire events)
         self.commits = []       # (position, event)
         self.extra_rounds = {}  # (loop, phase) -> the rounds that the extension events add to the cap
         self.extensions = []    # the extension events in order: an extension-amend names one by its 1-based place here
@@ -1509,6 +1511,18 @@ class Ledger:
             if finding["event"]["type"] != "Blocking" or finding["event"]["loop"] != CODE_REVIEW:
                 raise LedgerError(f"finding {event['finding']} is not a Blocking finding of the {CODE_REVIEW} loop")
             self.verdicts.append(event)
+        elif kind == "verdict-retire":
+            finding_id, old, new = event["finding"], event["verifier"], event["by"]
+            if new == old:
+                raise LedgerError(f"verifier {new} cannot replace its own verdict of {finding_id}")
+            mine = [verdict["verifier"] for verdict in self.verdicts if verdict["finding"] == finding_id]
+            if old not in mine:
+                raise LedgerError(f"no verdict of {finding_id} from verifier {old}")
+            if new not in mine[mine.index(old) + 1:]:
+                raise LedgerError(f"no verdict of {finding_id} from verifier {new} after the verdict of verifier {old}")
+            if (finding_id, old) in self.verdict_retires:
+                raise LedgerError(f"the verdict of {finding_id} from verifier {old} is retired already")
+            self.verdict_retires[(finding_id, old)] = new
         elif kind == "status":
             if event["finding"] not in self.findings:
                 raise LedgerError(f"no finding {event['finding']}")
@@ -1619,6 +1633,10 @@ events and their flags (every flag is required for its event and refused for the
                 "started before the previous round" check of round n, and only when round m passes that check on its own;
                 the findings and the cap count of round n do not change)
   verdict       --finding <id> --verifier <agent id> --result
+  verdict-retire --finding <id> --verifier <old agent id> --by <new agent id> (retires the verdict of verifier --verifier for the finding;
+                the ledger must hold that verdict and, after it, a verdict of the same finding from the verifier --by, who must be another
+                verifier; the verdict must not be retired already; XC then skips only the "started before the previous round" check of the
+                retired verdict, and only when the verifier --by passes that check on its own; both verdicts stay on the ledger)
   status        --finding <id> --status --loop [--by <id>]
                 --loop is required and must be the loop of --finding, else the event is refused and nothing is written
                 --by is required for the status superseded and refused for the others: --finding must be a Minor finding, and the finding
@@ -1680,7 +1698,7 @@ def _ledger_event(argv):
     parser.add_argument("--verifier", action=Once)
     parser.add_argument("--result", choices=LEDGER_RESULTS, action=Once)
     parser.add_argument("--status", choices=LEDGER_STATUSES, action=Once)
-    parser.add_argument("--by", action=Once, help="the Blocking finding that a superseded finding gives way to (status superseded), or the later round that replaces a retired round (round-retire)")
+    parser.add_argument("--by", action=Once, help="the Blocking finding that a superseded finding gives way to (status superseded), the later round that replaces a retired round (round-retire), or the verifier that replaces a retired verdict (verdict-retire)")
     parser.add_argument("--rounds", type=int, action=Once)
     parser.add_argument("--extension", type=int, action=Once, help="the number of the extension that an extension-amend backs again")
     parser.add_argument("--approval", type=int, action=Once, help="the number of the size-approval that a size-approval-amend backs again")
@@ -2047,6 +2065,8 @@ def _ledger_report(argv):
         why = ledger.in_force(finding_id)["not_spec_gap"]
         override = f" not-spec-gap: {' '.join(why.split())}" if why else ""
         lines.append(f"finding {finding_id} {event['type']} {' '.join(event['loc'].split())} {status}{by}{override}")
+    # A retired verdict is listed because the verdict-retire event names two verifiers that the reader needs; a round-retire adds no such line.
+    lines += [f"verdict-retire {finding_id} verifier {old} by {new}" for (finding_id, old), new in ledger.verdict_retires.items()]
     lines += [f"standing-extension {number}: up to {event['rounds']} rounds per loop phase"
               for number, event in enumerate(ledger.standings, 1)]
     lines += [f"extension {event['loop']} {event['phase']} +{event['rounds']} cites standing-extension {event['standing']}"
@@ -2507,7 +2527,8 @@ def check_s6(worktree, ledger, base_branch):
 
 def check_xc(ledger, agents, problem):
     """Returns (passed, evidence): every reviewer and verifier is a Sonnet subagent that started after the previous round of its loop, and no
-    reviewer ran longer than MAX_REVIEWER_RUN. A `round-retire` event does not exempt a round from the run time. A reviewer with no readable
+    reviewer ran longer than MAX_REVIEWER_RUN. A `round-retire` event does not exempt a round from the run time. A `verdict-retire` event skips only the start-time check of
+    the retired verdict, when its replacing verifier is in order on its own. A reviewer with no readable
     start time is skipped by the run-time check; the start-time check above reports it where a lower bound applies."""
     if agents is None:
         return False, problem
@@ -2520,23 +2541,26 @@ def check_xc(ledger, agents, problem):
         index = events.index(round_event)
         return _instant(events[index - 1]["time"], "the ledger") if index else None
 
-    checks = []  # (label, agent, lower bound, the round event that the agent belongs to)
+    checks = []  # (label, agent, lower bound, the round event that the agent belongs to, the verdict key (finding id, verifier), None for a reviewer)
     for events in by_loop.values():
         for event in events:
             for agent in event["reviewers"]:
-                checks.append((f"reviewer {agent} of {event['loop']} {event['phase']} round {event['round']}", agent, lower_bound(event), event))
+                checks.append((f"reviewer {agent} of {event['loop']} {event['phase']} round {event['round']}", agent, lower_bound(event), event, None))
+    verdict_bounds = {}  # finding id -> the lower bound of its round, which is the bound of every verifier of that finding
     for verdict in ledger.verdicts:
         finding = ledger.findings[verdict["finding"]]["event"]
         round_event = next(event for event in by_loop[finding["loop"]]
                            if event["phase"] == finding["phase"] and event["round"] == finding["round"])
-        checks.append((f"verifier {verdict['verifier']} of {finding['id']}", verdict["verifier"], lower_bound(round_event), round_event))
+        verdict_bounds[finding["id"]] = lower_bound(round_event)
+        checks.append((f"verifier {verdict['verifier']} of {finding['id']}", verdict["verifier"], verdict_bounds[finding["id"]], round_event,
+                       (finding["id"], verdict["verifier"])))
 
     def in_order(agent, low):
         transcript = agents.get(agent)
         return low is None or (transcript is not None and transcript.start is not None and transcript.start > low)
 
     round_in_order = {}  # (loop, phase, round) -> True when every reviewer and verifier of that round is in order, judged by its own lower bound
-    for _, agent, low, owner in checks:
+    for _, agent, low, owner, _ in checks:
         key = (owner["loop"], owner["phase"], owner["round"])
         round_in_order[key] = round_in_order.get(key, True) and in_order(agent, low)
 
@@ -2546,14 +2570,20 @@ def check_xc(ledger, agents, problem):
         by = ledger.retired.get((round_event["loop"], round_event["phase"], round_event["round"]))
         return by is not None and round_in_order.get((round_event["loop"], round_event["phase"], by), False)
 
+    def verdict_retired_in_order(verdict_key):
+        """True when the verdict is retired and the verifier that replaces it is in order on its own. A retire never counts for the
+        replacing verifier: its start time is judged against the lower bound of the finding, so a chain of retires cannot pass it."""
+        by = ledger.verdict_retires.get(verdict_key)
+        return by is not None and in_order(by, verdict_bounds[verdict_key[0]])
+
     failures = []
-    for label, agent, low, round_event in checks:
+    for label, agent, low, round_event, verdict_key in checks:
         transcript = agents.get(agent)
         if transcript is None:
             failures.append(f"{label}: not a subagent of an audited transcript")
         elif not _is_sonnet(transcript):
             failures.append(f"{label}: not a Sonnet subagent")
-        elif low is not None and not retired_in_order(round_event):
+        elif low is not None and not retired_in_order(round_event) and not (verdict_key and verdict_retired_in_order(verdict_key)):
             if transcript.start is None:
                 failures.append(f"{label}: evidence unavailable: no readable start time")
             elif not transcript.start > low:
