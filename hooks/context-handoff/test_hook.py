@@ -11,8 +11,14 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hook  # noqa: E402  (for the in-process tests of launcher_command and chrome_flag)
+import runtime_dir  # noqa: E402
+
+hook.runtime_dir = runtime_dir
 HOOK = os.path.join(HERE, "hook.py")
 SESSION = "11111111-2222-3333-4444-555555555555"
 LAUNCHER = os.path.join(os.path.realpath(HERE), "launch.py")
@@ -392,12 +398,14 @@ class CommandTest(HookTestCase):
             shutil.copy(os.path.join(HERE, script), copy)
         return copy
 
-    def test_command_has_the_seven_filled_values_in_order(self):
+    def test_command_has_the_filled_values_in_order(self):
         self.seed_window(model_id="claude-fable-5-1[1m]")
         self.write_transcript([assistant(90000)])
         args = self.command_args(self.run_hook())
-        self.assertEqual(args, ["python3", "-I", os.path.join(os.path.realpath(HERE), "launch.py"), SESSION, self.folder,
-                                os.path.join(self.folder, SESSION + ".handoff.md"), "claude-fable-5-1[1m]", "auto", "medium", "/work/repo", "ROLE_SLOT"])
+        # The chrome slot holds the flag of the claude process above the test run, if there is one: only its place is checked here.
+        self.assertIn(args[9], ("", "--chrome", "--no-chrome"))
+        self.assertEqual(args[:9] + args[10:], ["python3", "-I", os.path.join(os.path.realpath(HERE), "launch.py"), SESSION, self.folder,
+                                                os.path.join(self.folder, SESSION + ".handoff.md"), "claude-fable-5-1[1m]", "auto", "medium", "/work/repo", "ROLE_SLOT"])
 
     def test_missing_values_are_empty_arguments(self):
         self.seed_over_threshold()
@@ -405,7 +413,24 @@ class CommandTest(HookTestCase):
         for key in ("permission_mode", "effort", "cwd"):
             del data[key]
         args = self.command_args(self.run_hook(stdin=json.dumps(data).encode()))
-        self.assertEqual(args[7:10], ["", "", ""])
+        self.assertEqual(args[7:9] + args[10:11], ["", "", ""])
+
+    def test_the_threshold_check_passes_the_detected_chrome_flag_to_the_command(self):
+        self.seed_over_threshold()
+        for chrome in ("--chrome", "--no-chrome", ""):
+            with self.subTest(chrome=chrome), unittest.mock.patch.object(hook, "chrome_flag", return_value=chrome), unittest.mock.patch.dict(os.environ, {"TMPDIR": self.tmp}):
+                dir_fd = os.open(self.folder, os.O_RDONLY)
+                self.addCleanup(os.close, dir_fd)
+                state = {}
+                output = hook.check_threshold(dir_fd, self.hook_input(), SESSION, state, True)
+                self.assert_block(output)
+                self.assertEqual(shlex.split(state["command"])[9], chrome)
+
+    def test_the_chrome_value_goes_between_effort_and_cwd(self):
+        for chrome in ("", "--chrome", "--no-chrome"):
+            with self.subTest(chrome=chrome):
+                command = hook.launcher_command({"permission_mode": "auto", "effort": {"level": "medium"}, "cwd": "/work/repo"}, SESSION, "/h", "m", chrome)
+                self.assertEqual(shlex.split(command)[7:11], ["auto", "medium", chrome, "/work/repo"])
 
     def test_values_with_spaces_and_quotes_stay_one_argument(self):
         tmp = os.path.join(self.root, "it's a \"tmp\" dir")
@@ -416,9 +441,9 @@ class CommandTest(HookTestCase):
         copy = self.copy_hook("hook dir 'x'")
         output = self.run_hook(script=os.path.join(copy, "hook.py"), cwd="/work/my repo/it's $(x)")
         args = self.command_args(output)
-        self.assertEqual(args[2:], [os.path.join(os.path.realpath(copy), "launch.py"), SESSION, self.folder,
-                                    os.path.join(self.folder, SESSION + ".handoff.md"), "mod'el \"x\"; rm -rf /", "auto", "medium",
-                                    "/work/my repo/it's $(x)", "ROLE_SLOT"])
+        self.assertEqual(args[2:9] + args[10:], [os.path.join(os.path.realpath(copy), "launch.py"), SESSION, self.folder,
+                                                 os.path.join(self.folder, SESSION + ".handoff.md"), "mod'el \"x\"; rm -rf /", "auto", "medium",
+                                                 "/work/my repo/it's $(x)", "ROLE_SLOT"])
 
     def test_a_symlinked_launcher_gives_its_resolved_path(self):
         self.seed_over_threshold()
@@ -426,6 +451,58 @@ class CommandTest(HookTestCase):
         os.symlink(LAUNCHER, os.path.join(copy, "launch.py"))
         args = self.command_args(self.run_hook(script=os.path.join(copy, "hook.py")))
         self.assertEqual(args[2], LAUNCHER)
+
+
+class ChromeFlagTest(unittest.TestCase):
+    """chrome_flag reads a fake process table: {pid: (parent pid, argument list)}; a missing pid is a failed read."""
+
+    def flag(self, table, start=10):
+        return hook.chrome_flag(table.get, start)
+
+    def test_chrome(self):
+        table = {10: (9, ["python3", "-I", "hook.py"]), 9: (1, ["claude", "--model", "m", "--chrome"])}
+        self.assertEqual(self.flag(table), "--chrome")
+
+    def test_no_chrome(self):
+        self.assertEqual(self.flag({10: (1, ["/usr/bin/claude", "--no-chrome"])}), "--no-chrome")
+
+    def test_both_flags_the_last_one_wins(self):
+        self.assertEqual(self.flag({10: (1, ["claude", "--chrome", "--no-chrome"])}), "--no-chrome")
+        self.assertEqual(self.flag({10: (1, ["claude", "--no-chrome", "--chrome"])}), "--chrome")
+
+    def test_neither_flag(self):
+        self.assertEqual(self.flag({10: (1, ["claude", "--model", "m"])}), "")
+
+    def test_a_failed_read_gives_an_empty_value(self):
+        self.assertEqual(self.flag({10: (9, ["sh"])}), "")  # pid 9 is missing from the table
+        self.assertEqual(self.flag({}), "")
+
+    def test_a_reader_that_never_finds_claude_stops_at_the_depth_limit(self):
+        calls = []
+
+        def reader(pid):
+            calls.append(pid)
+            return pid + 1, ["sh"]
+
+        self.assertEqual(hook.chrome_flag(reader, 10), "")
+        self.assertEqual(len(calls), hook.CHROME_WALK_DEPTH)
+
+    def test_the_first_claude_ancestor_decides(self):
+        table = {10: (9, ["claude"]), 9: (1, ["claude", "--chrome"])}
+        self.assertEqual(self.flag(table), "")
+
+    def test_a_flag_after_a_non_claude_program_name_is_not_read(self):
+        self.assertEqual(self.flag({10: (1, ["node", "--chrome"])}), "")
+
+    def test_the_hook_and_the_launcher_accept_the_same_two_flags(self):
+        import launch
+        self.assertEqual(hook.CHROME_FLAGS, launch.CHROME_VALUES)
+
+    def test_the_real_reader_reads_this_process(self):
+        parent, arguments = hook.read_process(os.getpid())
+        self.assertEqual(parent, os.getppid())
+        self.assertTrue(arguments)
+        self.assertIsNone(hook.read_process(2 ** 22 + 12345))
 
 
 class FolderTest(HookTestCase):
@@ -976,7 +1053,7 @@ class InstructionTest(HookTestCase):
 
     def test_step_3_has_the_state_layout_with_the_filled_values(self):
         reason = self.reason()
-        for field in ("session type: plain, worker or coordinator", "cwd and worktree path", "git branch", "model, permission mode and effort: copy them from the command in step 4",
+        for field in ("session type: plain, worker or coordinator", "cwd and worktree path", "git branch", "model, permission mode, effort and Chrome flag: copy them from the command in step 4",
                       "links to the map, the spec and the ticket in progress", "the review phase (CLAUDE.md section 6) and its round count"):
             self.assertIn("   - " + field, reason)
         self.assertIn(f"   - predecessor session_id: {SESSION}", reason)

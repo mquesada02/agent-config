@@ -34,6 +34,8 @@ LAUNCHER = os.path.realpath(os.path.join(HOOK_DIR, "launch.py"))
 # escalation-failed is emitted only by the worker launcher path; the plain and coordinator paths never emit it
 STATUS_WORDS = ("ok", "failed", "escalation-failed", "manual")
 HANDOFF_SUFFIX = ".handoff.md"
+CHROME_FLAGS = ("--chrome", "--no-chrome")  # the same two words as CHROME_VALUES in launch.py
+CHROME_WALK_DEPTH = 8  # ancestors to check for the `claude` process
 NO_RESULT_TEXT = "launcher gave no result; check Orca for a successor terminal before you start one"
 
 # Model-id prefixes with a native 1M window (Fable 5+, Sonnet 5+, Haiku 5.5, Opus 4.7+, per the Claude Code model list). A model id matches a prefix when it
@@ -53,7 +55,7 @@ STATE_CORE = """
    - session type: plain, worker or coordinator
    - cwd and worktree path
    - git branch
-   - model, permission mode and effort: copy them from the command in step 4
+   - model, permission mode, effort and Chrome flag: copy them from the command in step 4
    - predecessor session_id: {session_id}
    - predecessor transcript_path: {transcript_path}
    - predecessor Orca terminal handle: {terminal_handle}
@@ -226,10 +228,39 @@ def _text(value):
     return value if isinstance(value, str) else ""
 
 
-def launcher_command(data, session_id, handoff, model):
+def read_process(pid):
+    """Return (parent pid, argument list) of a process from /proc, or None when it cannot be read."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            parent = int(handle.read().rpartition(b")")[2].split()[1])  # the fields after the command name: state, then ppid
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            arguments = handle.read().decode("utf-8", "replace").split("\0")
+    except (OSError, ValueError, IndexError):
+        return None
+    return parent, arguments
+
+
+def chrome_flag(reader=read_process, start=None):
+    """The Chrome flag of the predecessor: the last --chrome or --no-chrome in the command line of the first ancestor that runs `claude`, else an empty string."""
+    pid = os.getppid() if start is None else start
+    for _ in range(CHROME_WALK_DEPTH):
+        process = reader(pid)
+        if process is None:
+            return ""
+        parent, arguments = process
+        if arguments and os.path.basename(arguments[0]) == "claude":
+            flags = [word for word in arguments[1:] if word in CHROME_FLAGS]
+            return flags[-1] if flags else ""
+        if parent <= 1:
+            return ""
+        pid = parent
+    return ""
+
+
+def launcher_command(data, session_id, handoff, model, chrome=""):
     effort = data.get("effort")
     effort_level = effort.get("level") if isinstance(effort, dict) else ""
-    values = [LAUNCHER, session_id, runtime_dir.runtime_dir_path(), handoff, model, _text(data.get("permission_mode")), _text(effort_level), _text(data.get("cwd"))]
+    values = [LAUNCHER, session_id, runtime_dir.runtime_dir_path(), handoff, model, _text(data.get("permission_mode")), _text(effort_level), chrome, _text(data.get("cwd"))]
     return "python3 -I " + " ".join(shlex.quote(value) for value in values) + " ROLE_SLOT"
 
 
@@ -322,7 +353,7 @@ def check_threshold(dir_fd, data, session_id, state, first_event):
     if marker and first_event:
         return loop_halt(state, dir_fd, tokens * 100 // size, marker)
     state["handoff"] = os.path.join(runtime_dir.runtime_dir_path(), session_id + HANDOFF_SUFFIX)
-    state["command"] = launcher_command(data, session_id, state["handoff"], model)
+    state["command"] = launcher_command(data, session_id, state["handoff"], model, chrome_flag())
     state.update(triggered=True, reblocks=0, calls_since_block=0)
     return block(state, data)
 
