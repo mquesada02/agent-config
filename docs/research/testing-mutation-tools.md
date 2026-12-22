@@ -14,7 +14,7 @@ Versions seen: cargo-mutants 27.1.0 with cargo-nextest 0.9.154, StrykerJS 10.2.0
 4. Exit codes differ and the default is "pass". cargo-mutants exits 2 when mutants survive, 3 on timeouts, 4 on a failing baseline. StrykerJS exits 0 with survivors unless `thresholds.break` is set. mutmut exited 0 with survivors in the trial (the README describes an `--exit-code` flag, but `run --help` of 3.10.0 does not list it). cosmic-ray `exec` exits 0 with survivors; `cr-rate --fail-over` gives a non-zero exit. FACT [2][13], trial
 5. All four tools mutate the working tree (or a copy) and run the real test suite per mutant. A test that is flaky, slow or has side effects directly harms the result. The tools need a green, repeatable baseline. FACT [9][11], trial
 6. Equivalent mutants cannot be removed automatically by any tool. Each has a manual mark: `#[mutants::skip]`, `// Stryker disable`, `# pragma: no mutate`. cosmic-ray: not found in the docs read. FACT [8][17][21]
-7. On a 50-line project the whole run took 8 to 52 s; diff or file runs took 1 to 17 s. The time of a real repo is not shown by this (see Cost model). FACT (trial)
+7. On a 50-line project the whole run took 7 to 52 s; diff or file runs took 1 to 17 s. The time of a real repo is not shown by this (see Cost model). FACT (trial)
 
 ## Comparison
 
@@ -51,7 +51,7 @@ Setup: each project is about 50 lines of product code (`discount`, `clamp`, `slu
 - Config: `testRunner: vitest`, `concurrency: 2`, `coverageAnalysis: perTest`, `json` reporter. FACT (trial)
 - Whole project: `npx stryker run`. Exit 0 with 11 survivors and 6 with no coverage (66 mutants, 49 killed, score 74.24). Wall 16.8 s ("Done in 13 seconds"). FACT (trial)
 - One file: `--mutate src/cart.ts`. 17 mutants, 14 killed, 3 survived. Exit 0. Wall 12.0 s. FACT (trial)
-- Line range: `--mutate src/pricing.ts:1-7`. 14 mutants, 13 killed, 1 survived. Wall 17.2 s. Even a small scope costs about 8 to 12 s of fixed start-up and dry run. FACT (trial)
+- Line range: `--mutate src/pricing.ts:1-7`. 14 mutants, 13 killed, 1 survived. Wall 17.2 s. A small scope was not faster than the whole project (12.0 and 17.2 s against 16.8 s), so most of the time is start-up and dry run. FACT (trial) for the times, INFERENCE for the cause
 - Break threshold: a config file with `thresholds.break: 80` gave exit 1 and the log line "Final mutation score 74.24 under breaking threshold 80". The CLI has no `--thresholds.break` option (error: unknown option). FACT (trial)
 - Incremental: first run with `incremental: true` 7.3 s (no report file, full run). Second run, no change: all 66 results reused, wall 2.3 s. After a 1-line change in `cart.ts`: 65 of 66 reused, wall 4.0 s. FACT (trial)
 - Weak tests show in the report: surviving mutants list the tests that ran (for example "pricing > clamp weak"). FACT (trial)
@@ -70,17 +70,17 @@ Setup: each project is about 50 lines of product code (`discount`, `clamp`, `slu
 ### Python, cosmic-ray 8.9.0
 
 - Config file `cr.toml` with `module-path`, `timeout`, `test-command`, `[cosmic-ray.distributor] name = "local"`. Steps: `cosmic-ray init cr.toml s.sqlite`, `cosmic-ray baseline cr.toml`, `cosmic-ray exec cr.toml s.sqlite`. FACT (trial)
-- Whole package: 96 jobs, 20 survived (20.8 percent). Baseline and exec both exit 0. Wall 51.8 s for init, baseline and exec together. About 2.4x the mutant count of mutmut, which gives about 2.4x the time. FACT (trial)
+- Whole package: 96 jobs, 20 survived (20.8 percent). Baseline and exec both exit 0. Wall 51.8 s for init, baseline and exec together. About 1.9x the mutant count of mutmut (96 against 51) and about 2.5x the wall time (51.8 s against 21.1 s; the cosmic-ray time includes init and baseline). FACT (trial)
 - `cr-report s.sqlite --surviving-only` lists survivors with the operator name (for example `core/ReplaceBinaryOperator_Add_BitOr`). `cr-rate --fail-over <pct>` gives a gate. FACT (trial)
 - Operators such as `Add_BitOr` and `Add_BitXor` on integers create many low-value mutants. INFERENCE from the survivor list.
 
 ## Cost model (the docs' own, and the limit of the trials)
 
-- A tiny project does not show the time of a real project. Here the whole-project runs were 8 to 52 s for about 40 to 100 mutants. The time of a real repo grows with (number of mutants) x (time of the tests that run per mutant) plus (one build per mutant for compiled code). INFERENCE
+- A tiny project does not show the time of a real project. Here the whole-project runs were 7 to 52 s for about 40 to 100 mutants. The time of a real repo grows with (number of mutants) x (time of the tests that run per mutant) plus (one build per mutant for compiled code). INFERENCE
 - cargo-mutants: a baseline run first, then one incremental build and test per mutant. A Rust `target` directory "can commonly be 2GB or more" per parallel job. Parallel jobs may cause spurious timeouts, so set `--timeout` by hand. FACT [3][9]
 - cargo-mutants: the build is the dominant cost for compiled code, so a diff of a few functions is the way to stay in budget. Sharding exists for CI machines. FACT [1][10], INFERENCE for "dominant"
 - StrykerJS: with `coverageAnalysis: perTest` each mutant runs only the tests that cover it (the trial ran 1.03 tests per mutant). FACT [13], trial. The Vitest runner also runs only tests related to the mutated file (`related: true`). FACT [15]
-- StrykerJS: every run pays a fixed start-up and dry-run cost (8 to 12 s in the trial, small project). INFERENCE from trial; it grows with the suite
+- StrykerJS: every run pays a start-up and dry-run cost that does not shrink with the scope. The trial gives no exact number: full runs took 7.3 s and 16.8 s under different machine load. INFERENCE from trial; it grows with the suite
 - mutmut: forks one process per mutant on POSIX (slower `spawn` on Windows). FACT [21]
 - Time budget for an agent session: UNTESTED on a real repo. No source gives a number for "fits in a session".
 
