@@ -234,6 +234,19 @@ class RuleTextTest(unittest.TestCase):
                 self.assertIn(line[4:].strip(), catalogue)
 
 
+class InvalidSettingsTextTest(unittest.TestCase):
+    def test_each_mode_module_holds_the_note_line(self):
+        for path in (SETUP_MD, REVIEW_MD, WRITE_MD):
+            with self.subTest(os.path.basename(path)):
+                self.assertIn("`Invalid settings, ignored: <path> (<message>)[; ...].`", read(path))
+
+    def test_skill_md_names_the_new_output_keys_and_each_role(self):
+        text = read(SKILL_MD)
+        for word in ("invalid_settings", "roles", "support", "test", "product", "interface", "other"):
+            with self.subTest(word):
+                self.assertIn(f"`{word}`", text)
+
+
 class RouterFlowTest(unittest.TestCase):
     def test_skill_md_has_the_five_router_steps_in_order(self):
         steps = re.findall(r"^\d+\. (\w+)\.", "\n".join(section(read(SKILL_MD), "## Review flow")), re.MULTILINE)

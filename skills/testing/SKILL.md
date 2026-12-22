@@ -24,18 +24,18 @@ For `/testing setup`, follow these steps in order:
 
 For `/testing review`, follow these steps in order:
 
-1. Scope. Take the files in scope: the paths the user names (see "Scope" in [review.md](review.md); a directory means the test files below it that git does not ignore), else the changed files (`git diff --name-only` against the default branch, plus the working-tree changes) that are test files by name alone (a path part is `test`, `tests` or `__tests__`, or the file name matches `*.test.<ext>`, `*.spec.<ext>`, `test_*` or `*_test.<ext>`). The name-only filter picks among the changed files. A path that the user names is not picked: "Scope" in [review.md](review.md) checks it and stops with a question when it fails. This step reads no intake output. When no file is found, stop and ask the user which files to review.
-2. Intake. Run the intake script (see "Rules file") with the repo root and the files. Exit code 0 and exit code 1 both print the JSON, and you continue (exit code 1 with the JSON on stdout means that `rules.error` is set: this is a fallback, not a failed command). Exit code 1 with no JSON is a failed command: report the output and stop. Exit code 2 is a usage error: report the message, run no check and stop.
+1. Scope. Take the candidate files, without a name filter: the paths the user names (a directory means the files below it that git does not ignore), else the changed files (`git diff --name-only` against the default branch, plus the working-tree changes).
+2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Then keep the files in scope by `detected.roles`: each file with the role `test`, and each file with the role `support` that fits the name-only rule (a path part is `test`, `tests` or `__tests__`, or the file name matches `*.test.<ext>`, `*.spec.<ext>`, `test_*` or `*_test.<ext>`). A path that does not exist is not kept. A path that the user names must be kept: "Scope" in [review.md](review.md) checks it and stops with a question when it fails. When no file is kept, stop and ask the user which files to review. Exit code 0 and exit code 1 both print the JSON, and you continue (exit code 1 with the JSON on stdout means that `rules.error` is set: this is a fallback, not a failed command). Exit code 1 with no JSON is a failed command: report the output and stop. Exit code 2 is a usage error: report the message, run no check and stop.
 3. General. Load [general.md](general.md). It is always loaded.
-4. Entries. For each distinct `entries` value other than `general`, load `entries/<value>.md` when that file exists. When it does not exist, or when every file is `general`, use the general guidance only.
+4. Entries. For each distinct `entries` value of the files in scope, other than `general`, load `entries/<value>.md` when that file exists. When it does not exist, or when every file is `general`, use the general guidance only.
 5. Review. Load [review.md](review.md) and follow it.
 
 ## Write flow
 
 For `/testing write`, follow these steps in order:
 
-1. Scope. Take the product files of the change. A product file is a file that is not a test file (by the name-only rule of step 1 of the review flow) and has the extension `.rs`, `.ts`, `.tsx`, `.js`, `.mjs` or `.cjs`. The candidates are the paths the user names (a directory means the files below it that git does not ignore), else the changed files (as step 1 of the review flow). A file that the user names is never filtered by extension. A named test file, and a path that does not exist, are not product files. When no product file is found, ask nothing: write the empty-scope report (see "Report contract" in [write.md](write.md)) and stop.
-2. Intake. As step 2 of the review flow, with the product files as the file arguments. When intake fails (exit code 2, or exit code 1 with no JSON), ask nothing: write the failed-intake report (see "Report contract" in [write.md](write.md)) and stop.
+1. Scope. Take the candidate files of the change, without a name filter, as step 1 of the review flow.
+2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Exit codes 0 and 1 are read as in step 2 of the review flow. When intake fails (exit code 2, or exit code 1 with no JSON), ask nothing: write the failed-intake report (see "Report contract" in [write.md](write.md)) and stop. Then keep the product files by `detected.roles`: each file with the role `product`. A file that the user names is a product file unless its role is `test` or `interface`. A path that does not exist is not a product file. A candidate that is not kept is not in the title of the report and gets no `Not written:` line. When no product file is kept, ask nothing: write the empty-scope report (see "Report contract" in [write.md](write.md)) and stop.
 3. General. Load [general.md](general.md). It is always loaded.
 4. Entries. As step 4 of the review flow.
 5. Write. Load [write.md](write.md) and follow it.
@@ -48,11 +48,41 @@ The repo rules live in `docs/agents/testing.md` of the product repo. The intake 
 python3 <skill folder>/scripts/intake.py <repo root> [file ...]
 ```
 
-It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids` and `error`. The `detected` object has three keys:
+It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has four keys:
 
 - `languages`: a list of `{name, root, manifest}` for `rust` and `typescript`. The `manifest` is `null` when the root holds none.
 - `entries`: for each `[file ...]` argument, the language entry to load: `rust`, `typescript` or `general`. A path outside the repo root is a usage error (exit code 2).
+- `roles`: for each `[file ...]` argument, its role (see "File roles").
 - `facts`: for each listed language, the detected test facts. Each fact is `{value, status, source}`. The `status` is `detected`, `default` or `unknown`. The script always prints them. Use them when the rules file is missing or malformed.
+
+### Optional keys
+
+Every key in this section is optional. A rules file with none of them works as before.
+
+A `[[groups]]` table can hold:
+
+- `kind`: `unit`, `integration`, `property`, `snapshot`, `e2e-browser`, `e2e-service`, `contract` or `load`. The last four are the **added kinds**. A group of the kind `e2e-browser`, `e2e-service` or `load` has the size `large`.
+- `root`: the folder from the repo root where the command runs. Only a group of an added kind has it. The default is the root of the language of the group.
+- The service keys, only for a group of an added kind: `start`, `stop` and exactly one readiness check (`ready_url`, `ready_port` or `ready_command`). These three parts are recorded together or not at all. `ready_timeout_s` is a positive integer with the default 60.
+
+A `[layout.<language>]` table can hold `test_path_pattern` (a text) and `kind_path_patterns` (a table from a kind to a text). A pattern is a path from the language root. For an added kind, it is from the root of the first recorded group of that kind. The placeholders are `<stem>` (required, exactly once, in the last path part), `<ext>`, `<dir>`, `<subdir>` (`<dir>` without its first folder) and `<package>` (the folder of the nearest manifest). A pattern that gives the product file itself is invalid. A `[layout.rust]` pattern of a `.rs` file has the folder `tests` directly before the file name.
+
+The intake script checks these keys. It lists each broken one in `rules.invalid_settings` as `{path, message}` and drops it from `rules.settings`, so the default applies. The exit code does not change. Setup, write and review name the entries once, in one note line.
+
+### File roles
+
+The first role that applies wins:
+
+1. `support`: `conftest.py` ([pytest](https://docs.pytest.org/en/stable/reference/fixtures.html)), `setup.py`, `noxfile.py` ([nox](https://nox.thea.codes/en/stable/config.html)) or `*.config.<ext>`, in any folder.
+2. `test`: any of these:
+   - The file fits the name-only rule of step 2 of the review flow.
+   - The file name matches `*.e2e.<ext>` or `*.cy.<ext>` ([Cypress](https://docs.cypress.io/app/core-concepts/writing-and-organizing-tests)).
+   - The file fits a recorded pattern.
+   - The file has a product extension, and a path operand of a recorded group of an added kind names it or a folder above it.
+   - The file imports a module that only tests use: `@playwright/test` ([Playwright](https://playwright.dev/docs/writing-tests)), `cypress`, `k6` or `k6/<name>` ([k6](https://grafana.com/docs/k6/latest/using-k6/modules/)), or `locust` ([Locust](https://docs.locust.io/en/stable/writing-a-locustfile.html)).
+3. `product`: a file with the extension `.rs`, `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs` or `.py`.
+4. `interface`: a `.sql` file, or a YAML or JSON file with the top-level key `openapi` ([OpenAPI](https://spec.openapis.org/oas/latest.html)) or `swagger` ([Swagger 2.0](https://swagger.io/specification/v2/)).
+5. `other`: every other file.
 
 ## Modules
 

@@ -115,6 +115,7 @@ The report is your final message. It has these parts, in this order.
 2. The line `**Result: N files, N pass, N fail, N not run, N bugs.**` The counts are test files by run result, and found bugs. An empty scope and a failed intake have all zeros.
 3. The note lines, each at most once, in this order. The empty-scope report has only the line `No product file in scope. Name the files to test.` The failed-intake report has only the line `Intake failed: <message>.` Neither has a file section or another note. Otherwise:
    - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`.
+   - The line `Invalid settings, ignored: <path> (<message>)[; ...].` Write it only when `rules.invalid_settings` is not empty. Each entry is one `path` and its `message`.
    - The line `No group: <languages>. Tests are placed at the named or derived path.` The languages are each entry value (`rust`, `typescript` or `general`) that has a test case with Group `none`.
    - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files. A report whose every product file is not written has no file section and a Result line of zeros.
 4. One section per test file, `## File: <path>`, in the order of the files. It holds the table with the header `| Test | Point | Kind | Size | Group | Reason |`, then the line `Command: ...`, then the line `Run result: ...`.
@@ -128,4 +129,4 @@ The report is your final message. It has these parts, in this order.
    - Every test case in them is a row of a file table and is named in the `fail` run result of that file. The one exception is a Kept failing row whose Test is `(file)`: it has no row in a file table and is named by its File cell in the `fail` run result of that file.
    - A found bug counts in `fail`. A row is matched to its test file by its File cell.
 
-The report has no other section.
+The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named file that is not a product file is named nowhere in the message.
