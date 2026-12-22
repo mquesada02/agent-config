@@ -240,6 +240,13 @@ class InvalidSettingsTextTest(unittest.TestCase):
             with self.subTest(os.path.basename(path)):
                 self.assertIn("`Invalid settings, ignored: <path> (<message>)[; ...].`", read(path))
 
+    def test_skill_md_states_the_base_and_the_bare_name_of_a_pattern(self):
+        text = read(SKILL_MD)
+        self.assertIn("the first recorded group of that kind with the language of the table; with no such group, "
+                      "from the language root", text)
+        self.assertIn("In a pattern of an added kind, `<ext>` is the extension of the default path of that kind", text)
+        self.assertIn("the Rust `e2e-browser` and `load` patterns", text)
+
     def test_skill_md_names_the_new_output_keys_and_each_role(self):
         text = read(SKILL_MD)
         for word in ("invalid_settings", "roles", "support", "test", "product", "interface", "other"):
