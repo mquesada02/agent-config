@@ -4716,8 +4716,9 @@ def _small_dispatch_reason(runtime_dir, dir_fd, session_id, segment):
     if len(issues) + len(linear) == 1 and named == 1:
         found = LINEAR_ISSUE_URL.fullmatch(linear[0]) if linear else None
         key = linear[0] if linear and MAP_LINEAR_KEY.fullmatch(linear[0]) else found.group(1) if found else None
-        readable = bool(issues and MAP_ISSUE.fullmatch(issues[0]) or key)
-        if issues and MAP_ISSUE.fullmatch(issues[0]) and _small_record(runtime_dir, dir_fd, session_id, int(issues[0])):
+        number = int(issues[0]) if issues and MAP_ISSUE.fullmatch(issues[0]) else None
+        readable = number is not None or bool(key)
+        if number is not None and _small_record(runtime_dir, dir_fd, session_id, number):
             return None
         if key and _small_record(runtime_dir, dir_fd, session_id, key):
             return None

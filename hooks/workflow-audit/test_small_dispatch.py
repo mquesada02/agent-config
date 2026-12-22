@@ -44,10 +44,11 @@ class SmallGateCase(GateTestCase):
 
     def assert_form_denied(self, commands, text):
         """Each command is denied for its form: the text names the form and does not send the session to the record step."""
-        self.assert_all(commands, text)
         for command in commands:
             with self.subTest(command=command):
-                self.assertNotIn(NO_RECORD, self.denial(self.gate(command)))
+                result = self.gate(command)
+                self.assert_denied(result, text)
+                self.assertNotIn(NO_RECORD, self.denial(result))
 
 
 class AgentCreateTest(SmallGateCase):
