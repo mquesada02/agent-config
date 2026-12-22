@@ -1040,8 +1040,8 @@ def path_operands(command):
                 continue
             elif word in ("test", "run"):
                 continue
-            # Cypress takes a comma list of spec files.
-            operands += [posixpath.normpath(posixpath.join(folder, path)) for path in word.split(",")]
+            # Cypress takes a comma list of spec files. A comma inside braces is part of a glob.
+            operands += [posixpath.normpath(posixpath.join(folder, path)) for path in re.split(r",(?![^{}]*\})", word)]
     return operands
 
 
@@ -1067,6 +1067,31 @@ def fits(path, pattern):
             expression += "(?:[^/]+(?:/[^/]+)*)?"
         expression += re.escape(text)
     return re.fullmatch(expression, path) is not None
+
+
+GLOB_TOKEN = re.compile(r"\*\*/|\*\*|\*|\?|\{[^{}]*\}")
+
+
+def glob_expression(glob):
+    """A glob as a regular expression. `**` crosses folders, `*` and `?` do not cross `/`."""
+    tokens = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    expression, end = "", 0
+    for match in GLOB_TOKEN.finditer(glob):
+        token = match.group()
+        expression += re.escape(glob[end:match.start()])
+        expression += tokens.get(token) or "(?:%s)" % "|".join(map(glob_expression, token[1:-1].split(",")))
+        end = match.end()
+    return expression + re.escape(glob[end:])
+
+
+def names_file(operand, rel):
+    """Whether a path operand names the file: the file itself, a folder above it, or a glob that
+    matches one of these."""
+    if rel == operand or under(operand, rel) is not None:
+        return True
+    expression = glob_expression(operand)
+    parts = rel.split("/")
+    return any(re.fullmatch(expression, "/".join(parts[:end])) for end in range(1, len(parts) + 1))
 
 
 def recorded_tests(settings, languages):
@@ -1111,7 +1136,7 @@ def role(repo, patterns, operands, rel):
         if inside is not None and fits(inside, pattern):
             return "test"
     product = extension in PRODUCT_EXTENSIONS
-    if product and any(rel == operand or under(operand, rel) is not None for operand in operands):
+    if product and any(names_file(operand, rel) for operand in operands):
         return "test"
     if imports_test_module(path, extension):
         return "test"

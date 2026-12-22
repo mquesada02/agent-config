@@ -397,6 +397,21 @@ class RoleTest(Base):
             "web/browser/notes.md": ("", "other"),
         }, replace={"groups": text})
 
+    def test_a_glob_operand_gives_the_role_test(self):
+        text = (group(kind="contract", size="medium", command='node --test "contract/**/*.js"') + "\n"
+                + group(name="s", kind="e2e-service", command="npx vitest run 'api/*.{mjs,ts}'") + "\n"
+                + group(name="d", kind="e2e-browser", command="npx playwright test 'flow?'"))
+        self.assert_roles({
+            "web/contract/orders.js": ("", "test"),
+            "web/contract/v1/a.js": ("", "test"),
+            "web/contracts/a.js": ("", "product"),
+            "web/api/a.ts": ("", "test"),
+            "web/api/a.mjs": ("", "test"),
+            "web/api/a.js": ("", "product"),
+            "web/api/sub/a.ts": ("", "product"),
+            "web/flows/deep/a.ts": ("", "test"),
+        }, replace={"groups": text})
+
     def test_no_file_argument_gives_no_role(self):
         _, detected = self.run_block()
         self.assertEqual(detected["roles"], {})
