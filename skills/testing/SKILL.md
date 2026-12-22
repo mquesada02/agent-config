@@ -79,7 +79,7 @@ The first role that applies wins:
    - The file name matches `*.e2e.<ext>` or `*.cy.<ext>` ([Cypress](https://docs.cypress.io/app/core-concepts/writing-and-organizing-tests)).
    - The file fits a recorded pattern.
    - The file has a product extension, and a path operand of a recorded group of an added kind names it or a folder above it.
-   - The file imports a module that only tests use: `@playwright/test` ([Playwright](https://playwright.dev/docs/writing-tests)), `cypress`, `k6` or `k6/<name>` ([k6](https://grafana.com/docs/k6/latest/using-k6/modules/)), or `locust` ([Locust](https://docs.locust.io/en/stable/writing-a-locustfile.html)).
+   - The file imports a module that only tests use: `@playwright/test` ([Playwright](https://playwright.dev/docs/writing-tests)), `cypress` ([Cypress config](https://docs.cypress.io/app/references/configuration)), `k6` or `k6/<name>` ([k6](https://grafana.com/docs/k6/latest/using-k6/modules/)), or `locust` ([Locust](https://docs.locust.io/en/stable/writing-a-locustfile.html)).
 3. `product`: a file with the extension `.rs`, `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs` or `.py`.
 4. `interface`: a `.sql` file, or a YAML or JSON file with the top-level key `openapi` ([OpenAPI](https://spec.openapis.org/oas/latest.html)) or `swagger` ([Swagger 2.0](https://swagger.io/specification/v2/)).
 5. `other`: every other file.
