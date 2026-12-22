@@ -146,6 +146,43 @@ ALLOWED = (
 )
 
 
+# A quoted `?` in the address of `gh api` (issue 1265).
+QUOTED_QUESTION_ALLOWED = (
+    'gh api "repos/o/r/contents/.github/workflows?ref=main"',
+    "gh api 'repos/o/r/contents/.github/workflows?ref=main'",
+    'gh api "repos/o/r/environments/release/variables?per_page=30"',
+    "gh api 'repos/o/r/issues?per_page=30' --jq '.[].name'",
+    'gh api --method GET "repos/o/r/issues?per_page=30"',
+    'gh api -X GET "repos/o/r/issues?per_page=30"',
+    'gh api "repos/o/r/issues?per_page=30" | head -5',
+    'gh api "repos/o/r/issues?per_page=30" && echo ok',
+    "bash -c 'gh api \"repos/o/r/issues?per_page=30\"'",
+    "bash -c \"gh api 'repos/o/r/issues?per_page=30'\"",
+)
+QUOTED_QUESTION_DENIED = (
+    "gh api repos/o/r/issues?per_page=30",
+    "gh api repos/o/r/issues\\?per_page=30",
+    'gh api "repos/o/r/issues"?per_page=30',
+    'gh api "repos/o/r/issues?per_page=30" -X PUT',
+    'gh api -X PUT "repos/o/r/issues?per_page=30"',
+    'gh api "repos/o/r/issues?per_page=30" --method=DELETE',
+    'gh api "repos/o/r/issues?per_page=30" -f a=b',
+    'gh api "repos/o/r/issues?per_page=30" --input body.json',
+    'gh api "repos/o/r/$X?per_page=30"',
+    'gh api "repos/o/r/`echo x`?per_page=30"',
+    'gh api "repos/o/r/*?per_page=30"',
+    "gh api 'repos/o/r/*?per_page=30'",
+    'gh api repos/o/r/issues?per_page=30 --jq "[.[]?]"',
+    "bash -c 'gh api repos/o/r/issues?per_page=30'",
+    "eval 'gh api repos/o/r/issues?per_page=30'",
+    'gh "a?i" "repos/o/r/issues?per_page=30"',
+    'gh "pr?" view 5',
+    'gh "api?" "repos/o/r/issues?per_page=30"',
+    'gh pr "view?" 5',
+    'git "log?" -1',
+)
+
+
 # Local git writes (issue 738). The session directory is OUTSIDE (a shared worktree) or PROBE (a probe repository under /tmp).
 OUTSIDE = "/srv/project"
 PROBE = "/tmp/probe-repo"
@@ -258,6 +295,16 @@ class HookTest(unittest.TestCase):
         for command in ALLOWED:
             with self.subTest(command=command):
                 self.assertIsNone(self.run_hook(command))
+
+    def test_a_quoted_question_mark_in_a_gh_api_address_passes_for_a_plain_read(self):
+        for command in QUOTED_QUESTION_ALLOWED:
+            with self.subTest(command=command):
+                self.assertIsNone(self.run_hook(command))
+
+    def test_a_gh_api_address_with_a_pattern_or_a_write_is_still_denied(self):
+        for command in QUOTED_QUESTION_DENIED:
+            with self.subTest(command=command):
+                self.assert_denied(command)
 
     def test_every_command_passes_without_an_agent_id(self):
         for command in BLOCKED + WRAPPED + UNRESOLVABLE:

@@ -134,10 +134,14 @@ def positional(words, value_options):
     return found
 
 
-def gh_reason(words):
-    """The deny reason of the words after `gh`, or None."""
+def gh_reason(words, quoted_question=()):
+    """The deny reason of the words after `gh`, or None. `quoted_question` is the word type that the splitter gives to a word whose every `?`
+    is quoted. The second word of `gh api` is its address: a `?` there that is quoted (issue #1265) is no pattern. With no type given, a `?` is a pattern."""
     names = positional(words, GH_VALUE_OPTIONS)[:2]
-    reason = unresolved_reason(names, "gh subcommand")
+    checked = names
+    if names[:1] == ["api"] and len(names) == 2 and isinstance(names[1], quoted_question):
+        checked = [names[0], names[1].replace("?", "")]  # the quoted `?` is a literal; `$`, a backtick and `*` still count
+    reason = unresolved_reason(checked, "gh subcommand")
     if reason:
         return reason
     if names[:1] == ["api"]:
@@ -301,7 +305,7 @@ class DenyRules:
         name = os.path.basename(words[index])
         rest = words[index + 1:]
         if self.audit._is_gh(words[index]):
-            return gh_reason(rest)
+            return gh_reason(rest, self.audit._QuotedQuestionWord)
         if name == "terraform":
             return terraform_reason(rest)
         if name == "aws":

@@ -3698,6 +3698,11 @@ class _ExpandingWord(str):
     """A word that holds a shell expansion outside single quotes. Bash replaces it at run time, so its text does not show the words that it makes."""
 
 
+class _QuotedQuestionWord(str):
+    """A word that holds a `?` and no unquoted `?`: every `?` of it is inside single or double quotes, where bash makes no pattern of it.
+    A word that expands (`_ExpandingWord`) is never one. A plain `str` word has an unquoted `?` or no `?`."""
+
+
 def _tokens(text):
     try:
         last = deque(_units(text), maxlen=1)
@@ -3717,6 +3722,12 @@ def _hide_single_quoted(text):
     return "".join(re.sub(r"[$`]", "_", text[start:end]) if kind == "single" else text[start:end] for kind, start, end, _ in _units(text))
 
 
+def _hide_quoted_questions(text):
+    """The text with each `?` inside single or double quotes replaced by `_`: bash makes a pattern only from an unquoted `?`. The tokens stay the same."""
+    return "".join(text[start:end].replace("?", "_") if kind in ("single", "double") else text[start:end]
+                   for kind, start, end, _ in _units(text))
+
+
 def _hide_quoted_braces(text):
     """The text with each `{`, `,` and `.` that is quoted or escaped replaced by `_`: bash makes a brace expansion only from an unquoted `{`
     that holds an unquoted comma or `..` (`{}` is a literal)."""
@@ -3732,23 +3743,25 @@ def split_command(command, quoted_body=None):
     `quoted_body` is for `_mask_substitutions`. Raises ValueError for an unbalanced quote or substitution."""
     masked, marker, substitutions = _mask_substitutions(command, quoted_body)
     placeholder = re.compile(re.escape(marker) + r"([0-9]+)" + re.escape(marker))
-    items, words = [], []  # words: (token, whether it expands) pairs
+    items, words = [], []  # words: (token, whether it expands, whether it holds a `?` and all of them are quoted) triples
 
     def close_segment():
-        items.append([(_ExpandingWord if expands else str)(placeholder.sub(lambda found: substitutions[int(found.group(1))][0], word))
-                      for word, expands in words])
-        for word, _ in words:
+        items.append([(_ExpandingWord if expands else _QuotedQuestionWord if quoted else str)(
+            placeholder.sub(lambda found: substitutions[int(found.group(1))][0], word)) for word, expands, quoted in words])
+        for word, _, _ in words:
             for found in placeholder.finditer(word):
                 items.extend(["(", *split_command(substitutions[int(found.group(1))][1], quoted_body), ")"])
         words.clear()
 
-    for token, shown, braced in zip(_tokens(masked), _tokens(_hide_single_quoted(masked)), _tokens(_hide_quoted_braces(masked)), strict=True):
+    for token, shown, braced, bare in zip(_tokens(masked), _tokens(_hide_single_quoted(masked)), _tokens(_hide_quoted_braces(masked)),
+                                          _tokens(_hide_quoted_questions(masked)), strict=True):
         if token and set(token) <= SEPARATOR_CHARS:  # shlex joins adjacent separators into one token
             if words:
                 close_segment()
             items.append(token)
         else:
-            words.append((token, "$" in shown or "`" in shown or BRACE_EXPANSION.search(braced) is not None or placeholder.search(shown) is not None))
+            words.append((token, "$" in shown or "`" in shown or BRACE_EXPANSION.search(braced) is not None or placeholder.search(shown) is not None,
+                          "?" in token and "?" not in bare))
     if words:
         close_segment()
     return items
