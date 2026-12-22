@@ -955,6 +955,12 @@ VALUE_FLAGS = (
 )
 
 
+# Flags whose value after `=` names test files.
+PATH_VALUE_FLAGS = ("--spec", "--testPathPattern", "--testPathPatterns", "--locustfile")
+# A test id of pytest (`::name`) or a line and column (`:12:3`) after a file path.
+PLACE_IN_FILE = re.compile(r"(::.*|(:\d+)+)$")
+
+
 def imports_test_module(path, extension):
     """Whether the file imports a module that only tests use."""
     if extension == ".py":
@@ -1030,8 +1036,9 @@ def path_operands(command):
             continue
         value = False
         for word in tool_arguments(words):
-            if word.startswith("--spec="):
-                word = word[len("--spec="):]
+            flag, _, path = word.partition("=")
+            if path and flag in PATH_VALUE_FLAGS:
+                word = path
             elif word.startswith("-"):
                 value = word in VALUE_FLAGS
                 continue
@@ -1041,7 +1048,8 @@ def path_operands(command):
             elif word in ("test", "run"):
                 continue
             # Cypress takes a comma list of spec files. A comma inside braces is part of a glob.
-            operands += [posixpath.normpath(posixpath.join(folder, path)) for path in re.split(r",(?![^{}]*\})", word)]
+            names = [PLACE_IN_FILE.sub("", name) for name in re.split(r",(?![^{}]*\})", word)]
+            operands += [posixpath.normpath(posixpath.join(folder, name)) for name in names]
     return operands
 
 
