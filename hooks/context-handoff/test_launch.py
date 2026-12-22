@@ -1146,7 +1146,8 @@ class SecondLaunchGuardTest(LaunchTestCase):
 
 class FakeClock:
     """Mixin: runs the launcher in this process with a clock that the test controls. A fake Orca call logs itself like the stub and moves the
-    clock forward by its "sleep" (by the granted limit, when it sleeps longer and is killed), so a deadline case takes no real wait."""
+    clock forward by its "sleep" (by the granted limit, when it sleeps longer and is killed), so a deadline case takes no real wait.
+    It mirrors the STUB (same log line and call key) but supports only the scenario keys "out", "sleep" and "exit"."""
 
     def run_with_clock(self, args=None):
         spec = importlib.util.spec_from_file_location("launch_with_fake_clock", LAUNCH)
