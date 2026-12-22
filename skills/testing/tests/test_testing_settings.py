@@ -347,6 +347,14 @@ class RoleTest(Base):
             "k6 run --address localhost:6566 load/main.js": ["localhost:6566", "load/main.js"],
             "cypress run --spec a.cy.ts,": ["a.cy.ts"],
             "cypress run --spec=a.cy.ts,": ["a.cy.ts"],
+            "npx jest --selectProjects web": [],
+            "npx jest --selectProjects api web --ci flows": ["flows"],
+            "npx jest --ignoreProjects api web": [],
+            "npx playwright test flows\nnode src/report.js": ["flows"],
+            "cd web\nnpx playwright test flows": ["web/flows"],
+            "npx playwright test \\\n  flows": ["flows"],
+            "npx playwright test flows # node src/x.js\n# more\nk6 run perf/a.js": ["flows", "perf/a.js"],
+            "npx playwright test --grep '#a\nb' flows": ["flows"],
             "npx cypress run --spec flows/a.js,flows/b.js": ["flows/a.js", "flows/b.js"],
             "npx cypress run -s \"flows/a.js,flows/b.js\"": ["flows/a.js", "flows/b.js"],
             "cargo nextest run -p web": [],
@@ -379,6 +387,31 @@ class RoleTest(Base):
             "e2e/b.cts": ("const c = require('cypress')\n", "test"),
             "e2e/c.jsx": ("import http from 'k6/http'\n", "test"),
         })
+
+    def test_a_locust_import_after_another_statement(self):
+        self.assert_roles({
+            "perf/a.py": ("import os as o, locust\n", "test"),
+            "perf/b.py": ("x = 1; import locust\n", "test"),
+            "perf/c.py": ("if True: from locust import HttpUser\n", "test"),
+            "perf/d.py": ("import locust_plugins\n", "product"),
+        })
+
+    def test_the_extension_of_a_rust_browser_or_load_pattern(self):
+        layout = ('[layout.rust]\nkind_path_patterns = { load = "<dir>/<stem>.<ext>", '
+                  'e2e-browser = "flows/<stem>.<ext>" }\n')
+        self.assert_roles({
+            "scripts/a.js": ("", "test"),
+            "flows/a.ts": ("", "test"),
+            "src/lib.rs": ("", "product"),
+            "flows/a.rs": ("", "product"),
+        }, replace={"layout.rust": layout})
+
+    def test_the_base_of_a_kind_pattern_with_no_group_is_the_language_root(self):
+        layout = '[layout.typescript]\nkind_path_patterns = { e2e-browser = "flows/<stem>.flow.<ext>" }\n'
+        self.assert_roles({
+            "web/flows/x.flow.ts": ("", "test"),
+            "flows/x.flow.ts": ("", "product"),
+        }, replace={"layout.typescript": layout})
 
     def test_a_recorded_rust_pattern_with_a_package(self):
         layout = ('[layout.rust]\ntest_path_pattern = "<package>/tests/<stem>.rs"\n'

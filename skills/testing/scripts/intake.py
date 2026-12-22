@@ -174,7 +174,8 @@ PRODUCT_EXTENSIONS = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py")
 PLACEHOLDERS = ("stem", "ext", "dir", "subdir", "package")
 PLACEHOLDER = re.compile(r"<([^<>/]*)>")
 # The kinds whose default path in Rust does not have the extension of the product file.
-RUST_OTHER_EXTENSION = ("e2e-browser", "load")
+# The kinds whose Rust test file is no .rs file, with the extension that <ext> stands for.
+RUST_OTHER_EXTENSION = {"e2e-browser": "ts", "load": "js"}
 TEST_FOLDERS = ("test", "tests", "__tests__")
 
 
@@ -935,7 +936,8 @@ SCRIPT_TOKEN = re.compile(
 PYTHON_STRING_OR_COMMENT = re.compile(
     r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL)
 LOCUST_IMPORT = re.compile(
-    r"^[ \t]*(?:from[ \t]+locust(?:\.\w+)*[ \t]+import\b|import[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*locust\b)", re.MULTILINE)
+    r"(?:^|[;:])[ \t]*(?:from[ \t]+locust(?:\.\w+)*[ \t]+import\b"
+    r"|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*locust\b)", re.MULTILINE)
 OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
 # The test tools whose words after the tool name can name test files. Cargo selects by name, not by path.
 PATH_TOOLS = (
@@ -955,6 +957,8 @@ VALUE_FLAGS = (
 )
 
 
+# Flags that take each word up to the next flag as a value: Jest project names.
+MANY_VALUE_FLAGS = ("--selectProjects", "--ignoreProjects")
 # Flags whose value after `=` names test files.
 PATH_VALUE_FLAGS = ("--spec", "--testPathPattern", "--testPathPatterns", "--locustfile")
 # A test id of pytest (`::name`) or a line and column (`:12:3`) after a file path.
@@ -983,10 +987,26 @@ def is_interface(path, extension):
     return False
 
 
+# One token each: a line continuation, a quoted or escaped text, a comment, or a newline.
+LINE_TOKEN = re.compile(r"""\\\n|'[^']*'|"(?:\\.|[^"\\])*"|\\.|(?<![^\s;&|()])#[^\n]*|\n""", re.DOTALL)
+
+
+def one_line(command):
+    """The command on one line: a newline that ends a command becomes `;`, and comments go."""
+    def replace(match):
+        token = match.group()
+        if token == "\n":
+            return ";"
+        return "" if token == "\\\n" or token.startswith("#") else token
+
+    return LINE_TOKEN.sub(replace, command)
+
+
 def command_parts(command):
     """The simple commands of a command line, each a list of words."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer = shlex.shlex(one_line(command), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.commenters = ""
     try:
         words = list(lexer)
     except ValueError:
@@ -1034,16 +1054,17 @@ def path_operands(command):
         if words[0] == "cd" and len(words) == 2:
             folder = posixpath.join(folder, words[1])
             continue
-        value = False
+        value = many = False
         for word in tool_arguments(words):
             flag, _, path = word.partition("=")
             if path and flag in PATH_VALUE_FLAGS:
                 word = path
             elif word.startswith("-"):
-                value = word in VALUE_FLAGS
+                many = word in MANY_VALUE_FLAGS
+                value = many or word in VALUE_FLAGS
                 continue
             elif value:
-                value = False
+                value = many
                 continue
             elif word in ("test", "run"):
                 continue
@@ -1126,6 +1147,8 @@ def recorded_tests(settings, languages):
         if "test_path_pattern" in table:
             patterns.append((base, table["test_path_pattern"]))
         for kind, pattern in table.get("kind_path_patterns", {}).items():
+            if language == "rust" and kind in RUST_OTHER_EXTENSION:
+                pattern = pattern.replace("<ext>", RUST_OTHER_EXTENSION[kind])
             patterns.append((kind_roots.get((language, kind), base), pattern))
     return patterns, operands
 
