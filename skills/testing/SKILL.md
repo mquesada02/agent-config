@@ -77,7 +77,7 @@ The first role that applies wins:
 2. `test`: any of these:
    - The file fits the name-only rule of step 2 of the review flow.
    - The file name matches `*.e2e.<ext>` or `*.cy.<ext>` ([Cypress](https://docs.cypress.io/app/core-concepts/writing-and-organizing-tests)).
-   - The file fits a recorded pattern.
+   - The file fits a recorded pattern: a path fits a pattern by its form only. `<stem>` and `<ext>` stand for a non-empty text without a slash. `<dir>`, `<subdir>` and `<package>` stand for any folder path, also none. No product file has to exist.
    - The file has a product extension, and a path operand of a recorded group of an added kind names it or a folder above it, or is a glob that matches one of these.
    - The file imports a module that only tests use: `@playwright/test` ([Playwright](https://playwright.dev/docs/writing-tests)), `cypress` ([Cypress config](https://docs.cypress.io/app/references/configuration)), `k6` or `k6/<name>` ([k6](https://grafana.com/docs/k6/latest/using-k6/modules/)), or `locust` ([Locust](https://docs.locust.io/en/stable/writing-a-locustfile.html)). A product file that imports another module of a browser tool stays a product file.
 3. `product`: a file with the extension `.rs`, `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs` or `.py`.
