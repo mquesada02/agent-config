@@ -51,7 +51,7 @@ Setup: each project is about 50 lines of product code (`discount`, `clamp`, `slu
 - Config: `testRunner: vitest`, `concurrency: 2`, `coverageAnalysis: perTest`, `json` reporter. FACT (trial)
 - Whole project: `npx stryker run`. Exit 0 with 11 survivors and 6 with no coverage (66 mutants, 49 killed, score 74.24). Wall 16.8 s ("Done in 13 seconds"). FACT (trial)
 - One file: `--mutate src/cart.ts`. 17 mutants, 14 killed, 3 survived. Exit 0. Wall 12.0 s. FACT (trial)
-- Line range: `--mutate src/pricing.ts:1-7`. 14 mutants, 13 killed, 1 survived. Wall 17.2 s. A small scope was not faster than the whole project (12.0 and 17.2 s against 16.8 s), so most of the time is start-up and dry run. FACT (trial) for the times, INFERENCE for the cause
+- Line range: `--mutate src/pricing.ts:1-7`. 14 mutants, 13 killed, 1 survived. Wall 17.2 s. A smaller scope gave no consistent saving: the one file took 12.0 s, the line range 17.2 s and the whole project 16.8 s. Each scope ran once and the machine load changed (see Setup), so the trial does not show whether a smaller scope is faster. FACT (trial) for the times, UNTESTED for the cause
 - Break threshold: a config file with `thresholds.break: 80` gave exit 1 and the log line "Final mutation score 74.24 under breaking threshold 80". The CLI has no `--thresholds.break` option (error: unknown option). FACT (trial)
 - Incremental: first run with `incremental: true` 7.3 s (no report file, full run). Second run, no change: all 66 results reused, wall 2.3 s. After a 1-line change in `cart.ts`: 65 of 66 reused, wall 4.0 s. FACT (trial)
 - Weak tests show in the report: surviving mutants list the tests that ran (for example "pricing > clamp weak"). FACT (trial)
@@ -80,7 +80,7 @@ Setup: each project is about 50 lines of product code (`discount`, `clamp`, `slu
 - cargo-mutants: a baseline run first, then one incremental build and test per mutant. A Rust `target` directory "can commonly be 2GB or more" per parallel job. Parallel jobs may cause spurious timeouts, so set `--timeout` by hand. FACT [3][9]
 - cargo-mutants: the build is the dominant cost for compiled code, so a diff of a few functions is the way to stay in budget. Sharding exists for CI machines. FACT [1][10], INFERENCE for "dominant"
 - StrykerJS: with `coverageAnalysis: perTest` each mutant runs only the tests that cover it (the trial ran 1.03 tests per mutant). FACT [13], trial. The Vitest runner also runs only tests related to the mutated file (`related: true`). FACT [15]
-- StrykerJS: every run pays a start-up and dry-run cost that does not shrink with the scope. The trial gives no exact number: full runs took 7.3 s and 16.8 s under different machine load. INFERENCE from trial; it grows with the suite
+- StrykerJS: a fixed cost per run (start-up, config load, dry run) is likely, because the run that reused all 66 results still took 2.3 s. INFERENCE from trial. Its size, and whether it grows with the suite, are UNTESTED: no trial run timed it
 - mutmut: forks one process per mutant on POSIX (slower `spawn` on Windows). FACT [21]
 - Time budget for an agent session: UNTESTED on a real repo. No source gives a number for "fits in a session".
 
