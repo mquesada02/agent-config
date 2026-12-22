@@ -4,7 +4,8 @@
   ],
   "product": [
     "src/discount.js",
-    "src/tax.e2e.js"
+    "src/tax.e2e.js",
+    "src/schema.sql"
   ],
   "fallback": "none",
   "result": {
