@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 import uuid
+from unittest import mock
 
 import runtime_dir
 
@@ -51,7 +52,7 @@ if entry.get("dir_over"):
         os.remove(entry["dir_over"])
     os.mkdir(entry["dir_over"])
 if entry.get("grandchild"):
-    subprocess.Popen(["sleep", "30"])
+    subprocess.Popen(["sleep", "120"])
 time.sleep(entry.get("sleep", 0))
 if entry.get("done_file"):
     open(entry["done_file"], "w").close()
@@ -793,7 +794,7 @@ class FailureTest(LaunchTestCase):
         copy = os.path.join(self.root, "copy")
         os.mkdir(copy)
         shutil.copy(LAUNCH, copy)
-        result = subprocess.run([sys.executable, "-I", os.path.join(copy, "launch.py")] + self.arguments(), env=self.env(), capture_output=True, timeout=30)
+        result = subprocess.run([sys.executable, "-I", os.path.join(copy, "launch.py")] + self.arguments(), env=self.env(), capture_output=True, timeout=120)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stderr, b"")
         self.assertTrue(result.stdout.startswith(b"failed successor failed: "), result.stdout)
@@ -969,7 +970,7 @@ class ModuleSearchPathTest(LaunchTestCase):
         with open(scenario_path, "w") as handle:
             json.dump(self.scenario, handle)
         result = subprocess.run(
-            [sys.executable, "-I", "-c", SHADOW_DRIVER, shadow, LAUNCH] + self.arguments(), env=self.env(STUB_SCENARIO=scenario_path), capture_output=True, timeout=60
+            [sys.executable, "-I", "-c", SHADOW_DRIVER, shadow, LAUNCH] + self.arguments(), env=self.env(STUB_SCENARIO=scenario_path), capture_output=True, timeout=120
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, b"")
@@ -1114,14 +1115,15 @@ class SecondLaunchGuardTest(LaunchTestCase):
         self.assertIsNone(self.read("manual"))
 
     def test_a_second_run_is_refused_while_the_first_holds_its_claim(self):
-        self.scenario["status"]["sleep"] = 8  # the first run sits in its first Orca call; the limit of a call is 10 s
+        for name in ("status", "worktree list", "terminal show"):
+            self.scenario[name]["sleep"] = 8  # the first run holds its claim for about 24 s; the limit of a call is 10 s
         scenario_path = os.path.join(self.root, "scenario.json")
         with open(scenario_path, "w") as handle:
             json.dump(self.scenario, handle)  # written once: the second run must not rewrite it
         first = subprocess.Popen([sys.executable, "-I", LAUNCH] + self.arguments(), env=self.env(STUB_SCENARIO=scenario_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(first.communicate)  # runs after the kill below: reaps the process and closes its pipes
         self.addCleanup(first.kill)
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + 120
         while True:  # the stub logs a call before it sleeps, so the entry shows that the first run is inside its call
             try:
                 if "status" in self.names():
@@ -1132,72 +1134,67 @@ class SecondLaunchGuardTest(LaunchTestCase):
             time.sleep(0.05)
         self.assertEqual(self.read("launch"), "started\n")
         other_log = os.path.join(self.root, "second.log")
-        second = subprocess.run([sys.executable, "-I", LAUNCH] + self.arguments(), env=self.env(STUB_SCENARIO=scenario_path, STUB_LOG=other_log), capture_output=True, timeout=60)
+        second = subprocess.run([sys.executable, "-I", LAUNCH] + self.arguments(), env=self.env(STUB_SCENARIO=scenario_path, STUB_LOG=other_log), capture_output=True, timeout=120)
         self.assertEqual((second.returncode, second.stderr, second.stdout), (0, b"", ("failed " + self.refusal() + "\n").encode()))
         self.assertFalse(os.path.exists(other_log))  # the second run made no Orca call
         self.assertEqual(self.read("launch"), "started\n")
-        out, err = first.communicate(timeout=60)
+        out, err = first.communicate(timeout=120)
         self.assertEqual((first.returncode, err), (0, b""))
         self.assertEqual(out.decode(), f"ok context handoff done: successor {NEW_HANDLE}\n")
         self.assertEqual(self.read("launch"), f"started\nok context handoff done: successor {NEW_HANDLE}\n")
 
 
-class TimingTest(LaunchTestCase):
-    def test_a_grandchild_that_holds_the_output_does_not_hang_the_launcher(self):
-        self.scenario["status"]["grandchild"] = True
-        begin = time.monotonic()
-        self.assertEqual(self.launch()[0], "ok")
-        self.assertLess(time.monotonic() - begin, 20)
+class FakeClock:
+    """Mixin: runs the launcher in this process with a clock that the test controls. A fake Orca call logs itself like the stub and moves the
+    clock forward by its "sleep" (by the granted limit, when it sleeps longer and is killed), so a deadline case takes no real wait."""
 
-    def test_a_hung_call_is_killed_at_its_limit(self):
-        self.scenario["status"]["sleep"] = 60
-        begin = time.monotonic()
-        self.assertEqual(self.launch()[0], "manual")
-        self.assertGreaterEqual(time.monotonic() - begin, 9)
-        self.assertLess(time.monotonic() - begin, 20)
+    def run_with_clock(self, args=None):
+        spec = importlib.util.spec_from_file_location("launch_with_fake_clock", LAUNCH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.runtime_dir = runtime_dir
+        case = self
+        case.now, case.completed = 1000.0, []
 
-    def test_a_hung_create_gives_failed_with_the_stray_note(self):
-        self.scenario["terminal create"]["sleep"] = 60
-        begin = time.monotonic()
-        status, text = self.launch()
-        self.assertEqual(status, "failed")
-        self.assertTrue(text.endswith("; a terminal may have been created; check Orca for a stray terminal and close it"), text)
-        self.assertNotIn("terminal close", self.names())
-        self.assertLess(time.monotonic() - begin, 20)
+        def advance(seconds):
+            case.now += seconds
 
-    def test_a_hung_send_closes_the_terminal(self):
-        self.scenario["terminal send"]["sleep"] = 60
-        begin = time.monotonic()
-        status, _ = self.launch()
-        self.assertEqual(status, "failed")
-        self.assertEqual(self.names()[-1], "terminal close")
-        self.assertLess(time.monotonic() - begin, 30)
+        class FakeProcess:
+            pid = 0  # never signalled: killpg is patched below
 
-    def test_a_hung_close_gives_the_may_still_run_note(self):
-        self.scenario["terminal wait"] = failure("never idle")
-        self.scenario["terminal close"]["sleep"] = 60
-        begin = time.monotonic()
-        status, text = self.launch()
-        self.assertEqual(status, "failed")
-        self.assertTrue(text.endswith(f"terminal {NEW_HANDLE} may still run; close it before you start the manual command"), text)
-        self.assertLess(time.monotonic() - begin, 30)
+            def __init__(self, command, stdout, **_):
+                argv = command[1:]
+                with open(case.log_path, "a") as log:
+                    log.write(json.dumps({"prog": "orca", "argv": argv, "files": {}}) + "\n")
+                self.key = " ".join(argv[:2]) if argv[0] in ("terminal", "worktree", "orchestration") else argv[0]
+                self.entry, self.running = case.scenario[self.key], True
+                out = self.entry["out"]
+                stdout.write((out if isinstance(out, str) else json.dumps(out)).encode())
 
-    def test_every_call_slow_stays_under_100_seconds(self):
-        # The limits are constants (no test-only switch), so this case takes real time: up to about 95 s of wall time and
-        # almost no CPU. Status, list, show and create take about 10 s each; the idle wait is clamped to the time left
-        # before the 85 s work deadline (about 45 s); the close that follows takes at most 10 s.
-        for name in ("status", "worktree list", "terminal show", "terminal create"):
-            self.scenario[name]["sleep"] = 9.5
-        self.scenario["terminal wait"]["sleep"] = 120
-        begin = time.monotonic()
-        status, text = self.launch(timeout=110)
-        elapsed = time.monotonic() - begin
-        self.assertEqual(status, "failed")
-        self.assertLess(elapsed, 100)
-        self.assertGreater(elapsed, 80)
-        self.assertEqual(self.names()[-1], "terminal close")
-        self.assertNotIn("terminal send", self.names())
-        self.assertTrue(text.endswith(self.manual_text()), text)
+            def wait(self, timeout=None):
+                if not self.running:
+                    return self.entry.get("exit", 0)
+                self.running = False
+                if self.entry.get("sleep", 0) > timeout:
+                    advance(timeout)
+                    raise subprocess.TimeoutExpired(self.key, timeout)
+                advance(self.entry.get("sleep", 0))
+                case.completed.append(self.key)
+                return self.entry.get("exit", 0)
+
+        dir_fd = runtime_dir.open_runtime_dir(self.folder)
+        self.addCleanup(os.close, dir_fd)
+        with mock.patch.dict(os.environ, {"ORCA_TERMINAL_HANDLE": OLD_HANDLE}, clear=True), mock.patch.object(
+            module.subprocess, "Popen", FakeProcess
+        ), mock.patch.object(module.os, "killpg"):
+            begin = self.now
+            result = module.Launch(args or self.arguments(), begin, dir_fd, lambda: case.now, advance).run()
+        self.elapsed = self.now - begin
+        return result
+
+
+class DeadlineTest(FakeClock, LaunchTestCase):
+    """The work deadline of the launcher, on a fake clock (the limits are constants; the clock is an argument of Launch)."""
 
     def slow_setup(self, seconds, wait):
         """Make status, list, show and create take `seconds` each and the idle wait take `wait`."""
@@ -1205,26 +1202,81 @@ class TimingTest(LaunchTestCase):
             self.scenario[name]["sleep"] = seconds
         self.scenario["terminal wait"]["sleep"] = wait
 
+    def test_every_call_slow_stays_under_100_seconds(self):
+        # Four calls take 38 s; the idle wait is clamped to the 47 s left before the 85 s work deadline; then the close runs.
+        self.slow_setup(9.5, 120)
+        status, text = self.run_with_clock()
+        self.assertEqual(status, "failed")
+        self.assertEqual(self.elapsed, 85)
+        self.assertEqual(self.names()[-1], "terminal close")
+        self.assertNotIn("terminal send", self.names())
+        self.assertTrue(text.endswith(self.manual_text()), text)
+
+    def test_a_hung_close_ends_at_the_overall_deadline(self):
+        self.slow_setup(9.5, 120)
+        self.scenario["terminal close"]["sleep"] = 120
+        status, text = self.run_with_clock()
+        self.assertEqual(status, "failed")
+        self.assertEqual(self.elapsed, 95)  # 85 s of work, then the close gets its own 10 s limit, which fits in the 100 s overall time
+        self.assertTrue(text.endswith(f"terminal {NEW_HANDLE} may still run; close it before you start the manual command"), text)
+
     def test_a_late_send_gets_the_time_left_minus_2_seconds(self):
-        # The limits are constants (no test-only switch), so this case takes real time: about 80 s of wall time and almost
-        # no CPU. Status, list, show and create take 5 s each and the idle wait 58 s, so about 6 s are left for the send.
+        # Four calls take 20 s and the idle wait 58 s, so 7 s are left before the work deadline: the send waits for 7 - 2 = 5 s.
         self.slow_setup(5, 58)
-        status, _ = self.launch(timeout=110)
+        status, _ = self.run_with_clock()
         self.assertEqual(status, "ok")
-        self.assertIn(int(self.option(self.call("terminal send"), "--wait-submit")), range(3, 6))
+        self.assertEqual(self.option(self.call("terminal send"), "--wait-submit"), "5")
 
     def test_under_3_seconds_left_skips_the_send_and_closes_the_terminal(self):
-        # Real time again: about 85 s. Status, list, show and create take 6.5 s each and the idle wait 56.8 s, so the wait
-        # ends with under 3 s left before the work deadline. The done file shows that the wait ran to its end.
-        done = os.path.join(self.root, "wait-done")
+        # Four calls take 26 s and the idle wait 56.8 s, so the wait ends with 2.2 s left before the work deadline.
         self.slow_setup(6.5, 56.8)
-        self.scenario["terminal wait"]["done_file"] = done
-        status, text = self.launch(timeout=110)
-        self.assertTrue(os.path.exists(done))
+        status, text = self.run_with_clock()
+        self.assertIn("terminal wait", self.completed)  # the wait ran to its end
         self.assertEqual(status, "failed")
         self.assertTrue(text.startswith("successor failed: the Orca call timed out"), text)
         self.assertNotIn("terminal send", self.names())
         self.assertEqual(self.names()[-1], "terminal close")
+
+
+class TimingTest(LaunchTestCase):
+    def test_a_grandchild_that_holds_the_output_does_not_hang_the_launcher(self):
+        self.scenario["status"]["grandchild"] = True  # the grandchild sleeps 120 s: a launcher that waits for it takes far over the bound
+        begin = time.monotonic()
+        self.assertEqual(self.launch()[0], "ok")
+        self.assertLess(time.monotonic() - begin, 60)
+
+    def test_a_hung_call_is_killed_at_its_limit(self):
+        self.scenario["status"]["sleep"] = 300
+        begin = time.monotonic()
+        self.assertEqual(self.launch(timeout=120)[0], "manual")
+        self.assertGreaterEqual(time.monotonic() - begin, 9)
+        self.assertLess(time.monotonic() - begin, 60)
+
+    def test_a_hung_create_gives_failed_with_the_stray_note(self):
+        self.scenario["terminal create"]["sleep"] = 300
+        begin = time.monotonic()
+        status, text = self.launch(timeout=120)
+        self.assertEqual(status, "failed")
+        self.assertTrue(text.endswith("; a terminal may have been created; check Orca for a stray terminal and close it"), text)
+        self.assertNotIn("terminal close", self.names())
+        self.assertLess(time.monotonic() - begin, 60)
+
+    def test_a_hung_send_closes_the_terminal(self):
+        self.scenario["terminal send"]["sleep"] = 300
+        begin = time.monotonic()
+        status, _ = self.launch(timeout=120)
+        self.assertEqual(status, "failed")
+        self.assertEqual(self.names()[-1], "terminal close")
+        self.assertLess(time.monotonic() - begin, 60)
+
+    def test_a_hung_close_gives_the_may_still_run_note(self):
+        self.scenario["terminal wait"] = failure("never idle")
+        self.scenario["terminal close"]["sleep"] = 300
+        begin = time.monotonic()
+        status, text = self.launch(timeout=120)
+        self.assertEqual(status, "failed")
+        self.assertTrue(text.endswith(f"terminal {NEW_HANDLE} may still run; close it before you start the manual command"), text)
+        self.assertLess(time.monotonic() - begin, 60)
 
 
 WORKER_NAMES = ("worker_handle", "task_id", "dispatch_id", "coordinator_handle")
@@ -1400,10 +1452,10 @@ class WorkerEscalationFailureTest(WorkerTestCase):
                 os.remove(self.log_path)
 
     def test_a_hung_escalation_is_killed_at_its_limit(self):
-        self.scenario["orchestration send"]["sleep"] = 60
+        self.scenario["orchestration send"]["sleep"] = 300
         begin = time.monotonic()
-        self.assert_waiting_successor(*self.worker_launch())
-        self.assertLess(time.monotonic() - begin, 30)
+        self.assert_waiting_successor(*self.worker_launch(timeout=120))
+        self.assertLess(time.monotonic() - begin, 60)
 
     def test_an_unexpected_exception_after_the_prompt(self):
         # 7 temporary files, one per Orca call before the escalation: status, worktree list, worker-show, terminal show, create, wait and send.
@@ -1469,7 +1521,8 @@ class WorkerPreCheckTest(WorkerTestCase):
 
 
 class WorkerRetryTest(WorkerTestCase):
-    # The retry window is a constant (no test-only switch): a lasting mismatch takes about 10 s of wall time and no CPU.
+    # These cases run the real launcher in real time: a lasting mismatch takes about 10 s of wall time and no CPU. The retry window is also
+    # proved on a fake clock in WorkerTimingTest.
     def record(self, **change):
         return reply({"dispatch": {"id": DISPATCH, "taskId": TASK, "assigneeHandle": OLD_HANDLE, **change}})
 
@@ -1731,20 +1784,27 @@ class WorkerArgumentsTest(WorkerTestCase):
                     self.assert_nothing_called_or_written()
 
 
-class WorkerTimingTest(WorkerTestCase):
+class WorkerTimingTest(FakeClock, WorkerTestCase):
     def test_a_work_deadline_after_the_prompt_gives_escalation_failed(self):
-        # The limits are constants (no test-only switch), so this case takes real time: about 83 s of wall time and almost no CPU.
-        # Five calls take 5 s each, the idle wait 55 s and the prompt send 3 s; under 3 s are left, so no escalation call is made.
+        # Five calls take 5 s each, the idle wait 55 s and the prompt send 3 s; 2 s are left of the 85 s, so no escalation call is made.
         for name in ("status", "worktree list", "orchestration worker-show", "terminal show", "terminal create"):
             self.scenario[name]["sleep"] = 5
         self.scenario["terminal wait"]["sleep"] = 55
         self.scenario["terminal send"]["sleep"] = 3
-        begin = time.monotonic()
-        status, text = self.launch(self.worker_arguments(), timeout=110)
-        self.assertLess(time.monotonic() - begin, 100)
+        status, text = self.run_with_clock(self.worker_arguments())
+        self.assertEqual(self.elapsed, 83)
         self.assertEqual((status, text), ("escalation-failed", self.escalation_failed_text()))
         self.assertNotIn("orchestration send", self.names())
         self.assertNotIn("terminal close", self.names())
+
+    def test_a_lasting_mismatch_is_read_again_for_the_retry_window(self):
+        # The window is 10 s and the pause 1 s: the read repeats until under 4 s are left, so 8 reads in 7 s.
+        self.scenario["orchestration worker-show"] = reply({"dispatch": {"id": DISPATCH, "taskId": "other", "assigneeHandle": OLD_HANDLE}})
+        status, text = self.run_with_clock(self.worker_arguments())
+        self.assertEqual(status, "failed")
+        self.assertIn("taskId passed " + TASK, text)
+        self.assertEqual(self.elapsed, 7)
+        self.assertEqual(self.names().count("orchestration worker-show"), 8)
 
 
 if __name__ == "__main__":

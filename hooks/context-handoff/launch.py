@@ -173,8 +173,10 @@ def successor_title(title):
 
 
 class Launch:
-    def __init__(self, argv, start, dir_fd):
+    def __init__(self, argv, start, dir_fd, clock=time.monotonic, pause=time.sleep):
         self.dir_fd = dir_fd
+        self.clock = clock  # the clock and the pause are arguments, so that a test can drive the deadline logic without real waits
+        self.pause = pause
         self.session, self.folder, self.handoff, self.model, self.mode, self.effort, self.chrome, self.cwd, self.role = argv[: len(ARGUMENT_NAMES)]
         self.worker = self.role == "worker"
         if self.worker:
@@ -195,7 +197,7 @@ class Launch:
 
     def call(self, arguments, limit=CALL_SECONDS, until=None, minimum=MIN_CALL_SECONDS):
         """Run one Orca CLI call. `arguments` may be a function of the granted seconds. Never raises for a call problem."""
-        seconds = min(limit, (until or self.work_end) - time.monotonic())
+        seconds = min(limit, (until or self.work_end) - self.clock())
         if seconds < minimum or seconds <= 0:  # the close passes minimum 0 and still needs some time left
             return Reply(False, None, "the Orca call timed out")  # no time left: counts as a timeout without a call
         if callable(arguments):
@@ -389,7 +391,7 @@ class Launch:
     def check_dispatch(self, worktree):
         """The worker pre-check: worker-show confirms the Dispatch, Task and worker handle. A record that does not match is read again
         for WORKER_SHOW_SECONDS; the failure then names each field. Writes the worker manual file. Returns the failure or None."""
-        end = time.monotonic() + WORKER_SHOW_SECONDS
+        end = self.clock() + WORKER_SHOW_SECONDS
         while True:
             shown = self.call(["orchestration", "worker-show", "--dispatch", self.dispatch, "--full"], until=min(end, self.work_end))  # only the full view has the dispatch record
             if not shown.ok:
@@ -401,9 +403,9 @@ class Launch:
                     differences.append(f"{name} passed {passed}, Orca {one_line(str(orca), 80) if orca is not None else 'none'}")
             if not differences:
                 break
-            if end - time.monotonic() < RETRY_PAUSE_SECONDS + MIN_CALL_SECONDS:
+            if end - self.clock() < RETRY_PAUSE_SECONDS + MIN_CALL_SECONDS:
                 return self.early_failed("the Dispatch does not match the worker handle and Task: " + "; ".join(differences))
-            time.sleep(RETRY_PAUSE_SECONDS)
+            self.pause(RETRY_PAUSE_SECONDS)
         if clean(worktree) != worktree:  # the path is printed into the commands
             return self.early_failed("worktree path has a control character")
         self.worktree = worktree
