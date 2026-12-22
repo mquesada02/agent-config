@@ -247,6 +247,21 @@ class InvalidSettingsTextTest(unittest.TestCase):
         self.assertIn("In a pattern of an added kind, `<ext>` is the extension of the default path of that kind", text)
         self.assertIn("the Rust `e2e-browser` and `load` patterns", text)
 
+    def test_skill_md_states_the_whole_rule_of_each_short_sentence(self):
+        text = read(SKILL_MD)
+        for phrase in (
+                "is dropped from `rules.settings`: a broken `kind` also drops `root` and the service keys",
+                "`<ext>` is the extension of the product file",
+                "`<dir>` is the folder of the product file",
+                "is invalid unless a folder of the pattern is `test`, `tests` or `__tests__`",
+                "whose file name ends in `.rs`, also through `<ext>`",
+                "or is a glob that matches",
+                "A product file that imports another module of a browser tool stays a product file",
+                "A group command that names the document does not change its role",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
     def test_skill_md_names_the_new_output_keys_and_each_role(self):
         text = read(SKILL_MD)
         for word in ("invalid_settings", "roles", "support", "test", "product", "interface", "other"):
