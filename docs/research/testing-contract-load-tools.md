@@ -1,4 +1,4 @@
-# Research: contract and load test tools for Rust, TypeScript, Python (ticket 1270, map 1268)
+# Research: contract and load test tools for Rust, TypeScript, Python (issue 1270, map 1268)
 
 Date of research: 2026-12-22. Public repo: generic content only.
 
@@ -13,8 +13,8 @@ Terms from `skills/testing/general.md`: size small, medium, large; a large test 
 1. Pact proves that a consumer and a provider agree on example request/response pairs (HTTP) or messages, each side tested alone. It does not prove the provider's whole API. FACT [11]
 2. A Pact Broker is optional. Pact files can be passed as local files or build artifacts. Without a broker you write your own code for deploy checks, verification triggers, versioning and pending pacts. FACT [12][13]
 3. Schema checks prove a different thing: that a provider matches its OpenAPI document (Schemathesis, Prism proxy) or that a new spec version does not break old clients (oasdiff). They need no consumer code. Schemathesis needs a live API. FACT [4][5][6]
-4. k6 gives the clearest pass/fail contract: `thresholds` in the script, exit code 99 when a threshold fails; `checks` do not change the exit code. Licence AGPL-3.0. FACT [1][14][15]
-5. Locust (MIT, Python) and Artillery (MPL-2.0, YAML plus Node) can also gate a CI run, but by different means: Locust through a Python listener that sets the exit code, Artillery through the `ensure` plugin. FACT [16][17][3]
+4. k6 gives the clearest pass/fail contract: `thresholds` in the script, exit code 99 when a threshold fails; `checks` do not change the exit code. Licence AGPL-3.0. FACT [1][14][15][26]
+5. Locust (MIT, Python) and Artillery (MPL-2.0, YAML plus Node) can also gate a CI run, but by different means: Locust through a Python listener that sets the exit code, Artillery through the `ensure` plugin. FACT [16][17][27][28]
 6. Micro benchmarks (Criterion, Divan, pytest-benchmark, Vitest bench) are not load tests. Criterion's own FAQ says not to rely on its results in cloud CI. FACT [18]
 7. A smoke test is a size of load test in the k6 docs (minimal load, short, "Start with a smoke test"), not a separate tool. A post-deploy smoke check is therefore a small k6 run or a small end-to-end run. FACT [19] / INFERENCE for "post-deploy"
 
@@ -79,7 +79,7 @@ INFERENCE: for `general.md`, a benchmark is not a small or medium test. A run th
 
 1. Contract between services you own, with several consumers or teams: Pact in the language of each side, local pact files first. Cost: a consumer test per consumer, provider states to write, and, when you want `can-i-deploy` and pending pacts, a broker to host (self-hosted, or the managed PactFlow). [11][12] INFERENCE on the "first" order.
 2. Contract with one provider and an OpenAPI document: Schemathesis against a local provider, plus `oasdiff breaking --fail-on ERR` in the pull request. Cost: a running API in the job; Schemathesis can pass with mostly 4xx answers unless `fail-on` is set; a run that tests nothing exits 2 (check `operations.tested`). [21][23]
-3. Load test, default: k6 with thresholds and a small VU count. Cost: AGPL-3.0 (read the terms if you embed or host it), JavaScript scripts (TypeScript only partly, bundle for npm packages), all cores used unless limited at the OS level. [26][29][35] Alternative when the team writes Python and CPU is tight: Locust (MIT, one core per process by default), cost: you write the exit-code listener yourself. [16][36]
+3. Load test, default: k6 with thresholds and a small VU count. Cost: AGPL-3.0 (read the terms if you embed or host it), JavaScript scripts (TypeScript only partly, bundle for npm packages), all cores used unless limited at the OS level. [26][29][35] Alternative when the team writes Python and CPU is tight: Locust (MIT, one core per process by default), cost: you write the listener for latency and failure-ratio thresholds yourself, because the built-in exit code only says that a sample failed. [16][36]
 4. Micro benchmark: Criterion (or Divan) for Rust, pytest-benchmark for Python, Vitest `bench` for TypeScript, as a manual or scheduled run with a saved baseline, not a pass/fail gate in the pull request. Cost: no automatic regression failure on noisy CI. [18][39]
 5. Post-deploy smoke test: a short k6 run with `http_req_failed` and p95 thresholds against the deployed URL, in its own large group. Cost: a second tool next to the unit runner; the alternative is an end-to-end request check in the language's own runner, which costs no new tool but gives no latency thresholds. INFERENCE
 

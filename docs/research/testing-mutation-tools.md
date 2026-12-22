@@ -23,10 +23,10 @@ Versions seen: cargo-mutants 27.1.0 with cargo-nextest 0.9.154, StrykerJS 10.2.0
 | Language | Rust | JavaScript, TypeScript | Python | Python |
 | Licence | MIT FACT [12] | Apache-2.0 FACT [20] | BSD-3-Clause FACT (trial: package metadata) | MIT FACT (trial: package metadata) |
 | Limit to a diff | `--in-diff FILE` (unified diff, `b/` prefix ok) FACT [1] | none; `--mutate file:start-end`; `--incremental` FACT [13][14] | none FACT (trial) | none; `module-path` in config FACT (trial) |
-| Limit to files | `--file`, `--package`, name regexps FACT [7] | `--mutate` globs and line ranges (range and glob cannot be mixed) FACT [13] | `mutmut run "module*"` name glob; `only_mutate`, `do_not_mutate` config FACT [21] | one module path per session config FACT (trial) |
+| Limit to files | `--file`, name regexps FACT [7] | `--mutate` globs and line ranges (range and glob cannot be mixed) FACT [13] | `mutmut run "module*"` name glob; `only_mutate`, `do_not_mutate` config FACT [21] | one module path per session config FACT (trial) |
 | Test runners | `cargo test` (default), `--test-tool=nextest`; nextest skips doctests FACT [4] | Vitest, Jest, Mocha, Jasmine, Karma, Tap, Cucumber, or a command runner FACT [18]; `node:test` has no plugin, only via the TAP runner FACT [19] | pytest only FACT [21] | any command (`test-command`); pytest used in trial FACT (trial) |
 | Parallel | `-j N`; docs advise `-j2` or `-j3` first FACT [3]; shards `k/n` over machines FACT [10] | `concurrency` (default cores-1, or n when n<=4) FACT [13] | `--max-children N` FACT (trial) | `local` distributor, `http` distributor FACT (trial: `cosmic-ray distributors`); local ran serially INFERENCE |
-| Timeout | 5x baseline test time, minimum 20 s FACT [5] | `baseline*timeoutFactor(1.5) + timeoutMS(5000) + overhead` FACT [13] | built in; `timeout` result shown in counts FACT (trial) | `timeout` in config, in seconds FACT [23] |
+| Timeout | 5x baseline test time, minimum 20 s FACT [5] | `baseline*timeoutFactor(1.5) + timeoutMS(5000) + overhead` FACT [13] | built in; `timeout` result shown in counts FACT (trial) | `timeout` in config, in seconds FACT [22] |
 | Result files | `mutants.out/outcomes.json`, `missed.txt`, `caught.txt`; format "subject to change" FACT [6] | `json` reporter (Mutation Testing Elements schema) FACT [13] | `mutmut export-cicd-stats` JSON, `junitxml` FACT [21], trial | SQLite session; `cosmic-ray dump` JSON; `cr-report` FACT (trial) |
 | Exit codes | 0 all caught, 1 usage, 2 survivors, 3 timeouts, 4 baseline failed, 5 diff mismatch, 6 diff invalid, 70 internal FACT [2] | 0 unless `thresholds.break` is set and score is below it: then 1 FACT [13], trial | 0 on survivors in trial; a flag sum is described in the README FACT [21], trial | 0 on survivors; `cr-rate --fail-over PCT` exits non-zero above the rate FACT (trial) |
 
@@ -79,7 +79,7 @@ Setup: each project is about 50 lines of product code (`discount`, `clamp`, `slu
 - A tiny project does not show the time of a real project. Here the whole-project runs were 7 to 52 s for about 40 to 100 mutants. The time of a real repo grows with (number of mutants) x (time of the tests that run per mutant) plus (one build per mutant for compiled code). INFERENCE
 - cargo-mutants: a baseline run first, then one incremental build and test per mutant. A Rust `target` directory "can commonly be 2GB or more" per parallel job. Parallel jobs may cause spurious timeouts, so set `--timeout` by hand. FACT [3][9]
 - cargo-mutants: the build is the dominant cost for compiled code, so a diff of a few functions is the way to stay in budget. Sharding exists for CI machines. FACT [1][10], INFERENCE for "dominant"
-- StrykerJS: with `coverageAnalysis: perTest` each mutant runs only the tests that cover it (the trial ran 1.03 tests per mutant). FACT [13], trial. The Vitest runner also runs only tests related to the mutated file (`related: true`). FACT [15]
+- StrykerJS: with `coverageAnalysis: perTest` each mutant runs only the tests that cover it. FACT [13]. The Vitest runner also runs only tests related to the mutated file (`related: true`). FACT [15]
 - StrykerJS: a fixed cost per run (start-up, config load, dry run) is likely, because the run that reused all 66 results still took 2.3 s. INFERENCE from trial. Its size, and whether it grows with the suite, are UNTESTED: no trial run timed it
 - mutmut: forks one process per mutant on POSIX (slower `spawn` on Windows). FACT [21]
 - Time budget for an agent session: UNTESTED on a real repo. No source gives a number for "fits in a session".
@@ -118,10 +118,10 @@ Recommendation (INFERENCE from the facts and trials above):
 1. Keep the mental-mutation rule in review for every repo (no run, no cost).
 2. Make the tool step optional, off by default, and run only when the repo rules file records the tool and its command.
 3. Scope = changed code only:
-   - Rust: `cargo mutants -j2 --in-diff <diff file> [--test-tool=nextest if the repo uses it]`. Exit 2 means "survivors, to review", not a crash. Treat exit 0 with an empty diff result as "nothing to mutate".
+   - Rust: `cargo mutants -j2 --in-diff <diff file> [--test-tool=nextest if the repo uses it]`. Exit 2 means "survivors, to review", not a crash. Exit 0 with no mutants means "nothing to mutate" only when the diff file is a valid diff: check the file first, because a broken diff gave the same output in the trial.
    - TypeScript: `stryker run --mutate <changed files or ranges>`, with `concurrency: 2` and Vitest or Jest. The wrapper builds the `--mutate` list from `git diff`. `incremental` with a stored report cuts reruns.
    - Python: `mutmut run --max-children 2 "<changed modules>*"`. cosmic-ray is not recommended as the default: it needs a session file and config, it has more low-value operators, and it has no name filter beyond `module-path`.
-4. Run the small group only. Skip the step when the baseline is not green, and report `not run` with the reason.
+4. Run the small group, and the medium group only where it is fast and hermetic. Skip the step when the baseline is not green, and report `not run` with the reason.
 5. Report survivors as review findings of the tests, never as a gate that fails the task. Equivalent mutants are marked with the tool's own skip comment and a reason.
 
 Cost compared with no tool step: one extra install and config per repo; a whole extra test run per mutant (seconds to minutes on a diff, much longer on a whole repo: UNTESTED); a build per mutant in Rust; a survivor list that needs a human or agent triage; a wrapper script for Stryker and mutmut to turn a diff into file arguments. The mental-mutation rule alone costs nothing but finds only what the reader sees.
@@ -160,5 +160,4 @@ Cost compared with no tool step: one extra install and config per repo; a whole 
 19. https://stryker-mutator.io/docs/stryker-js/tap-runner/ (read through a search summary, not fetched in full)
 20. https://raw.githubusercontent.com/stryker-mutator/stryker-js/master/LICENSE
 21. https://raw.githubusercontent.com/boxed/mutmut/main/README.rst
-22. https://cosmic-ray.readthedocs.io/en/latest/ (overview only)
-23. https://raw.githubusercontent.com/sixty-north/cosmic-ray/master/docs/source/concepts.rst
+22. https://raw.githubusercontent.com/sixty-north/cosmic-ray/master/docs/source/concepts.rst

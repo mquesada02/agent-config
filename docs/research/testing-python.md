@@ -1,4 +1,4 @@
-# Research: runnable tests in Python (map 1268, question 1272)
+# Research: runnable tests in Python (issue 1272, map 1268)
 
 Date of research: 2026-12-22. Public repo: generic content only.
 
@@ -46,14 +46,14 @@ Trial setup: Python 3.12.3 in a fresh venv, no global install. pytest 9.2.0, pyt
 - Consequence: a stray `pytest.ini` silently disables the `pyproject.toml` settings (`addopts`, `markers`, `pythonpath`, `testpaths`). INFERENCE from the trial. A detector has to read the first matching file, not all files.
 - `rootdir`: with `-c`, the directory of that file; else the common ancestor of the path arguments, searched upward for a config file; `--rootdir` forces it. It is used for node ids and the cache, and it does not change `sys.path`. FACT [4]
 - `addopts` holds options that are always added to the command line. `-o addopts=""` clears it. FACT [4] trial. Because `addopts` can hold `-n`, `--timeout`, `-p no:randomly`, a detector must read it. INFERENCE
-- unittest has no config file. FACT (no file is named in the docs read) [11]; UNTESTED for a negative.
+- unittest has no config file. INFERENCE: the docs read name none [11].
 
 ### 4. Parallel runs, worker limits, order, timeouts, durations
 
-- pytest-xdist: `-n 3`; `-n 0` disables xdist and runs in the main process; `-n auto` = physical cores; `-n logical` = logical cores (needs Python 3.13 or psutil); `--maxprocesses=N` caps the count whatever `-n` says; env `PYTEST_XDIST_AUTO_NUM_WORKERS` sets what `auto` means. `-n 2` can be set in `addopts`. FACT [5][5b]
-- Trial: 4 tests that sleep 0.5 s: serial 2.02 s, `-n 2` 1.59 s, `-n auto --maxprocesses=2` 1.50 s (worker start cost shows). Inside a worker, `PYTEST_XDIST_WORKER` was `gw0` and `PYTEST_XDIST_WORKER_COUNT` was `2`. With `-n 0`, the worker variable was unset. FACT trial; [5b] says the same for the variables
+- pytest-xdist: `-n 3`; `-n 0` disables xdist and runs in the main process; `-n auto` = physical cores; `-n logical` = logical cores (needs Python 3.13 or psutil); `--maxprocesses=N` caps the count whatever `-n` says; env `PYTEST_XDIST_AUTO_NUM_WORKERS` sets what `auto` means. `-n 2` can be set in `addopts`. FACT [5][9]
+- Trial: 4 tests that sleep 0.5 s: serial 2.02 s, `-n 2` 1.59 s, `-n auto --maxprocesses=2` 1.50 s (worker start cost shows). Inside a worker, `PYTEST_XDIST_WORKER` was `gw0` and `PYTEST_XDIST_WORKER_COUNT` was `2`. With `-n 0`, the worker variable was unset. FACT trial; [9] says the same for the variables
 - Distribution modes: `load` (default), `loadscope` (by class or module), `loadfile` (one file in one worker), `loadgroup` (the `xdist_group` mark), `worksteal`, `no`. FACT [5]
-- A session-scoped fixture runs once per worker, not once per session. Shared setup needs a file lock. FACT [5b]
+- A session-scoped fixture runs once per worker, not once per session. Shared setup needs a file lock. FACT [9]
 - `print` output of a test under `-n 2 -s` did not show in the run (trial). UNTESTED as a general rule; read as: do not rely on printed worker output. INFERENCE
 - Limit rule fit: the repo rule is at most 2 workers on the command line. For pytest that is `-n 2` (or `-n auto --maxprocesses=2`). If the committed config already sets `-n` in `addopts`, pass nothing. FACT trial for the forms; the rule itself is from the owner
 - pytest-randomly: after install it shuffles order (modules, then classes, then functions) and reseeds `random` (and Faker, NumPy legacy state, factory_boy) before each test. The seed is printed as `Using --randomly-seed=N`. `--randomly-seed=N` repeats an order (trial: seed 1 gave the same order twice); `--randomly-seed=last` reuses the previous seed; `-p no:randomly` turns it off; `--randomly-dont-reorganize` keeps the order but reseeds; `--randomly-dont-reset-seed` keeps the order shuffle but not the reseed. It supports xdist. FACT [6] trial
@@ -137,11 +137,10 @@ Observations (INFERENCE from the table): the three ecosystems differ in kind. Ru
 [3] https://docs.python.org/3/library/unittest.html (discovery options, default `test*.py`)
 [4] https://docs.pytest.org/en/stable/reference/customize.html
 [5] https://pytest-xdist.readthedocs.io/en/stable/distribution.html
-[5b] https://pytest-xdist.readthedocs.io/en/stable/how-to.html
 [6] https://github.com/pytest-dev/pytest-randomly
 [7] https://github.com/pytest-dev/pytest-timeout
 [8] https://pypi.org/project/pytest-rerunfailures/ (same text as [17])
-[9] trial (versions at the top)
+[9] https://pytest-xdist.readthedocs.io/en/stable/how-to.html
 [10] https://docs.pytest.org/en/stable/how-to/usage.html
 [11] https://docs.python.org/3/library/unittest.html
 [12] https://hypothesis.readthedocs.io/en/latest/reference/api.html
