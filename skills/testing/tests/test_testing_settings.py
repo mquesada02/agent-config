@@ -366,6 +366,9 @@ class RoleTest(Base):
             "src/tpl.ts": ("export const b = `\nimport http from 'k6/http'\n`\n", "product"),
             "src/doc.py": ('TEXT = """\nimport locust\n"""\n', "product"),
             "e2e/after.ts": ("const u = '//x'\nimport { test } from '@playwright/test'\n", "test"),
+            "e2e/a.mts": ("import { test } from '@playwright/test'\n", "test"),
+            "e2e/b.cts": ("const c = require('cypress')\n", "test"),
+            "e2e/c.jsx": ("import http from 'k6/http'\n", "test"),
         })
 
     def test_a_recorded_rust_pattern_with_a_package(self):

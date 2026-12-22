@@ -960,7 +960,7 @@ def imports_test_module(path, extension):
     if extension == ".py":
         code = PYTHON_STRING_OR_COMMENT.sub('""', read_text(path) or "")
         return bool(LOCUST_IMPORT.search(code))
-    if extension not in TS_EXTENSIONS:
+    if not SCRIPT_FILE.search(path):
         return False
     return any(token.group("import") for token in SCRIPT_TOKEN.finditer(read_text(path) or ""))
 
