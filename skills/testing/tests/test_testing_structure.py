@@ -247,6 +247,18 @@ class InvalidSettingsTextTest(unittest.TestCase):
                 self.assertIn(f"`{word}`", text)
 
 
+class ScopeByRoleTextTest(unittest.TestCase):
+    def test_general_md_takes_the_files_in_scope_from_both_router_steps(self):
+        text = read(GENERAL_MD)
+        self.assertIn("The files in scope are the files that steps 1 and 2 of the review flow keep.", text)
+
+    def test_each_support_name_with_an_owning_tool_has_a_source_link(self):
+        line = next(line for line in read(SKILL_MD).splitlines() if line.startswith("1. `support`:"))
+        for name in ("conftest.py", "setup.py", "noxfile.py"):
+            with self.subTest(name):
+                self.assertRegex(line, rf"`{name}` \(\[\w+\]\(https:")
+
+
 class RouterFlowTest(unittest.TestCase):
     def test_skill_md_has_the_five_router_steps_in_order(self):
         steps = re.findall(r"^\d+\. (\w+)\.", "\n".join(section(read(SKILL_MD), "## Review flow")), re.MULTILINE)

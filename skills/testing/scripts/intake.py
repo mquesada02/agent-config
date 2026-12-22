@@ -175,8 +175,7 @@ PLACEHOLDERS = ("stem", "ext", "dir", "subdir", "package")
 PLACEHOLDER = re.compile(r"<([^<>/]*)>")
 # The kinds whose default path in Rust does not have the extension of the product file.
 RUST_OTHER_EXTENSION = ("e2e-browser", "load")
-# Product files at the root, under src and in a package: a pattern that gives one of them back is invalid.
-SAMPLES = (("p", "."), ("src/p", "."), ("src/a/p", "."), ("pkg/src/a/p", "pkg"))
+TEST_FOLDERS = ("test", "tests", "__tests__")
 
 
 def valid_root(value):
@@ -248,29 +247,16 @@ def check_groups(groups, invalid):
             drop(f"{label}.{TIMEOUT_KEY}", "not a positive integer", (TIMEOUT_KEY,))
 
 
-def fill(pattern, values):
-    """The path of a pattern. A placeholder that is empty, or is the root, is dropped with its slash."""
-    for name, value in values.items():
-        if value in ("", "."):
-            pattern = pattern.replace(f"<{name}>/", "").replace(f"<{name}>", "")
-        else:
-            pattern = pattern.replace(f"<{name}>", value)
-    return posixpath.normpath(pattern)
-
-
-def gives_product_file(pattern, language):
-    for extension in PRODUCT_EXTENSIONS:
-        if extension_language("p" + extension) != language:
-            continue
-        for stem_path, package in SAMPLES:
-            folder = posixpath.dirname(stem_path)
-            values = {
-                "stem": posixpath.basename(stem_path), "ext": extension[1:], "dir": folder,
-                "subdir": folder.partition("/")[2], "package": package,
-            }
-            if fill(pattern, values) == stem_path + extension:
-                return True
-    return False
+def gives_product_file(pattern, language, kind):
+    """A file name that can be the name of the product file, in a folder that can hold it. A
+    folder test, tests or __tests__ never holds a product file."""
+    *folders, name = posixpath.normpath(pattern).split("/")
+    if any(folder in TEST_FOLDERS for folder in folders):
+        return False
+    bare = [f"<stem>{extension}" for extension in PRODUCT_EXTENSIONS if extension_language("p" + extension) == language]
+    if not (language == "rust" and kind in RUST_OTHER_EXTENSION):
+        bare.append("<stem>.<ext>")
+    return name in bare
 
 
 def pattern_problem(pattern, language, kind):
@@ -290,8 +276,9 @@ def pattern_problem(pattern, language, kind):
     if language == "rust" and rust_name and parts[-2:-1] != ["tests"]:
         return ("a Rust test file needs the folder tests before its name: a test module under src/ "
                 "needs a `mod` line in a product file, and write edits no product file")
-    if gives_product_file(pattern, language):
-        return "it gives the product file itself"
+    if gives_product_file(pattern, language, kind):
+        return ("it gives the product file itself: add a mark to the file name, or put it under a folder "
+                "test, tests or __tests__")
     return None
 
 
@@ -937,27 +924,41 @@ def typescript_facts(repo, root):
 
 SUPPORT_NAMES = ("conftest.py", "setup.py", "noxfile.py")
 CONFIG_NAME = re.compile(r".\.config\.[^.]+$")
-TEST_FOLDERS = ("test", "tests", "__tests__")
 TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]+)$")
-# A string literal is kept, so that a comment sign inside it does not start a comment.
-STRINGS_AND_COMMENTS = re.compile(
-    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""", re.DOTALL)
-TEST_MODULE_IMPORT = re.compile(
-    r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)\1""")
+# One token each: a comment, an import of a module that only tests use, or a string literal. The first
+# token at a place wins, so an import inside a string or a comment is no import.
+SCRIPT_TOKEN = re.compile(
+    r"""//[^\n]*|/\*.*?\*/"""
+    r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
+    r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
+    r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.DOTALL)
+PYTHON_STRING_OR_COMMENT = re.compile(
+    r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL)
 LOCUST_IMPORT = re.compile(
     r"^[ \t]*(?:from[ \t]+locust(?:\.\w+)*[ \t]+import\b|import[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*locust\b)", re.MULTILINE)
 OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
-SHELL_OPERATORS = ("&&", "||", "|", ";")
+# The test tools whose words after the tool name can name test files. Cargo selects by name, not by path.
+PATH_TOOLS = (
+    "playwright", "cypress", "k6", "pytest", "vitest", "jest", "node", "schemathesis", "st", "oasdiff",
+    "locust", "artillery",
+)
+PACKAGE_MANAGERS = ("npm", "pnpm", "yarn", "bun")
+# Flags that take no value, so the word after one of them can be a path.
+BOOLEAN_FLAGS = (
+    "--headed", "--headless", "--ci", "--run", "--test", "--silent", "--quiet", "-q", "-v", "--verbose",
+    "-x", "--exitfirst", "--no-cov", "--coverage", "--forbid-only", "--fail-fast", "--pass-with-no-tests",
+    "--passWithNoTests",
+)
 
 
 def imports_test_module(path, extension):
     """Whether the file imports a module that only tests use."""
     if extension == ".py":
-        return bool(LOCUST_IMPORT.search(read_text(path) or ""))
+        code = PYTHON_STRING_OR_COMMENT.sub('""', read_text(path) or "")
+        return bool(LOCUST_IMPORT.search(code))
     if extension not in TS_EXTENSIONS:
         return False
-    code = STRINGS_AND_COMMENTS.sub(lambda match: match.group(1) or " ", read_text(path) or "")
-    return bool(TEST_MODULE_IMPORT.search(code))
+    return any(token.group("import") for token in SCRIPT_TOKEN.finditer(read_text(path) or ""))
 
 
 def is_interface(path, extension):
@@ -972,30 +973,54 @@ def is_interface(path, extension):
     return False
 
 
-def path_operands(command):
-    """The words of a group command that may name test files or folders: each word that is
-    no flag, after the program and its subcommand. A package script takes operands after `--`."""
+def command_parts(command):
+    """The simple commands of a command line, each a list of words."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
     try:
-        words = shlex.split(command)
+        words = list(lexer)
     except ValueError:
         return []
+    parts = [[]]
+    for word in words:
+        if set(word) <= set(lexer.punctuation_chars):
+            parts.append([])
+        else:
+            parts[-1].append(word)
+    return [part for part in parts if part]
+
+
+def tool_arguments(words):
+    """The words after the test tool, or after `--` of a package script, else none."""
     for index, word in enumerate(words):
-        if word in SHELL_OPERATORS:
-            words = words[:index]
-            break
-    while words and re.match(r"\w+=", words[0]):
-        words = words[1:]
-    if words[:1] in (["npx"], ["bunx"]):
-        words = words[1:]
-    elif words[:2] in (["pnpm", "exec"], ["uv", "run"], ["poetry", "run"]) or words[1:2] == ["-m"]:
-        words = words[2:]
-    if words[:1] and words[0] in ("npm", "pnpm", "yarn", "bun"):
-        words = words[words.index("--") + 1:] if "--" in words else []
-    else:
-        words = words[1:]
-        while words and words[0] in ("test", "run", "nextest"):
+        if word in PATH_TOOLS or words[index:index + 2] == ["bun", "test"]:
+            return words[index + 1:]
+    if words[0] in PACKAGE_MANAGERS and "--" in words:
+        return words[words.index("--") + 1:]
+    return []
+
+
+def path_operands(command):
+    """The words of a group command that can name test files or folders, as paths from the folder
+    where the command starts. The value of a flag is no operand."""
+    folder, operands = ".", []
+    for words in command_parts(command):
+        while words and re.match(r"\w+=", words[0]):
             words = words[1:]
-    return [word for word in words if not word.startswith("-")]
+        if not words:
+            continue
+        if words[0] == "cd" and len(words) == 2:
+            folder = posixpath.join(folder, words[1])
+            continue
+        value = False
+        for word in tool_arguments(words):
+            if word.startswith("-"):
+                value = word != "--" and "=" not in word and word not in BOOLEAN_FLAGS
+            elif value:
+                value = False
+            elif word not in ("test", "run"):
+                operands.append(posixpath.normpath(posixpath.join(folder, word)))
+    return operands
 
 
 def under(root, rel):

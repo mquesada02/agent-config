@@ -65,7 +65,7 @@ A `[[groups]]` table can hold:
 - `root`: the folder from the repo root where the command runs. Only a group of an added kind has it. The default is the root of the language of the group.
 - The service keys, only for a group of an added kind: `start`, `stop` and exactly one readiness check (`ready_url`, `ready_port` or `ready_command`). These three parts are recorded together or not at all. `ready_timeout_s` is a positive integer with the default 60.
 
-A `[layout.<language>]` table can hold `test_path_pattern` (a text) and `kind_path_patterns` (a table from a kind to a text). A pattern is a path from the language root. For an added kind, it is from the root of the first recorded group of that kind. The placeholders are `<stem>` (required, exactly once, in the last path part), `<ext>`, `<dir>`, `<subdir>` (`<dir>` without its first folder) and `<package>` (the folder of the nearest manifest). A pattern that gives the product file itself is invalid. A `[layout.rust]` pattern of a `.rs` file has the folder `tests` directly before the file name.
+A `[layout.<language>]` table can hold `test_path_pattern` (a text) and `kind_path_patterns` (a table from a kind to a text). A pattern is a path from the language root. For an added kind, it is from the root of the first recorded group of that kind. The placeholders are `<stem>` (required, exactly once, in the last path part), `<ext>`, `<dir>`, `<subdir>` (`<dir>` without its first folder) and `<package>` (the folder of the nearest manifest). A pattern that gives the product file itself is invalid: a bare file name (`<stem>.<ext>`) needs a folder `test`, `tests` or `__tests__` above it. A `[layout.rust]` pattern of a `.rs` file has the folder `tests` directly before the file name.
 
 The intake script checks these keys. It lists each broken one in `rules.invalid_settings` as `{path, message}` and drops it from `rules.settings`, so the default applies. The exit code does not change. Setup, write and review name the entries once, in one note line.
 
@@ -73,7 +73,7 @@ The intake script checks these keys. It lists each broken one in `rules.invalid_
 
 The first role that applies wins:
 
-1. `support`: `conftest.py` ([pytest](https://docs.pytest.org/en/stable/reference/fixtures.html)), `setup.py`, `noxfile.py` ([nox](https://nox.thea.codes/en/stable/config.html)) or `*.config.<ext>`, in any folder.
+1. `support`: `conftest.py` ([pytest](https://docs.pytest.org/en/stable/reference/fixtures.html)), `setup.py` ([setuptools](https://setuptools.pypa.io/en/latest/userguide/quickstart.html)), `noxfile.py` ([nox](https://nox.thea.codes/en/stable/config.html)) or `*.config.<ext>`, in any folder.
 2. `test`: any of these:
    - The file fits the name-only rule of step 2 of the review flow.
    - The file name matches `*.e2e.<ext>` or `*.cy.<ext>` ([Cypress](https://docs.cypress.io/app/core-concepts/writing-and-organizing-tests)).

@@ -7,6 +7,9 @@ import unittest
 import helper_testing_rules as helper
 from helper_testing_rules import block, doc
 
+sys.path.insert(0, os.path.join(helper.SKILL, "scripts"))
+import intake  # noqa: E402
+
 SERVICE = {"start": "npm run serve", "stop": "npm run halt", "ready_url": "http://127.0.0.1:3000/health"}
 ALWAYS_LARGE = ("e2e-browser", "e2e-service", "load")
 ADDED = ALWAYS_LARGE + ("contract",)
@@ -78,12 +81,12 @@ class ValidSettingsTest(Base):
         for pattern in patterns:
             with self.subTest(pattern):
                 layout = (f'[layout.typescript]\ntest_path_pattern = "{pattern}"\n'
-                          f'kind_path_patterns = {{ load = "load/<stem>.<ext>", unit = "{pattern}" }}\n')
+                          f'kind_path_patterns = {{ load = "tests/load/<stem>.<ext>", unit = "{pattern}" }}\n')
                 rules, _ = self.run_block(replace={"layout.typescript": layout})
                 self.assertEqual(rules["invalid_settings"], [])
                 held = rules["settings"]["layout"]["typescript"]
                 self.assertEqual(held["test_path_pattern"], pattern)
-                self.assertEqual(held["kind_path_patterns"], {"load": "load/<stem>.<ext>", "unit": pattern})
+                self.assertEqual(held["kind_path_patterns"], {"load": "tests/load/<stem>.<ext>", "unit": pattern})
 
     def test_rust_patterns_with_a_tests_folder_or_another_extension_are_valid(self):
         layout = ('[layout.rust]\ntest_path_pattern = "<package>/tests/<stem>.<ext>"\n'
@@ -205,6 +208,7 @@ class InvalidPatternTest(Base):
             "tests/<stem>.<stem>.ts", "tests/<name>/<stem>.ts", "tests/<stem>.test.<ex>", "/tests/<stem>.ts",
             "../tests/<stem>.ts", "<dir>/<stem>.<ext>", "<stem>.<ext>", "<dir>/<stem>.ts",
             "src/<subdir>/<stem>.<ext>", "<package>/src/<stem>.<ext>", "src/<stem>.<ext>", "./<dir>/<stem>.<ext>",
+            "lib/<stem>.<ext>", "app/<stem>.ts", "src/api/<stem>.<ext>", "spec/<stem>.<ext>",
         )
         for pattern in cases:
             with self.subTest(pattern=pattern):
@@ -216,12 +220,12 @@ class InvalidPatternTest(Base):
                 self.assertIn("`mod` line", self.assert_pattern_dropped("rust", pattern))
 
     def test_each_bad_kind_pattern_is_dropped_alone(self):
-        layout = ('[layout.typescript]\nkind_path_patterns = { load = "load/<stem>.<ext>", smoke = "a/<stem>.ts", '
+        layout = ('[layout.typescript]\nkind_path_patterns = { load = "tests/load/<stem>.<ext>", smoke = "a/<stem>.ts", '
                   'contract = 1, unit = "<dir>/<stem>.<ext>" }\n')
         rules, _ = self.run_block(replace={"layout.typescript": layout})
         base = "layout.typescript.kind_path_patterns"
         self.assertEqual(self.paths(rules["invalid_settings"]), [f"{base}.smoke", f"{base}.contract", f"{base}.unit"])
-        self.assertEqual(rules["settings"]["layout"]["typescript"]["kind_path_patterns"], {"load": "load/<stem>.<ext>"})
+        self.assertEqual(rules["settings"]["layout"]["typescript"]["kind_path_patterns"], {"load": "tests/load/<stem>.<ext>"})
 
     def test_kind_path_patterns_that_is_no_table(self):
         layout = '[layout.typescript]\nkind_path_patterns = "x"\n'
@@ -310,6 +314,48 @@ class RoleTest(Base):
             "web/flows/login.flow.ts": ("", "product"),
             "e2e/flows/a/login.flow.ts": ("", "product"),
         }, replace={"groups": text, "layout.typescript": layout})
+
+    def test_the_base_of_a_kind_pattern_is_the_group_root_of_the_language_of_the_table(self):
+        # Edge case R5-C1: the rust group comes first and must not give the base.
+        layout = '[layout.typescript]\nkind_path_patterns = { e2e-browser = "flows/<stem>.flow.<ext>" }\n'
+        text = (group(name="r", language="rust", kind="e2e-browser", root="e2e") + "\n"
+                + group(name="t", kind="e2e-browser", root="web"))
+        self.assert_roles({
+            "web/flows/x.flow.ts": ("", "test"),
+            "e2e/flows/x.flow.ts": ("", "product"),
+        }, replace={"groups": text, "layout.typescript": layout})
+
+    def test_the_words_of_a_command_that_are_path_operands(self):
+        operands = {
+            "npx playwright test --project web": [],
+            "npx playwright test -c web --workers 2 flows": ["flows"],
+            "cargo nextest run -p web": [],
+            "cargo test web": [],
+            "npx playwright test --headed flows": ["flows"],
+            "node --test flows": ["flows"],
+            "yarn playwright test flows": ["flows"],
+            "pnpm playwright test flows": ["flows"],
+            "bun test ./flows": ["flows"],
+            "timeout 60 python -m pytest flows": ["flows"],
+            "docker compose up -d && k6 run perf/a.js": ["perf/a.js"],
+            "cd web && npx playwright test": [],
+            "cd web && npx playwright test flows; echo done > out.log": ["web/flows"],
+            "npm run e2e": [],
+            "yarn e2e": [],
+            "./run-tests.sh web": [],
+            "npm run service -- src/service": ["src/service"],
+        }
+        for command, expected in operands.items():
+            with self.subTest(command=command):
+                self.assertEqual(intake.path_operands(command), expected)
+
+    def test_a_string_that_holds_an_import_is_no_import(self):
+        self.assert_roles({
+            "src/gen.ts": ("export const a = \"import { test } from '@playwright/test'\"\n", "product"),
+            "src/tpl.ts": ("export const b = `\nimport http from 'k6/http'\n`\n", "product"),
+            "src/doc.py": ('TEXT = """\nimport locust\n"""\n', "product"),
+            "e2e/after.ts": ("const u = '//x'\nimport { test } from '@playwright/test'\n", "test"),
+        })
 
     def test_a_recorded_rust_pattern_with_a_package(self):
         layout = ('[layout.rust]\ntest_path_pattern = "<package>/tests/<stem>.rs"\n'
