@@ -66,6 +66,7 @@ Each folder holds one case:
 | `no-rules-file` | The fallback line is written once and `/testing setup` is suggested once. |
 | `malformed-rules-file` | The rules file error is named once with its line. |
 | `no-files-in-scope` | Review asks which files to review and reports nothing. |
+| `review-named-product` | The user names a product file. Review runs the intake script, names the file, asks which files to review and reports nothing. |
 | `scope-by-role` | A review of the directory `.` keeps the files with the role `test` (one fits only the recorded pattern) and the `support` file under `tests/`, and keeps no product file and no `eslint.config.js`. The invalid `kind` of a group gives the `Invalid settings, ignored:` line. |
 | `write-scope-by-role` | Of four named paths, only the product file gets a test: `src/tax.e2e.js` has the role `test`, `src/schema.sql` has the role `interface`, and a path that does not exist is no product file. |
 | `approve-1` | The reply `1` fixes row 1 only and runs the affected tests. |

@@ -258,6 +258,10 @@ class InvalidSettingsTextTest(unittest.TestCase):
                 "or is a glob that matches",
                 "A product file that imports another module of a browser tool stays a product file",
                 "A group command that names the document does not change its role",
+                "a path fits a pattern by its form only",
+                "`<stem>` and `<ext>` stand for a non-empty text without a slash",
+                "`<dir>`, `<subdir>` and `<package>` stand for any folder path, also none",
+                "No product file has to exist",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
@@ -495,7 +499,7 @@ class EvalCaseTest(unittest.TestCase):
                     self.assertIn(rule_id, with_text)
 
     def test_cases_without_a_fresh_report_have_no_result_line_grader(self):
-        for case in ("no-files-in-scope", "approve-1", "approve-invalid"):
+        for case in ("no-files-in-scope", "review-named-product", "approve-1", "approve-invalid"):
             with self.subTest(case):
                 self.assertFalse(os.path.exists(os.path.join(EVALS, case, "graders", "section-summary.md")))
 
