@@ -328,7 +328,16 @@ class RoleTest(Base):
     def test_the_words_of_a_command_that_are_path_operands(self):
         operands = {
             "npx playwright test --project web": [],
-            "npx playwright test -c web --workers 2 flows": ["flows"],
+            "npx playwright test -c web --workers 2 flows": ["2", "flows"],
+            "pytest -s flows": ["flows"],
+            "pytest --cov src flows": ["flows"],
+            "vitest --dir src": [],
+            "node src/server.js": [],
+            "node --require ./src/register.js --test flows": ["flows"],
+            "node node_modules/.bin/jest flows": ["flows"],
+            "./node_modules/.bin/playwright test flows": ["flows"],
+            "npx playwright@1.50 test flows": ["flows"],
+            "npx cypress run --spec=flows/a.cy.ts,flows/b.cy.ts": ["flows/a.cy.ts", "flows/b.cy.ts"],
             "cargo nextest run -p web": [],
             "cargo test web": [],
             "npx playwright test --headed flows": ["flows"],

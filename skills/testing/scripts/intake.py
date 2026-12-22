@@ -943,11 +943,15 @@ PATH_TOOLS = (
     "locust", "artillery",
 )
 PACKAGE_MANAGERS = ("npm", "pnpm", "yarn", "bun")
-# Flags that take no value, so the word after one of them can be a path.
-BOOLEAN_FLAGS = (
-    "--headed", "--headless", "--ci", "--run", "--test", "--silent", "--quiet", "-q", "-v", "--verbose",
-    "-x", "--exitfirst", "--no-cov", "--coverage", "--forbid-only", "--fail-fast", "--pass-with-no-tests",
-    "--passWithNoTests",
+# Flags whose value can name a folder or a file that holds no test, or filters tests by name. The word
+# after one of them is no operand. After any other flag the word stays: a word that names nothing
+# gives no file a role, but a dropped test folder does.
+VALUE_FLAGS = (
+    "--project", "-p", "-c", "--config", "--root", "--roots", "--rootdir", "--rootDir", "--dir",
+    "--confcutdir", "--tsconfig", "--output", "--outputDir", "--out", "--cov", "--ignore",
+    "--ignore-glob", "--deselect", "--exclude", "--testPathIgnorePatterns", "-k", "-m", "-g", "--grep",
+    "--grep-invert", "-t", "--testNamePattern", "--test-name-pattern", "--reporter", "--reporters",
+    "-e", "--env", "-r", "--require", "--import",
 )
 
 
@@ -990,11 +994,23 @@ def command_parts(command):
     return [part for part in parts if part]
 
 
+def tool_name(word):
+    """The name of a program word, without its folder and its `@version`."""
+    name = posixpath.basename(word)
+    at = name.find("@", 1)
+    return name[:at] if at > 0 else name
+
+
 def tool_arguments(words):
     """The words after the test tool, or after `--` of a package script, else none."""
-    for index, word in enumerate(words):
-        if word in PATH_TOOLS or words[index:index + 2] == ["bun", "test"]:
-            return words[index + 1:]
+    names = [tool_name(word) for word in words]
+    for index, name in enumerate(names):
+        rest = words[index + 1:]
+        # Node runs tests only with --test; without it, its file is the program.
+        if name == "node" and "--test" not in rest:
+            continue
+        if name in PATH_TOOLS or names[index:index + 2] == ["bun", "test"]:
+            return rest
     if words[0] in PACKAGE_MANAGERS and "--" in words:
         return words[words.index("--") + 1:]
     return []
@@ -1014,12 +1030,16 @@ def path_operands(command):
             continue
         value = False
         for word in tool_arguments(words):
-            if word.startswith("-"):
-                value = word != "--" and "=" not in word and word not in BOOLEAN_FLAGS
+            found = []
+            if word.startswith("--spec="):
+                found = word[len("--spec="):].split(",")
+            elif word.startswith("-"):
+                value = word in VALUE_FLAGS
             elif value:
                 value = False
             elif word not in ("test", "run"):
-                operands.append(posixpath.normpath(posixpath.join(folder, word)))
+                found = [word]
+            operands += [posixpath.normpath(posixpath.join(folder, path)) for path in found]
     return operands
 
 
