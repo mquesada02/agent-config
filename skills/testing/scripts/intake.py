@@ -4,8 +4,11 @@
 Usage: python3 intake.py <repo root> [file ...]
 
 Prints {"rules": {...}, "detected": {...}}. "rules" is the check of docs/agents/testing.md.
+"rules.invalid_settings" lists {path, message} for each invalid optional key of [[groups]] and
+[layout.<language>]; the key is dropped from "rules.settings".
 "detected" holds "languages" (name, root, manifest), "entries" (the language entry of each
-[file ...] argument: rust, typescript or general) and "facts" (per language, each fact is
+[file ...] argument: rust, typescript or general), "roles" (the role of each [file ...]
+argument: support, test, product, interface or other) and "facts" (per language, each fact is
 {value, status, source}). The script reads files only: no network, no gh, no child process,
 and it never runs repo code. Needs Python 3.11 or newer (tomllib).
 Exit code: 0 when the rules file was read (or does not exist), 1 when "rules.error"
@@ -19,6 +22,7 @@ import math
 import os
 import posixpath
 import re
+import shlex
 import sys
 import tomllib
 
@@ -52,7 +56,7 @@ def unique(items):
     return list(dict.fromkeys(items))
 
 
-def result(found, settings=None, missing=None, without_reason=None, unknown=None, error=None):
+def result(found, settings=None, missing=None, without_reason=None, unknown=None, error=None, invalid=None):
     # An absent `missing` means all six sections are missing: no file, no toml block or a read error.
     return {
         "found": found,
@@ -60,6 +64,7 @@ def result(found, settings=None, missing=None, without_reason=None, unknown=None
         "missing_sections": list(SECTIONS) if missing is None else missing,
         "disabled_without_reason": without_reason or [],
         "unknown_ids": unknown or [],
+        "invalid_settings": invalid or [],
         "error": error,
     }
 
@@ -158,6 +163,177 @@ def check_sections(settings, fallback=()):
     return missing
 
 
+PRESENT_KINDS = ("unit", "integration", "property", "snapshot")
+ALWAYS_LARGE_KINDS = ("e2e-browser", "e2e-service", "load")
+ADDED_KINDS = (*ALWAYS_LARGE_KINDS, "contract")
+KINDS = PRESENT_KINDS + ADDED_KINDS
+READY_KEYS = ("ready_url", "ready_port", "ready_command")
+SERVICE_KEYS = ("start", "stop", *READY_KEYS)
+TIMEOUT_KEY = "ready_timeout_s"
+PRODUCT_EXTENSIONS = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py")
+PLACEHOLDERS = ("stem", "ext", "dir", "subdir", "package")
+PLACEHOLDER = re.compile(r"<([^<>/]*)>")
+# The kinds whose default path in Rust does not have the extension of the product file.
+RUST_OTHER_EXTENSION = ("e2e-browser", "load")
+# Product files at the root, under src and in a package: a pattern that gives one of them back is invalid.
+SAMPLES = (("p", "."), ("src/p", "."), ("src/a/p", "."), ("pkg/src/a/p", "pkg"))
+
+
+def valid_root(value):
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    root = posixpath.normpath(value)
+    if root.startswith("/") or root == ".." or root.startswith("../"):
+        return None
+    return root
+
+
+def is_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def is_count(value, limit=None):
+    return type(value) is int and value > 0 and (limit is None or value <= limit)
+
+
+def service_problem(group):
+    """Why the service keys of a group of an added kind are broken, else None."""
+    if not any(key in group for key in SERVICE_KEYS):
+        return None
+    checks = [key for key in READY_KEYS if key in group]
+    if "start" not in group or "stop" not in group or len(checks) != 1:
+        return "start, stop and exactly one readiness check are recorded together"
+    check = checks[0]
+    valid = is_count(group[check], 65535) if check == "ready_port" else is_text(group[check])
+    if not (is_text(group["start"]) and is_text(group["stop"]) and valid):
+        return "start, stop, ready_url and ready_command are non-empty texts, ready_port is a port number"
+    return None
+
+
+def check_groups(groups, invalid):
+    """Drop each invalid new key of each group and add its entry to invalid."""
+    for position, group in enumerate(groups, 1):
+        name = group.get("name")
+        label = f"groups.{name if is_text(name) and name.isprintable() else position}"
+
+        def drop(path, message, keys):
+            invalid.append({"path": path, "message": message})
+            for key in keys:
+                group.pop(key, None)
+
+        kind = group.get("kind")
+        bad_kind = None
+        if "kind" in group and not (isinstance(kind, str) and kind in KINDS):
+            bad_kind = "not one of the eight kinds"
+        elif kind in ALWAYS_LARGE_KINDS and group.get("size") != "large":
+            bad_kind = f"a group of the kind {kind} has the size large"
+        bad_timeout = TIMEOUT_KEY in group and not is_count(group[TIMEOUT_KEY])
+        if bad_kind:
+            drop(f"{label}.kind", bad_kind, ("kind", "root", *SERVICE_KEYS, TIMEOUT_KEY))
+        else:
+            added = kind in ADDED_KINDS
+            if "root" in group and not added:
+                drop(f"{label}.root", "only a group of an added kind has a root", ("root",))
+            elif "root" in group and valid_root(group["root"]) is None:
+                drop(f"{label}.root", "not a folder inside the repo", ("root",))
+            if added:
+                problem = service_problem(group)
+            elif any(key in group for key in (*SERVICE_KEYS, TIMEOUT_KEY)):
+                problem = "only a group of an added kind has service keys"
+            else:
+                problem = None
+            if problem:
+                drop(label, problem, (*SERVICE_KEYS, TIMEOUT_KEY))
+        if bad_timeout:
+            drop(f"{label}.{TIMEOUT_KEY}", "not a positive integer", (TIMEOUT_KEY,))
+
+
+def fill(pattern, values):
+    """The path of a pattern. A placeholder that is empty, or is the root, is dropped with its slash."""
+    for name, value in values.items():
+        if value in ("", "."):
+            pattern = pattern.replace(f"<{name}>/", "").replace(f"<{name}>", "")
+        else:
+            pattern = pattern.replace(f"<{name}>", value)
+    return posixpath.normpath(pattern)
+
+
+def gives_product_file(pattern, language):
+    for extension in PRODUCT_EXTENSIONS:
+        if extension_language("p" + extension) != language:
+            continue
+        for stem_path, package in SAMPLES:
+            folder = posixpath.dirname(stem_path)
+            values = {
+                "stem": posixpath.basename(stem_path), "ext": extension[1:], "dir": folder,
+                "subdir": folder.partition("/")[2], "package": package,
+            }
+            if fill(pattern, values) == stem_path + extension:
+                return True
+    return False
+
+
+def pattern_problem(pattern, language, kind):
+    """Why a pattern of [layout.<language>] is invalid, else None. kind is None for the
+    pattern of the language."""
+    if not is_text(pattern):
+        return "not a non-empty text"
+    parts = pattern.split("/")
+    if pattern.startswith("/") or ".." in parts or not pattern.isprintable():
+        return "not a path from the language root"
+    if any(name not in PLACEHOLDERS for name in PLACEHOLDER.findall(pattern)):
+        return "the placeholders are <stem>, <ext>, <dir>, <subdir> and <package>"
+    if pattern.count("<stem>") != 1 or "<stem>" not in parts[-1]:
+        return "<stem> is required, exactly once, in the last path part"
+    rust_name = parts[-1].endswith(".rs") or (
+        parts[-1].endswith(".<ext>") and kind not in RUST_OTHER_EXTENSION)
+    if language == "rust" and rust_name and parts[-2:-1] != ["tests"]:
+        return ("a Rust test file needs the folder tests before its name: a test module under src/ "
+                "needs a `mod` line in a product file, and write edits no product file")
+    if gives_product_file(pattern, language):
+        return "it gives the product file itself"
+    return None
+
+
+def check_layout(layout, invalid):
+    """Drop each invalid pattern of each [layout.<language>] and add its entry to invalid."""
+    for language in LANGUAGES:
+        table = layout.get(language)
+        if not isinstance(table, dict):
+            continue
+
+        def drop(owner, key, path, message):
+            invalid.append({"path": path, "message": message})
+            del owner[key]
+
+        base = f"layout.{language}"
+        if "test_path_pattern" in table:
+            problem = pattern_problem(table["test_path_pattern"], language, None)
+            if problem:
+                drop(table, "test_path_pattern", f"{base}.test_path_pattern", problem)
+        if "kind_path_patterns" not in table:
+            continue
+        patterns = table["kind_path_patterns"]
+        if not isinstance(patterns, dict):
+            drop(table, "kind_path_patterns", f"{base}.kind_path_patterns", "not a table from a kind to a text")
+            continue
+        for kind, pattern in list(patterns.items()):
+            problem = "not one of the eight kinds" if kind not in KINDS else pattern_problem(pattern, language, kind)
+            if problem:
+                label = kind if kind.isprintable() else "?"
+                drop(patterns, kind, f"{base}.kind_path_patterns.{label}", problem)
+
+
+def check_new_keys(settings):
+    """rules.invalid_settings: the entries for the invalid new keys, which leave settings."""
+    invalid = []
+    if is_array_of_tables(settings.get("groups")):
+        check_groups(settings["groups"], invalid)
+    if isinstance(settings.get("layout"), dict):
+        check_layout(settings["layout"], invalid)
+    return invalid
+
+
 def read_rules(repo, fallback=()):
     path = os.path.join(repo, RULES_FILE)
     try:
@@ -190,11 +366,12 @@ def read_rules(repo, fallback=()):
 
     settings = parsed
     missing = check_sections(settings, fallback)
+    invalid = check_new_keys(settings)
     after_block = block.opening + len(block.content) + 1
     prose = lines[: block.opening - 1] + lines[after_block:]
     candidates, unknown = disabled_entries(settings)
     without_reason = [rule_id for rule_id in candidates if not has_reason(rule_id, prose)]
-    return result(True, settings, missing, without_reason, unknown)
+    return result(True, settings, missing, without_reason, unknown, invalid=invalid)
 
 
 SKIP_DIRS = frozenset((".git", "node_modules", "target", "dist"))
@@ -321,15 +498,6 @@ def find_manifests(repo):
     for folders in found.values():
         folders.sort(key=lambda rel: (root_length(rel), rel))
     return found
-
-
-def valid_root(value):
-    if not isinstance(value, str) or "\x00" in value:
-        return None
-    root = posixpath.normpath(value)
-    if root.startswith("/") or root == ".." or root.startswith("../"):
-        return None
-    return root
 
 
 def rules_entries(rules):
@@ -767,13 +935,153 @@ def typescript_facts(repo, root):
     }
 
 
+SUPPORT_NAMES = ("conftest.py", "setup.py", "noxfile.py")
+CONFIG_NAME = re.compile(r".\.config\.[^.]+$")
+TEST_FOLDERS = ("test", "tests", "__tests__")
+TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]+)$")
+# A string literal is kept, so that a comment sign inside it does not start a comment.
+STRINGS_AND_COMMENTS = re.compile(
+    r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|//[^\n]*|/\*.*?\*/""", re.DOTALL)
+TEST_MODULE_IMPORT = re.compile(
+    r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)\1""")
+LOCUST_IMPORT = re.compile(
+    r"^[ \t]*(?:from[ \t]+locust(?:\.\w+)*[ \t]+import\b|import[ \t]+(?:[\w.]+[ \t]*,[ \t]*)*locust\b)", re.MULTILINE)
+OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
+SHELL_OPERATORS = ("&&", "||", "|", ";")
+
+
+def imports_test_module(path, extension):
+    """Whether the file imports a module that only tests use."""
+    if extension == ".py":
+        return bool(LOCUST_IMPORT.search(read_text(path) or ""))
+    if extension not in TS_EXTENSIONS:
+        return False
+    code = STRINGS_AND_COMMENTS.sub(lambda match: match.group(1) or " ", read_text(path) or "")
+    return bool(TEST_MODULE_IMPORT.search(code))
+
+
+def is_interface(path, extension):
+    """A .sql file, or a YAML or JSON file with the top-level key openapi or swagger."""
+    if extension == ".sql":
+        return True
+    if extension in (".yaml", ".yml"):
+        return bool(OPENAPI_YAML.search(read_text(path) or ""))
+    if extension == ".json":
+        data, _ = load(path, json.loads)
+        return data is not None and ("openapi" in data or "swagger" in data)
+    return False
+
+
+def path_operands(command):
+    """The words of a group command that may name test files or folders: each word that is
+    no flag, after the program and its subcommand. A package script takes operands after `--`."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return []
+    for index, word in enumerate(words):
+        if word in SHELL_OPERATORS:
+            words = words[:index]
+            break
+    while words and re.match(r"\w+=", words[0]):
+        words = words[1:]
+    if words[:1] in (["npx"], ["bunx"]):
+        words = words[1:]
+    elif words[:2] in (["pnpm", "exec"], ["uv", "run"], ["poetry", "run"]) or words[1:2] == ["-m"]:
+        words = words[2:]
+    if words[:1] and words[0] in ("npm", "pnpm", "yarn", "bun"):
+        words = words[words.index("--") + 1:] if "--" in words else []
+    else:
+        words = words[1:]
+        while words and words[0] in ("test", "run", "nextest"):
+            words = words[1:]
+    return [word for word in words if not word.startswith("-")]
+
+
+def under(root, rel):
+    """rel as a path from root, or None when it is not below it."""
+    if root == ".":
+        return rel
+    return rel[len(root) + 1:] if rel.startswith(root + "/") else None
+
+
+def fits(path, pattern):
+    """Whether a path fits a pattern, by its form only."""
+    pieces = PLACEHOLDER.split(posixpath.normpath(pattern))
+    expression = re.escape(pieces[0])
+    for name, text in zip(pieces[1::2], pieces[2::2]):
+        if name in ("stem", "ext"):
+            expression += "[^/]+"
+        elif text.startswith("/"):
+            # A folder placeholder may stand for no folder: then its slash goes too.
+            expression += "(?:[^/]+(?:/[^/]+)*/)?"
+            text = text[1:]
+        else:
+            expression += "(?:[^/]+(?:/[^/]+)*)?"
+        expression += re.escape(text)
+    return re.fullmatch(expression, path) is not None
+
+
+def recorded_tests(settings, languages):
+    """(the recorded patterns as (root, pattern), the path operands of the groups of an added
+    kind as repo paths)."""
+    roots = {item["name"]: item["root"] for item in languages}
+    patterns, operands, kind_roots = [], [], {}
+    groups = settings.get("groups")
+    for group in groups if is_array_of_tables(groups) else []:
+        kind, language, command = group.get("kind"), group.get("language"), group.get("command")
+        if kind not in ADDED_KINDS:
+            continue
+        language = language if isinstance(language, str) else None
+        root = valid_root(group.get("root")) or roots.get(language, ".")
+        kind_roots.setdefault((language, kind), root)
+        if isinstance(command, str):
+            operands += [posixpath.normpath(posixpath.join(root, word)) for word in path_operands(command)]
+    layout = settings.get("layout")
+    for language in LANGUAGES:
+        table = layout.get(language) if isinstance(layout, dict) else None
+        if not isinstance(table, dict):
+            continue
+        base = roots.get(language, ".")
+        if "test_path_pattern" in table:
+            patterns.append((base, table["test_path_pattern"]))
+        for kind, pattern in table.get("kind_path_patterns", {}).items():
+            patterns.append((kind_roots.get((language, kind), base), pattern))
+    return patterns, operands
+
+
+def role(repo, patterns, operands, rel):
+    """The role of a file. The first that applies wins."""
+    path = os.path.join(repo, rel)
+    parts = rel.split("/")
+    name, extension = parts[-1], posixpath.splitext(rel)[1]
+    if name in SUPPORT_NAMES or CONFIG_NAME.search(name):
+        return "support"
+    if any(part in TEST_FOLDERS for part in parts) or TEST_NAME.search(name):
+        return "test"
+    for root, pattern in patterns:
+        inside = under(root, rel)
+        if inside is not None and fits(inside, pattern):
+            return "test"
+    product = extension in PRODUCT_EXTENSIONS
+    if product and any(rel == operand or under(operand, rel) is not None for operand in operands):
+        return "test"
+    if imports_test_module(path, extension):
+        return "test"
+    if product:
+        return "product"
+    return "interface" if is_interface(path, extension) else "other"
+
+
 def detect(repo, rules, scoped, manifests):
     entries = rules_entries(rules)
     languages = list_languages(repo, entries, manifests)
     build = {"rust": rust_facts, "typescript": typescript_facts}
+    patterns, operands = recorded_tests(rules["settings"], languages)
     return {
         "languages": languages,
         "entries": {text: route(repo, entries, rel) for text, rel in scoped},
+        "roles": {text: role(repo, patterns, operands, rel) for text, rel in scoped},
         "facts": {item["name"]: build[item["name"]](repo, item["root"]) for item in languages},
     }
 
