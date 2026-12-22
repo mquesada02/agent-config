@@ -1030,16 +1030,18 @@ def path_operands(command):
             continue
         value = False
         for word in tool_arguments(words):
-            found = []
             if word.startswith("--spec="):
-                found = word[len("--spec="):].split(",")
+                word = word[len("--spec="):]
             elif word.startswith("-"):
                 value = word in VALUE_FLAGS
+                continue
             elif value:
                 value = False
-            elif word not in ("test", "run"):
-                found = [word]
-            operands += [posixpath.normpath(posixpath.join(folder, path)) for path in found]
+                continue
+            elif word in ("test", "run"):
+                continue
+            # Cypress takes a comma list of spec files.
+            operands += [posixpath.normpath(posixpath.join(folder, path)) for path in word.split(",")]
     return operands
 
 

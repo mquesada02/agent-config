@@ -338,6 +338,8 @@ class RoleTest(Base):
             "./node_modules/.bin/playwright test flows": ["flows"],
             "npx playwright@1.50 test flows": ["flows"],
             "npx cypress run --spec=flows/a.cy.ts,flows/b.cy.ts": ["flows/a.cy.ts", "flows/b.cy.ts"],
+            "npx cypress run --spec flows/a.js,flows/b.js": ["flows/a.js", "flows/b.js"],
+            "npx cypress run -s \"flows/a.js,flows/b.js\"": ["flows/a.js", "flows/b.js"],
             "cargo nextest run -p web": [],
             "cargo test web": [],
             "npx playwright test --headed flows": ["flows"],
