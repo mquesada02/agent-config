@@ -45,6 +45,10 @@ RESULT = re.compile(
 )
 EMPTY_SCOPE = "No product file in scope. Name the files to test."
 FAILED_INTAKE = re.compile(r"^Intake failed: \S.*\.$")
+INVALID_SETTINGS = re.compile(r"^Invalid settings, ignored: .+ \(.+\)\.$")
+# The note lines in report order: the fallback, invalid settings, No group and Not written lines.
+NOTE_ORDER = "aibc"
+NOTE_NAMES = {"a": "fallback", "i": "invalid settings", "b": "No group"}
 NO_GROUP = re.compile(r"^No group: (rust|typescript|general)(?:, (?:rust|typescript|general))*\. Tests are placed at the named or derived path\.$")
 NOT_WRITTEN = re.compile(
     r"^Not written: (\S+) \((no test location is known|no test point|"
@@ -155,6 +159,8 @@ def check_report(text):
             notes.append(("form", stripped))
         elif stripped.startswith(FALLBACK_PREFIXES):
             notes.append(("a", stripped))
+        elif INVALID_SETTINGS.match(stripped):
+            notes.append(("i", stripped))
         elif NO_GROUP.match(stripped):
             notes.append(("b", stripped))
         elif NOT_WRITTEN.match(stripped):
@@ -162,12 +168,12 @@ def check_report(text):
         else:
             fail("notes", f"unknown line between the Result line and the first section: {stripped!r}")
     names = [name for name, _ in notes]
-    for name in ("a", "b"):
+    for name, label in NOTE_NAMES.items():
         if names.count(name) > 1:
-            fail("notes", f"the {'fallback' if name == 'a' else 'No group'} line appears more than once")
-    order = [name for name in names if name != "form"]
+            fail("notes", f"the {label} line appears more than once")
+    order = [NOTE_ORDER.index(name) for name in names if name != "form"]
     if order != sorted(order):
-        fail("notes", "the note lines are not in the order fallback, No group, Not written")
+        fail("notes", "the note lines are not in the order fallback, invalid settings, No group, Not written")
     not_written = [NOT_WRITTEN.match(line).group(1) for name, line in notes if name == "c"]
     for path in dict.fromkeys(not_written):
         if not_written.count(path) > 1:
