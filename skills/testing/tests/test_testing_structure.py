@@ -240,6 +240,16 @@ class InvalidSettingsTextTest(unittest.TestCase):
             with self.subTest(os.path.basename(path)):
                 self.assertIn("`Invalid settings, ignored: <path> (<message>)[; ...].`", read(path))
 
+    def test_the_note_line_is_at_its_place_in_each_mode_module(self):
+        line = "Invalid settings, ignored:"
+        for path, before in ((REVIEW_MD, "- (d) The fallback line."), (WRITE_MD, "- The fallback line,")):
+            with self.subTest(os.path.basename(path)):
+                bullets = [text.strip() for text in read(path).splitlines() if text.strip().startswith("- ")]
+                first = next(index for index, text in enumerate(bullets) if text.startswith(before))
+                self.assertIn(line, bullets[first + 1])
+        report = read(SETUP_MD).split("\n## Step 7: Report\n")[1].split("\n## ")[0]
+        self.assertTrue(any(text.startswith("- ") and line in text for text in report.splitlines()))
+
     def test_skill_md_states_the_base_and_the_bare_name_of_a_pattern(self):
         text = read(SKILL_MD)
         self.assertIn("the first recorded group of that kind with the language of the table; with no such group, "
