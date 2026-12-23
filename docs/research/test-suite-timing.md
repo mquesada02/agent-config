@@ -87,7 +87,7 @@ Savings are estimates from the table above. They are not measured.
 4. **Docker write cases: one snapshot per version, not per case, and fewer script processes.** Estimated saving: 100 s to 200 s. The snapshot protects the "data unchanged" check, so keep a check per group.
 5. **Per-class fixtures and in-process calls for the 0.1 s to 1 s tests.** Profile this group first. The saving is unknown until then.
 
-Since [PR #1300](https://github.com/mquesada02/agent-config/pull/1300), the four deadline tests of `hooks/context-handoff/test_launch.py` run on a fake clock, with no test switch. `NoTestSwitchTest` (`hooks/context-handoff/test_launch.py:1286`) still forbids a switch.
+Since [PR #1300](https://github.com/mquesada02/agent-config/pull/1300), the four deadline tests of `hooks/context-handoff/test_launch.py` that waited in real time run on a fake clock, with no test switch. `NoTestSwitchTest` (`hooks/context-handoff/test_launch.py:1286`) still forbids a switch.
 
 ## Rust port
 
