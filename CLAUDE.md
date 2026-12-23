@@ -232,6 +232,8 @@ After merging, run `~/.claude/hooks/worktree-cleanup/cleanup <worktree path>`. I
 
 When spawning subagents or Orca workers, make sure to use Sonnet models for token reduction. For Orca workers, the /orca-cli skill explains how to set the model.
 
+Each `Agent` call names `model: "sonnet"`. `subagent_type: "fork"` is not allowed, because a fork ignores `model`. The hook `~/.claude/hooks/subagent-model/check_subagent_model.py` denies every `Agent` call that does not follow these two rules.
+
 ## 10. Worktrees
 
 Always work inside a git worktree, for every task, including one-line fixes, non-code changes and config repositories (`~/.claude`, dotfiles). Never work directly in the main checkout.
