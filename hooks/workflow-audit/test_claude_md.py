@@ -831,8 +831,11 @@ class TestCommandDeclarationTest(unittest.TestCase):
         folders = set()
         for top in ("hooks", "skills"):
             for folder, _, names in os.walk(os.path.join(REPO, top)):
-                if any(re.fullmatch(r"test_.*\.py", name) for name in names):
-                    folders.add(os.path.relpath(folder, REPO))
+                relative = os.path.relpath(folder, REPO)
+                # The repo of an eval case is fixture data, not a test of this repo.
+                fixture = re.match(r"skills/[^/]+/evals/[^/]+/repo(/|$)", relative)
+                if not fixture and any(re.fullmatch(r"test_.*\.py", name) for name in names):
+                    folders.add(relative)
         self.assertTrue(folders)
         spec = importlib.util.spec_from_file_location("run_tests", os.path.join(REPO, "scripts", "run-tests.py"))
         runner = importlib.util.module_from_spec(spec)
