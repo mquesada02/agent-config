@@ -49,7 +49,10 @@ INVALID_SETTINGS = re.compile(r"^Invalid settings, ignored: .+ \(.+\)\.$")
 # The note lines in report order: the fallback, invalid settings, No group and Not written lines.
 NOTE_ORDER = "aibc"
 NOTE_NAMES = {"a": "fallback", "i": "invalid settings", "b": "No group"}
-NO_GROUP = re.compile(r"^No group: (rust|typescript|general)(?:, (?:rust|typescript|general))*\. Tests are placed at the named or derived path\.$")
+NO_GROUP = re.compile(
+    r"^No group: (rust|typescript|python|general)(?:, (?:rust|typescript|python|general))*\. "
+    r"Tests are placed at the named or derived path\.$"
+)
 NOT_WRITTEN = re.compile(
     r"^Not written: (\S+) \((no test location is known|no test point|"
     r"no test case has a source for its expected value)\)\.$"
@@ -71,7 +74,7 @@ SETUP_MENTION = "/testing setup"
 RULES_FILE = os.path.join("docs", "agents", "testing.md")
 LANGUAGES = {
     ".rs": "rust", ".ts": "typescript", ".tsx": "typescript", ".js": "typescript",
-    ".mjs": "typescript", ".cjs": "typescript",
+    ".mjs": "typescript", ".cjs": "typescript", ".py": "python",
 }
 NAME_FLAGS = (
     "-t", "-k", "-g", "-p", "--grep", "--filter", "--test-name-pattern", "--testNamePattern",
@@ -88,6 +91,14 @@ RUST_VALUE_FLAGS = (
 SEPARATOR_CELL = re.compile(r"^:?-+:?$")
 ASSERTION = re.compile(r"\b((debug_)?assert(_\w+)?|expect|should)\s*[(.!]|\bt\.(Error|Errorf|Fatal|Fatalf)\(", re.IGNORECASE)
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+# A plain Python test asserts with a statement, a unittest method or a pytest call.
+PYTHON_ASSERTION = re.compile(
+    r"(?:^|[:;])[ \t]*assert\b|\bself\.assert\w+\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(",
+    re.MULTILINE,
+)
+PYTHON_STRING_OR_COMMENT = re.compile(
+    r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL
+)
 
 
 class Usage(Exception):
@@ -729,6 +740,70 @@ def node_group_selects(command, path):
     return False
 
 
+PYTEST_FIXED_FLAGS = ("--lf", "--co", "-v", "-vv", "-q", "-x", "--strict-markers")
+PYTEST_FIXED_VALUE_FLAGS = ("-n", "--maxfail", "--tb", "-p", "--durations")
+UNITTEST_FIXED_FLAGS = ("-v", "-f", "-b")
+
+
+def python_group_selects(command, path):
+    """Whether a pytest or unittest group command selects a file for write (the write column of the
+    Python entry). Returns None for any other command, so the caller keeps the old reading."""
+    tokens = command_tokens(command)
+    if tokens is None:
+        return False
+    if tokens[:2] in (["uv", "run"], ["poetry", "run"]):
+        tokens = tokens[2:]
+    # A program can have a folder, as in .venv/bin/python.
+    tokens = [os.path.basename(tokens[0]), *tokens[1:]] if tokens else tokens
+    if tokens[:1] in (["python"], ["python3"]) and tokens[1:2] == ["-m"]:
+        tokens = tokens[2:]
+    if tokens[:1] not in (["pytest"], ["unittest"]):
+        return None
+    if has_wrapper_marker(command):
+        return False
+    if tokens[0] == "unittest":
+        return unittest_selects(tokens[1:], path)
+    flat = flat_tokens(tokens[1:], PYTEST_FIXED_FLAGS)
+    operands = []
+    index = 0
+    while index < len(flat):
+        token = flat[index]
+        if token in PYTEST_FIXED_VALUE_FLAGS:
+            index += 2
+        elif token in PYTEST_FIXED_FLAGS:
+            index += 1
+        elif token.startswith("-") or "::" in token:
+            return False
+        else:
+            operands.append(token)
+            index += 1
+    return not operands or any(path_below(operand, path) for operand in operands)
+
+
+def unittest_selects(words, path):
+    """The write reading of the words after `unittest`: file or module operands, or discover -s."""
+    discover = words[:1] == ["discover"]
+    flat = flat_tokens(words[1:] if discover else words)
+    operands, start = [], "."
+    index = 0
+    while index < len(flat):
+        token = flat[index]
+        if token in UNITTEST_FIXED_FLAGS:
+            index += 1
+        elif discover and token in ("-s", "--start-directory") and index + 1 < len(flat):
+            start = flat[index + 1]
+            index += 2
+        elif token.startswith("-") or discover:
+            return False
+        else:
+            operands.append(token)
+            index += 1
+    if discover:
+        return fnmatch.fnmatch(os.path.basename(path), "test*.py") and path_below(start, path)
+    module = path[:-len(".py")].replace("/", ".")
+    return not operands or any(operand in (path, module) for operand in operands)
+
+
 def selecting_groups(groups, path):
     """Names of the recorded groups that select a file. A name filter or a project flag skips a group."""
     language = LANGUAGES.get(os.path.splitext(path)[1])
@@ -743,7 +818,7 @@ def selecting_groups(groups, path):
                 names.append(group["name"])
             continue
         selected = None
-        for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
+        for reader in (python_group_selects, vitest_group_selects, jest_group_selects, node_group_selects):
             selected = reader(group["command"], path)
             if selected is not None:
                 break
@@ -784,7 +859,11 @@ def check_repo(repo, before, expect, model):
         except (OSError, UnicodeDecodeError):
             fail("tests", f"{path}: the test file does not exist or is not readable")
             continue
-        if not ASSERTION.search(COMMENT.sub("", content)):
+        if path.endswith(".py"):
+            found = PYTHON_ASSERTION.search(PYTHON_STRING_OR_COMMENT.sub('""', content))
+        else:
+            found = ASSERTION.search(COMMENT.sub("", content))
+        if not found:
             fail("tests", f"{path}: the file holds no assert, expect, should, t.Error or t.Fatal")
     for path in expect.get("product", []):
         try:

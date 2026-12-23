@@ -50,8 +50,8 @@ python3 <skill folder>/scripts/intake.py <repo root> [file ...]
 
 It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has four keys:
 
-- `languages`: a list of `{name, root, manifest}` for `rust` and `typescript`. The `manifest` is `null` when the root holds none.
-- `entries`: for each `[file ...]` argument, the language entry to load: `rust`, `typescript` or `general`. A path outside the repo root is a usage error (exit code 2).
+- `languages`: a list of `{name, root, manifest}` for `rust`, `typescript` and `python`. The `manifest` is `null` when the root holds none. The manifests of `python` are `pyproject.toml`, `setup.py` and `setup.cfg`.
+- `entries`: for each `[file ...]` argument, the language entry to load: `rust`, `typescript`, `python` or `general`. In a folder with manifests of two or more languages, the file extension decides. A path outside the repo root is a usage error (exit code 2).
 - `roles`: for each `[file ...]` argument, its role (see "File roles").
 - `facts`: for each listed language, the detected test facts. Each fact is `{value, status, source}`. The `status` is `detected`, `default` or `unknown`. The script always prints them. Use them when the rules file is missing or malformed.
 
@@ -76,6 +76,8 @@ The first role that applies wins:
 1. `support`: `conftest.py` ([pytest](https://docs.pytest.org/en/stable/reference/fixtures.html)), `setup.py` ([setuptools](https://setuptools.pypa.io/en/latest/userguide/quickstart.html)), `noxfile.py` ([nox](https://nox.thea.codes/en/stable/config.html)) or `*.config.<ext>`, in any folder.
 2. `test`: any of these:
    - The file fits the name-only rule of step 2 of the review flow.
+   - The file name matches `test*.py` and the file imports `unittest` ([unittest](https://docs.python.org/3/library/unittest.html)).
+   - The file fits the `python_files` setting of the pytest config of its Python root ([pytest](https://docs.pytest.org/en/stable/explanation/goodpractices.html)).
    - The file name matches `*.e2e.<ext>` or `*.cy.<ext>` ([Cypress](https://docs.cypress.io/app/core-concepts/writing-and-organizing-tests)).
    - The file fits a recorded pattern: a path fits a pattern by its form only. `<stem>` and `<ext>` stand for a non-empty text without a slash. `<dir>`, `<subdir>` and `<package>` stand for any folder path, also none. No product file has to exist.
    - The file has a product extension, and a path operand of a recorded group of an added kind names it or a folder above it, or is a glob that matches one of these.
@@ -91,6 +93,7 @@ The role from a command is read from the usual command forms of the known test t
 - [general.md](general.md): the always-loaded general file. It holds the rule catalogue, the rule text of each checked rule id, and three sections of rule text without an id (kinds of tests, test points, design topics).
 - [entries/rust.md](entries/rust.md): the Rust entry. It holds the Rust commands, the group selector table, the confirmed runner facts, the layout and path derivation, the library how-to, and the how-to and check details of each rule id.
 - [entries/typescript.md](entries/typescript.md): the TypeScript/Node entry (Vitest, Jest and `node:test` runners). It holds the command forms of each runner, the group selector tables, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to TypeScript.
+- [entries/python.md](entries/python.md): the Python entry (pytest, and `unittest` in a short section). It holds the commands, the group selector table, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to Python.
 - [setup.md](setup.md): the setup mode steps, the interview and the layout of the rules file.
 - [review.md](review.md): the review mode steps, the report contract and the fix flow.
 - [write.md](write.md): the write mode steps, the report contract and the rules for run results, sizes, libraries, test location and test wrong or product wrong.

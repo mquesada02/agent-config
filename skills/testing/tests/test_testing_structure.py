@@ -1602,5 +1602,51 @@ class TypeScriptEntryTest(unittest.TestCase):
         self.assertEqual(table_rows(["| 1 | a | b |", "| # | x |", "| 12 | z |"]), ["1", "12"])
 
 
+PYTHON_ENTRY = os.path.join(ENTRIES, "python.md")
+PYTHON_RULE_IDS = tuple(rule_id for rule_id in RULE_TEXT_IDS if rule_id not in ("RS-01", "TS-01"))
+
+
+class PythonEntryTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.isfile(PYTHON_ENTRY), "skills/testing/entries/python.md does not exist")
+        self.text = read(PYTHON_ENTRY)
+
+    def test_the_router_links_the_entry(self):
+        self.assertIn("entries/python.md", LINK.findall(read(SKILL_MD)))
+
+    def test_the_entry_has_the_seven_sections_in_order(self):
+        headings = [line for line in self.text.splitlines() if line.startswith("## ")]
+        self.assertEqual(tuple(headings), RUST_SECTIONS)
+
+    def test_the_entry_has_both_labels_for_each_rule_id_that_applies_and_no_other(self):
+        rules = section(self.text, "## Rules")
+        headings = [line[4:].strip() for line in rules if line.startswith("### ")]
+        self.assertEqual(sorted(headings), sorted(PYTHON_RULE_IDS))
+        for rule_id in PYTHON_RULE_IDS:
+            with self.subTest(rule_id):
+                body = subsection(rules, f"### {rule_id}")
+                for label in RUST_LABELS:
+                    self.assertIn(label, body)
+
+    def test_every_runner_fact_is_confirmed_with_a_link_or_unconfirmed_and_unused(self):
+        facts = [line[2:] for line in section(self.text, "## Runner facts") if line.startswith("- ")]
+        self.assertTrue(facts)
+        for body in facts:
+            with self.subTest(body[:60]):
+                self.assertTrue((body.startswith("Confirmed:") and "](https://" in body)
+                                or body.startswith("Unconfirmed, not used:"))
+
+    def test_every_library_bullet_with_a_tool_fact_links_its_source(self):
+        bullets = [line for line in section(self.text, "## Libraries") if line.startswith("- ")]
+        self.assertTrue(bullets)
+        for line in bullets:
+            with self.subTest(line[:60]):
+                self.assertIn("](https://", line)
+
+    def test_the_entry_holds_no_private_name(self):
+        for name in PRIVATE_NAMES:
+            self.assertNotIn(name, self.text.lower())
+
+
 if __name__ == "__main__":
     unittest.main()

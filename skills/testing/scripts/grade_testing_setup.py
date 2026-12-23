@@ -19,7 +19,7 @@ whatever intake.py reported), intake (exit code 0, rules.found, rules.error null
 outside allow_missing, no unknown_ids, no disabled_without_reason, no invalid_settings entry that
 the --before file did not have), set, unset, contains, absent,
 and with --before: settings (every leaf of the before settings that is not a set path is equal in
-the new file; a list is a leaf) and prose (every non-blank line outside the first toml block of the
+the new file; a list is a leaf, and an empty table only has to stay a table) and prose (every non-blank line outside the first toml block of the
 before file is a line outside that block in the new file). Every check except absent runs only
 when the intake check has passed.
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
@@ -200,7 +200,8 @@ def grade(repo, expect, before):
             if any(dotted == item or dotted.startswith(item + ".") for item in approved):
                 continue
             found, held = lookup(settings, dotted)
-            if not found or not same(held, value):
+            # A table may go into an empty table: an added language does that.
+            if not found or not (isinstance(held, dict) if value == {} else same(held, value)):
                 failures.append(f"FAIL settings: {dotted} was {value!r} and is {held if found else 'absent'!r}")
         kept = set(prose)
         for line in before_prose:

@@ -7,7 +7,7 @@ Prints {"rules": {...}, "detected": {...}}. "rules" is the check of docs/agents/
 "rules.invalid_settings" lists {path, message} for each invalid optional key of [[groups]] and
 [layout.<language>]; the key is dropped from "rules.settings".
 "detected" holds "languages" (name, root, manifest), "entries" (the language entry of each
-[file ...] argument: rust, typescript or general), "roles" (the role of each [file ...]
+[file ...] argument: rust, typescript, python or general), "roles" (the role of each [file ...]
 argument: support, test, product, interface or other) and "facts" (per language, each fact is
 {value, status, source}). The script reads files only: no network, no gh, no child process,
 and it never runs repo code. Needs Python 3.11 or newer (tomllib).
@@ -15,7 +15,9 @@ Exit code: 0 when the rules file was read (or does not exist), 1 when "rules.err
 is set (the JSON is still printed), 2 for a usage error (also a file outside the repo root).
 """
 import collections
+import configparser
 import datetime
+import fnmatch
 import glob
 import json
 import math
@@ -29,7 +31,7 @@ import tomllib
 SECTIONS = ("languages", "commands", "groups", "runner", "layout", "libraries")
 ARRAY_SECTIONS = ("languages", "groups")
 PER_LANGUAGE_SECTIONS = ("commands", "runner", "layout", "libraries")
-LANGUAGES = ("rust", "typescript")
+LANGUAGES = ("rust", "typescript", "python")
 CATALOG = {
     "ASSERT-01": "critical",
     "ASSERT-02": "critical",
@@ -363,11 +365,15 @@ def read_rules(repo, fallback=()):
     return result(True, settings, missing, without_reason, unknown, invalid=invalid)
 
 
-SKIP_DIRS = frozenset((".git", "node_modules", "target", "dist"))
-KIND = {"rust": "Cargo.toml", "typescript": "package.json"}
-MANIFESTS = (("Cargo.toml", "rust"), ("package.json", "typescript"))
+SKIP_DIRS = frozenset((".git", "node_modules", "target", "dist", ".venv", "venv", ".tox", "__pycache__"))
+# The manifests of each language. The first one that a root holds is its manifest.
+KIND = {
+    "rust": ("Cargo.toml",), "typescript": ("package.json",),
+    "python": ("pyproject.toml", "setup.py", "setup.cfg"),
+}
+MANIFESTS = tuple((manifest, language) for language, manifests in KIND.items() for manifest in manifests)
 OTHER_MANIFESTS = (
-    "go.mod", "pyproject.toml", "setup.py", "pom.xml", "build.gradle", "build.gradle.kts",
+    "go.mod", "pom.xml", "build.gradle", "build.gradle.kts",
     "Gemfile", "composer.json", "mix.exs", "Package.swift",
 )
 TEST_FILE = re.compile(r"\.(?:test|spec)\.(?:js|ts|jsx|tsx|mjs|cjs|mts|cts)$")
@@ -477,11 +483,11 @@ def parts_of(current, base):
 
 def find_manifests(repo):
     """The folders (relative, shallowest first, then alphabetical) that hold a manifest."""
-    found = {"rust": [], "typescript": []}
+    found = {language: [] for language in LANGUAGES}
     for current, _, names in walk(repo):
         rel = "/".join(parts_of(current, repo)) or "."
-        for manifest, language in MANIFESTS:
-            if manifest in names:
+        for language, manifests_of in KIND.items():
+            if any(manifest in names for manifest in manifests_of):
                 found[language].append(rel)
     for folders in found.values():
         folders.sort(key=lambda rel: (root_length(rel), rel))
@@ -510,9 +516,9 @@ def list_languages(repo, entries, manifests):
         root = roots[0] if roots else (manifests[name][0] if manifests[name] else None)
         if root is None:
             continue
-        manifest = posixpath.normpath(posixpath.join(root, KIND[name]))
-        present = os.path.isfile(os.path.join(repo, manifest))
-        languages.append({"name": name, "root": root, "manifest": manifest if present else None})
+        paths = (posixpath.normpath(posixpath.join(root, manifest)) for manifest in KIND[name])
+        manifest = next((path for path in paths if os.path.isfile(os.path.join(repo, path))), None)
+        languages.append({"name": name, "root": root, "manifest": manifest})
     return languages
 
 
@@ -520,6 +526,8 @@ def extension_language(rel):
     extension = posixpath.splitext(rel)[1]
     if extension == ".rs":
         return "rust"
+    if extension == ".py":
+        return "python"
     return "typescript" if extension in TS_EXTENSIONS else "general"
 
 
@@ -540,7 +548,7 @@ def route(repo, entries, rel):
     while True:
         here = os.path.join(repo, folder)
         known = {name for manifest, name in MANIFESTS if os.path.isfile(os.path.join(here, manifest))}
-        if len(known) == 2:
+        if len(known) >= 2:
             return extension_language(rel)
         if known:
             return known.pop()
@@ -923,6 +931,227 @@ def typescript_facts(repo, root):
     }
 
 
+PYTEST_KEYS = ("addopts", "testpaths", "python_files", "markers", "pythonpath")
+PYTHON_LOCKFILES = (("uv.lock", "uv"), ("poetry.lock", "poetry"))
+PYTHON_FILE_PATTERNS = {"pytest": ["test_*.py", "*_test.py"], "unittest": ["test*.py"]}
+REQUIREMENT_NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def ini_section(path, name):
+    """(the section of an ini file or None, whether the file could be read)."""
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    text = read_text(path)
+    if text is None:
+        return None, False
+    try:
+        parser.read_string(text)
+    except configparser.Error:
+        return None, False
+    return (dict(parser[name]) if parser.has_section(name) else None), True
+
+
+def pytest_config(base):
+    """(file name, its pytest table, problem text) of the first config file that applies. The
+    name is None when no file applies. The order is the one of pytest: files are not merged."""
+    for name in ("pytest.toml", ".pytest.toml"):
+        data, state = load(os.path.join(base, name), tomllib.loads)
+        if state != "missing":
+            table = data.get("pytest") if state == "ok" else None
+            problem = None if state == "ok" else f"{name} is not valid TOML"
+            return name, table if isinstance(table, dict) else {}, problem
+    for name in ("pytest.ini", ".pytest.ini"):
+        path = os.path.join(base, name)
+        if os.path.isfile(path):
+            table, readable = ini_section(path, "pytest")
+            return name, table or {}, None if readable else f"{name} is not a readable ini file"
+    data, state = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
+    if state == "invalid":
+        return "pyproject.toml", {}, "pyproject.toml is not valid TOML"
+    tool = data.get("tool") if state == "ok" else None
+    table = tool.get("pytest") if isinstance(tool, dict) else None
+    if isinstance(table, dict):
+        options = table.get("ini_options")
+        return "pyproject.toml", options if isinstance(options, dict) else table, None
+    for name, section in (("tox.ini", "pytest"), ("setup.cfg", "tool:pytest")):
+        path = os.path.join(base, name)
+        if not os.path.isfile(path):
+            continue
+        table, readable = ini_section(path, section)
+        if table is not None:
+            return name, table, None
+        # A file that configparser refuses counts only when it names the pytest section.
+        if not readable and f"[{section}]" in (read_text(path) or ""):
+            return name, {}, f"{name} is not a readable ini file"
+    return None, {}, None
+
+
+def pytest_value(key, value):
+    """The value of a pytest setting as one text (addopts) or a list of texts, else None. An ini
+    file holds a text where a TOML file holds a list."""
+    if isinstance(value, list):
+        if not all(isinstance(item, str) for item in value):
+            return None
+        return shlex.join(value) if key == "addopts" else value
+    if not isinstance(value, str):
+        return None
+    if key == "addopts":
+        return " ".join(value.split())
+    if key == "markers":
+        return [line.strip() for line in value.splitlines() if line.strip()]
+    return value.split()
+
+
+def requirement_names(items):
+    """The normalized package names of a list of requirement texts."""
+    names = set()
+    for item in items if isinstance(items, list) else []:
+        match = REQUIREMENT_NAME.match(item) if isinstance(item, str) else None
+        if match:
+            names.add(re.sub(r"[._]+", "-", match.group(1)).lower())
+    return names
+
+
+def table_of(data, *keys):
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def python_dependencies(base):
+    """The dependency names of pyproject.toml, setup.cfg and each requirements*.txt file of a
+    language root. setup.py is code and is not read."""
+    data, _ = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
+    data = data or {}
+    lists = [table_of(data, "project").get("dependencies"), table_of(data, "tool", "uv").get("dev-dependencies")]
+    lists += table_of(data, "project", "optional-dependencies").values()
+    lists += table_of(data, "dependency-groups").values()
+    poetry = table_of(data, "tool", "poetry")
+    tables = [table_of(poetry, "dependencies"), table_of(poetry, "dev-dependencies")]
+    tables += [table_of(group, "dependencies") for group in table_of(poetry, "group").values()]
+    lists += [list(table) for table in tables]
+    path = os.path.join(base, "setup.cfg")
+    if os.path.isfile(path):
+        options, _ = ini_section(path, "options")
+        extras, _ = ini_section(path, "options.extras_require")
+        texts = [(options or {}).get("install_requires", ""), (options or {}).get("tests_require", "")]
+        lists += [text.splitlines() for text in [*texts, *(extras or {}).values()]]
+    for path in sorted(glob.glob(os.path.join(glob.escape(base), "requirements*.txt"))):
+        lists.append((read_text(path) or "").splitlines())
+    names = set()
+    for items in lists:
+        names |= requirement_names(items)
+    return names
+
+
+def fits_python_files(path, patterns):
+    """Whether a path fits a python_files glob: the name, or the path for a glob with a slash."""
+    return any(
+        fnmatch.fnmatchcase("/" + path, "*/" + pattern) if "/" in pattern
+        else fnmatch.fnmatchcase(posixpath.basename(path), pattern)
+        for pattern in patterns
+    )
+
+
+def python_code(path):
+    """The source of a Python file without its strings and comments."""
+    return PYTHON_STRING_OR_COMMENT.sub('""', read_text(path) or "")
+
+
+def scan_python(base, patterns):
+    """(first path segments of the test files, the conftest.py files, a test file imports pytest,
+    a test file uses unittest.TestCase)."""
+    tops, setup, pytest_import, test_case = set(), [], False, False
+    for current, _, names in walk(base):
+        parts = parts_of(current, base)
+        for name in names:
+            rel = "/".join([*parts, name])
+            if name == "conftest.py":
+                setup.append(rel)
+                continue
+            if not name.endswith(".py"):
+                continue
+            is_test = fits_python_files(rel, patterns)
+            if is_test:
+                tops.add(parts[0] if parts else ".")
+            if is_test or name.startswith("test") or any(part in TEST_FOLDERS for part in parts):
+                code = python_code(os.path.join(current, name))
+                pytest_import = pytest_import or bool(PYTEST_IMPORT.search(code))
+                test_case = test_case or bool(TEST_CASE_USE.search(code))
+    return sorted(tops), setup, pytest_import, test_case
+
+
+def python_facts(repo, root):
+    base = os.path.join(repo, root)
+    config, table, problem = pytest_config(base)
+    config_facts = {}
+    for key in PYTEST_KEYS:
+        value = pytest_value(key, table[key]) if key in table else None
+        if problem:
+            config_facts[key] = fact(None, "unknown", problem)
+        elif value is not None:
+            config_facts[key] = fact(value, "detected", config)
+        else:
+            why = f"{config} sets no {key}" if config else "no pytest config file"
+            config_facts[key] = fact(None, "default", why)
+    patterns = config_facts["python_files"]["value"] or PYTHON_FILE_PATTERNS["pytest"]
+    test_paths, setup_files, pytest_import, test_case = scan_python(base, patterns)
+    deps = python_dependencies(base)
+
+    manager = None
+    for lockfile, name in PYTHON_LOCKFILES:
+        if any(os.path.isfile(os.path.join(folder, lockfile)) for folder in unique((base, repo))):
+            manager = fact(name, "detected", lockfile)
+            break
+    manager = manager or fact(None, "default", "no uv.lock and no poetry.lock")
+    prefix = f"{manager['value']} run " if manager["value"] else ""
+
+    if "pytest" in deps or config or pytest_import:
+        runner_name = "pytest"
+    else:
+        runner_name = "unittest" if test_case else None
+    if runner_name:
+        source = "pytest dependency, pytest config or test files"
+        runner = fact(runner_name, "detected", source)
+        command = "pytest" if runner_name == "pytest" else "python -m unittest"
+        xdist = runner_name == "pytest" and "pytest-xdist" in deps
+        commands = {
+            "test": fact(prefix + command, "detected", source),
+            "worker_flag": fact("-n" if xdist else None, "default",
+                                "flag of pytest-xdist" if xdist else "no pytest-xdist dependency"),
+            "changed": fact(None, "default", f"{runner_name} has no changed-files command"),
+        }
+        if runner_name == "pytest" and config_facts["python_files"]["status"] == "detected":
+            file_pattern = fact(patterns, "detected", config)
+        else:
+            file_pattern = fact(PYTHON_FILE_PATTERNS[runner_name], "default",
+                                "default test file patterns of the runner")
+    else:
+        why = "no pytest dependency, config or import and no unittest.TestCase"
+        runner = fact(None, "unknown", why)
+        commands = {key: fact(None, "unknown", why) for key in ("test", "worker_flag", "changed")}
+        file_pattern = fact(None, "unknown", why)
+
+    source = "dependency lists"
+    snapshot = fact("syrupy" if "syrupy" in deps else None, "detected", source)
+    library = {
+        "property": fact("hypothesis" if "hypothesis" in deps else None, "detected", source),
+        "snapshot": snapshot,
+        "fakes": fact(sorted({"freezegun", "time-machine"} & deps), "detected", source),
+        "async": fact("pytest-asyncio" if "pytest-asyncio" in deps else None, "detected", source),
+        "commit_regressions": fact(None, "default", "Hypothesis keeps its examples in a local folder"),
+        "commit_snapshots": commit_fact(snapshot, repo, root, ("__snapshots__", "*.ambr")),
+    }
+    layout = {
+        "test_paths": fact(test_paths, "detected", "test files under the language root"),
+        "file_pattern": file_pattern,
+        "setup_files": fact(setup_files, "detected", "conftest.py files under the language root"),
+    }
+    return {
+        "commands": commands, "runner": {"name": runner, "package_manager": manager, **config_facts},
+        "layout": layout, "libraries": library, "groups": groups_fact(), "limits": limits_facts(),
+    }
+
+
 SUPPORT_NAMES = ("conftest.py", "setup.py", "noxfile.py")
 CONFIG_NAME = re.compile(r".\.config\.[^.]+$")
 TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]+)$")
@@ -935,9 +1164,21 @@ SCRIPT_TOKEN = re.compile(
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.DOTALL)
 PYTHON_STRING_OR_COMMENT = re.compile(
     r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL)
-LOCUST_IMPORT = re.compile(
-    r"(?:^|[;:])[ \t]*(?:from[ \t]+locust(?:\.\w+)*[ \t]+import\b"
-    r"|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*locust\b)", re.MULTILINE)
+
+
+def python_import(module):
+    """A statement that imports the module or a part of it."""
+    return re.compile(
+        rf"(?:^|[;:])[ \t]*(?:from[ \t]+{module}(?:\.\w+)*[ \t]+import\b"
+        rf"|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*{module}\b)", re.MULTILINE)
+
+
+LOCUST_IMPORT = python_import("locust")
+PYTEST_IMPORT = python_import("pytest")
+UNITTEST_IMPORT = python_import("unittest")
+TEST_CASE_USE = re.compile(
+    r"\bunittest[ \t]*\.[ \t]*(?:IsolatedAsyncio)?TestCase\b"
+    r"|\bfrom[ \t]+unittest[ \t]+import\b[^\n]*\b(?:IsolatedAsyncio)?TestCase\b")
 OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
 # The test tools whose words after the tool name can name test files. Cargo selects by name, not by path.
 PATH_TOOLS = (
@@ -968,8 +1209,7 @@ PLACE_IN_FILE = re.compile(r"(\.\w+)(::.*|(:\d+)+)$")
 def imports_test_module(path, extension):
     """Whether the file imports a module that only tests use."""
     if extension == ".py":
-        code = PYTHON_STRING_OR_COMMENT.sub('""', read_text(path) or "")
-        return bool(LOCUST_IMPORT.search(code))
+        return bool(LOCUST_IMPORT.search(python_code(path)))
     if not SCRIPT_FILE.search(path):
         return False
     return any(token.group("import") for token in SCRIPT_TOKEN.finditer(read_text(path) or ""))
@@ -1155,7 +1395,7 @@ def recorded_tests(settings, languages):
     return patterns, operands
 
 
-def role(repo, patterns, operands, rel):
+def role(repo, patterns, operands, python_files, rel):
     """The role of a file. The first that applies wins."""
     path = os.path.join(repo, rel)
     parts = rel.split("/")
@@ -1168,6 +1408,13 @@ def role(repo, patterns, operands, rel):
         inside = under(root, rel)
         if inside is not None and fits(inside, pattern):
             return "test"
+    if extension == ".py":
+        if name.startswith("test") and UNITTEST_IMPORT.search(python_code(path)):
+            return "test"
+        for root, globs in python_files:
+            inside = under(root, rel)
+            if inside is not None and fits_python_files(inside, globs):
+                return "test"
     product = extension in PRODUCT_EXTENSIONS
     if product and any(names_file(operand, rel) for operand in operands):
         return "test"
@@ -1181,13 +1428,18 @@ def role(repo, patterns, operands, rel):
 def detect(repo, rules, scoped, manifests):
     entries = rules_entries(rules)
     languages = list_languages(repo, entries, manifests)
-    build = {"rust": rust_facts, "typescript": typescript_facts}
+    build = {"rust": rust_facts, "typescript": typescript_facts, "python": python_facts}
     patterns, operands = recorded_tests(rules["settings"], languages)
+    facts = {item["name"]: build[item["name"]](repo, item["root"]) for item in languages}
+    python_files = [
+        (item["root"], facts["python"]["runner"]["python_files"]["value"] or [])
+        for item in languages if item["name"] == "python"
+    ]
     return {
         "languages": languages,
         "entries": {text: route(repo, entries, rel) for text, rel in scoped},
-        "roles": {text: role(repo, patterns, operands, rel) for text, rel in scoped},
-        "facts": {item["name"]: build[item["name"]](repo, item["root"]) for item in languages},
+        "roles": {text: role(repo, patterns, operands, python_files, rel) for text, rel in scoped},
+        "facts": facts,
     }
 
 
