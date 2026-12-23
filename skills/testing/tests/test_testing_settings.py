@@ -209,6 +209,7 @@ class InvalidPatternTest(Base):
             "../tests/<stem>.ts", "<dir>/<stem>.<ext>", "<stem>.<ext>", "<dir>/<stem>.ts",
             "src/<subdir>/<stem>.<ext>", "<package>/src/<stem>.<ext>", "src/<stem>.<ext>", "./<dir>/<stem>.<ext>",
             "lib/<stem>.<ext>", "app/<stem>.ts", "src/api/<stem>.<ext>", "spec/<stem>.<ext>",
+            "<dir><stem>.<ext>", "<subdir><stem>.<ext>", "<package><stem>.ts", "<stem>.<ext><dir>", "<stem><ext>",
         )
         for pattern in cases:
             with self.subTest(pattern=pattern):

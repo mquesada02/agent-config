@@ -173,7 +173,6 @@ TIMEOUT_KEY = "ready_timeout_s"
 PRODUCT_EXTENSIONS = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py")
 PLACEHOLDERS = ("stem", "ext", "dir", "subdir", "package")
 PLACEHOLDER = re.compile(r"<([^<>/]*)>")
-# The kinds whose default path in Rust does not have the extension of the product file.
 # The kinds whose Rust test file is no .rs file, with the extension that <ext> stands for.
 RUST_OTHER_EXTENSION = {"e2e-browser": "ts", "load": "js"}
 TEST_FOLDERS = ("test", "tests", "__tests__")
@@ -256,8 +255,9 @@ def gives_product_file(pattern, language, kind):
         return False
     bare = [f"<stem>{extension}" for extension in PRODUCT_EXTENSIONS if extension_language("p" + extension) == language]
     if not (language == "rust" and kind in RUST_OTHER_EXTENSION):
-        bare.append("<stem>.<ext>")
-    return name in bare
+        bare += ["<stem>.<ext>", "<stem><ext>"]
+    # A folder placeholder that is empty is dropped, so it does not tell a test file from the product file.
+    return re.sub(r"<(?:dir|subdir|package)>", "", name) in bare
 
 
 def pattern_problem(pattern, language, kind):
