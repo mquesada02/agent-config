@@ -74,7 +74,9 @@ other hook scripts, and `skills/synced/` (skills that claude.ai syncs).
      installer creates the `hooks/cbm-*` scripts that `settings.json` runs.
    - Node.js and the `ccstatusline` package (`npm install -g ccstatusline`),
      for the status line.
-   - Python 3.8 or newer (`python3`), for the `.py` scripts in `hooks/`.
+   - Python (`python3`). The runtime scripts in `hooks/` (the hooks and their
+     commands, not the tests) need 3.11 or newer. The tests
+     (`python3 scripts/run-tests.py`) need 3.11 or newer too.
    - bash 4.4 or newer, git 2.32 or newer, `tar`, `grep`, `awk` and GNU coreutils
      (for `sort -V`). The hooks and the update script use them.
 4. Start Claude Code and run `/plugin` to install any plugin from
