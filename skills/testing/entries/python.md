@@ -50,7 +50,8 @@ The single-run form is `python -m unittest`. It has no config file, no marker an
 - Selection: a dotted module (`tests.test_price`), class or method name, or a file path, selects those tests. `discover -s <start> -p <pattern> -t <top>` selects the files below the start folder. `-k <pattern>` filters by name.
 - Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files in packages below the start folder), file path or module operands, and `discover` with `-s` (and no `-p`). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
 - Exit codes: 0 is a pass, 1 is a failure or an error, and 5 means that no test ran and none was skipped (Python 3.12). A run with each test skipped exits 0. Exit code 5 is `not run (no test collected)`.
-- A test folder with no `__init__.py`, below the start folder, is not discovered. Write then names that folder in the Reason cell of each test case that it puts there: `python -m unittest` does not run the file until the folder holds `__init__.py`.\n- Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration.
+- A test folder with no `__init__.py`, below the start folder, is not discovered. Write then names that folder in the Reason cell of each test case that it puts there: `python -m unittest` does not run the file until the folder holds `__init__.py`.
+- Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration.
 - List command: none.
 
 ## Runner facts

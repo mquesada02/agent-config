@@ -1561,9 +1561,11 @@ class TypeScriptEntryTest(unittest.TestCase):
             folder = os.path.join(EVALS, name, "graders")
             for file in os.listdir(folder):
                 text = read(os.path.join(folder, file))
-                found = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE)
-                if "type: regex" in text and found:
-                    with self.subTest(case=name, file=file):
+                with self.subTest(case=name, file=file):
+                    self.assertTrue(text.startswith("---\n"), "the grader has no frontmatter")
+                    if "\ntype: regex\n" in text:
+                        found = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE)
+                        self.assertIsNotNone(found, "the regex grader has no pattern line")
                         self.assertIsNone(re.search(found.group(1), "", re.MULTILINE))
 
     def test_the_python_rerun_case_has_the_graders_of_its_siblings(self):
