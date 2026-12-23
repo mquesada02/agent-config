@@ -24,6 +24,7 @@ Trial setup: Python 3.12.3 in a fresh venv, no global install. pytest 9.2.0, pyt
 - The docs describe exit 2 only as "interrupted by the user". The trial shows collection errors use it too. FACT [1] trial
 - `--collect-only` / `--co` lists node ids and runs nothing. With `-q` it prints one id per line, useful for a "what would this group select" check. `--collect-only` on a file outside the pattern collects nothing from it unless the file is named. FACT trial [10]
 - `--lf` reruns last failures; `-x` stops at the first failure; `--maxfail=N` stops after N. FACT trial (help text)
+- Trial: after a run with one failed test, `--collect-only --verbosity=-1` listed fewer tests with `--lf`, `--sw`, `--stepwise`, `--sw-skip` or `--stepwise-skip`, on the command line or in `addopts`; `-o addopts=""` gave the full list again. It listed every test with `--ff`, `--nf`, `-x`, `--maxfail=1`, `--sw-reset` and `--stepwise-reset`. FACT trial
 - unittest: `python -m unittest` is discovery. Exit 0 ok, 1 failure or error, 5 "no tests were run or skipped". Trial on 3.12: `discover -s <empty folder>` printed "NO TESTS RAN", exit 5; `-k zzz` exit 5; a module name that does not import exits 1 with an error count (not 4). FACT [11] trial
 - Trial on 3.12: `discover -k test_price.` with a broken `test_other.py` still ran the failed import of `test_other.py` as an error and exited 1. FACT trial
 - INFERENCE: for a single-run command in the rules file, `pytest` (or the project wrapper) is enough; `python -m unittest` needs no flag for a single run.

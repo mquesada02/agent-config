@@ -1797,6 +1797,15 @@ class SetupExpectTest(unittest.TestCase):
         for flag in ("`--lf`", "`--last-failed`"):
             self.assertIn(flag, line.split("and add")[0])
 
+    def test_the_list_command_names_each_option_that_leaves_tests_out(self):
+        line = next(line for line in self.python_entry().splitlines() if line.startswith("- List command, for"))
+        removed, kept = line.split("and add", 1)
+        for flag in ("`--sw`", "`--stepwise`", "`--sw-skip`", "`--stepwise-skip`"):
+            self.assertIn(flag, removed)
+        for part in ('`-o addopts="<the other options of addopts>"`', "`--ff`", "`--nf`", "`--deselect`",
+                     "how-to/cache.html", "docs/research/testing-python.md"):
+            self.assertIn(part, kept)
+
 
 if __name__ == "__main__":
     unittest.main()
