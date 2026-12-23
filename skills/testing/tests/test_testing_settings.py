@@ -389,6 +389,81 @@ class RoleTest(Base):
             "e2e/c.jsx": ("import http from 'k6/http'\n", "test"),
         })
 
+    def assert_operands(self, expected):
+        for command, operands in expected.items():
+            with self.subTest(command=command):
+                self.assertEqual(intake.path_operands(command), operands)
+
+    def test_a_regex_literal_with_a_backtick_hides_no_import(self):
+        tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
+        self.assert_roles({
+            "src/a.ts": ("const re = /`/" + tail, "test"),
+            "src/b.ts": ("f(/[/`]/g)" + tail, "test"),
+            "src/c.ts": ("const g = () => /\\/`/" + tail, "test"),
+            "src/d.ts": ("function f() { return /`/ }" + tail, "test"),
+            "src/e.ts": ("const q = a / b / c" + tail, "test"),
+            "src/f.ts": ("// a /` b\n/* /` */" + tail, "test"),
+            "src/g.ts": ("const q = a / b\nconst t = `\nimport http from 'k6/http'\n`\n", "product"),
+        })
+
+    def test_a_cd_in_a_subshell_ends_at_its_closing_parenthesis(self):
+        self.assert_operands({
+            "(cd web && npx vitest run src) && npx vitest run tests": ["web/src", "tests"],
+            "((cd web) && npx vitest run a)&&npx vitest run b": ["a", "b"],
+            "cd web && (npx vitest run a) && npx vitest run b": ["web/a", "web/b"],
+        })
+
+    def test_the_words_of_an_install_command_are_no_operands(self):
+        self.assert_operands({
+            "npm install vitest lodash && npx vitest run tests": ["tests"],
+            "pip install pytest requests && pytest tests": ["tests"],
+            "npm --prefix web isntall vitest lodash": [],
+            "pnpm add -D vitest lodash && pnpm i jest lodash": [],
+            "yarn add vitest lodash && yarn workspace web add jest lodash": [],
+            "bun a vitest lodash && bun i jest lodash": [],
+            "uv add pytest requests && uv pip install pytest requests": [],
+            "python -m pip install pytest requests && poetry add pytest requests": [],
+            "npm run i -- tests": ["tests"],
+        })
+
+    def test_an_empty_quoted_word_ends_no_command(self):
+        self.assert_operands({"pytest '' tests": ["tests"], "pytest -k '' tests/unit": ["tests/unit"]})
+
+    def test_the_source_files_of_a_related_run_are_no_operands(self):
+        self.assert_operands({
+            "npx vitest related src/a.ts --run": [],
+            "npx jest --findRelatedTests src/a.ts": [],
+            "pytest related": ["related"],
+        })
+        text = group(kind="e2e-browser", command="npx jest --findRelatedTests src/a.ts")
+        self.assert_roles({"src/a.ts": ("", "product")}, replace={"groups": text})
+
+    def test_pushd_and_a_folder_flag_move_the_operands(self):
+        self.assert_operands({
+            "pushd web && npx vitest run src && popd": ["web/src"],
+            "npm --prefix web test -- src": ["web/src"],
+            "npm test --prefix=web -- src": ["web/src"],
+            "pnpm -C web exec vitest run src": ["web/src"],
+            "pnpm --dir=web exec vitest run src": ["web/src"],
+            "yarn --cwd web vitest run src": ["web/src"],
+            "pushd web && popd && npx vitest run src": ["src"],
+            "npm --prefix web test -- a && npx vitest run b": ["web/a", "b"],
+            "npx vitest run --dir web src": ["src"],
+        })
+
+    def test_a_type_only_import_gives_no_role(self):
+        module = "'@playwright/test'\n"
+        self.assert_roles({
+            "src/a.ts": ("import type { Page } from " + module, "product"),
+            "src/b.ts": ("import type {\n  Page,\n} from " + module, "product"),
+            "src/c.ts": ("import type * as pw from " + module, "product"),
+            "src/d.ts": ("import type Page from " + module, "product"),
+            "src/e.ts": ("export type { Page } from " + module, "product"),
+            "src/f.ts": ("import { type Page, test } from " + module, "test"),
+            "src/g.ts": ("import type { Page } from " + module + "import { test } from " + module, "test"),
+            "src/h.ts": ("import type from 'k6'\n", "test"),
+        })
+
     def test_a_locust_import_after_another_statement(self):
         self.assert_roles({
             "perf/a.py": ("import os as o, locust\n", "test"),
