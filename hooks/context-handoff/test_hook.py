@@ -1050,6 +1050,11 @@ class InstructionTest(HookTestCase):
                       " the Task ID, the Dispatch ID, and your coordinator's terminal handle."
                       " If a value contains a single quote or a control character, do not run the command; tell the user.", reason)
 
+    def test_a_preamble_with_no_coordinator_handle_has_a_rule(self):
+        reason = self.reason()
+        self.assertIn(" If your preamble names no coordinator handle, pass `''` as the fourth word. Do not guess a handle and do not ask for one.", reason)
+        self.assertIn("coordinator handle). If the preamble names no coordinator handle, write \"none in the preamble\" for it", reason)
+
     def test_the_worker_block_allows_one_ask_to_the_coordinator_after_a_failed_launch(self):
         reason = self.reason()
         text = ("A worker only: if the launcher prints a line that starts with `failed` or `escalation-failed`, step 1 allows one more Orca call: the `ask` command of your preamble,"

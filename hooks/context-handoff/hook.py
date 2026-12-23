@@ -64,7 +64,7 @@ STATE_CORE = """
    Write unknown for a field that you do not know. Run no command to find it: step 1 allows no other Bash command."""
 WORKER_STATE_BLOCK = """
    A worker adds these fields after the core fields, one per line, in this order:
-   - the injected Orca preamble, copied exactly (terminal handle, Task ID, Dispatch ID, `ask` command, coordinator handle)
+   - the injected Orca preamble, copied exactly (terminal handle, Task ID, Dispatch ID, `ask` command, coordinator handle). If the preamble names no coordinator handle, write "none in the preamble" for it
    - any ask that waits for an answer, with its message ID, or none
    - asks answered but not yet acted on: each with its message ID and the answer copied word for word, or none
    Write unknown for a field of this list that you do not know; run no command to find it.
@@ -115,6 +115,7 @@ WORKER_ROLE_BLOCK = (
     " For an Orca worker (a session that Orca dispatched under a Task, with an injected preamble), the role is `worker`: replace the word ROLE_SLOT with"
     " `worker` and then four more words copied from the preamble, in this order and each in single quotes: your own terminal handle (the `--from` value),"
     " the Task ID, the Dispatch ID, and your coordinator's terminal handle. If a value contains a single quote or a control character, do not run the command; tell the user."
+    " If your preamble names no coordinator handle, pass `''` as the fourth word. Do not guess a handle and do not ask for one."
 )  # appended to step 4, after the coordinator block
 WORKER_FAILURE_BLOCK = (
     " A worker only: if the launcher prints a line that starts with `failed` or `escalation-failed`, step 1 allows one more Orca call: the `ask` command of your preamble,"

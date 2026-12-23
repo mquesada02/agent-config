@@ -1404,6 +1404,25 @@ class WorkerSuccessTest(WorkerTestCase):
             f" for a dispatch; the handoff file is at {self.quoted_handoff}. For coordinator {COORDINATOR}, run: {self.commands(NEW_HANDLE)}",
         )
 
+    def test_an_empty_coordinator_handle_starts_the_successor_and_escalates(self):
+        status, text = self.launch(self.worker_arguments(coordinator_handle=""))
+        self.assertEqual((status, text), ("ok", f"context handoff done: successor {NEW_HANDLE}"))
+        call = self.call("orchestration send")
+        self.assertNotIn("--to", call["argv"])
+        self.assertEqual(
+            self.option(call, "--body"),
+            f"Worker {OLD_HANDLE} (Task {TASK}, Dispatch {DISPATCH}) reached 40% of its context. Its successor {NEW_HANDLE} waits in terminal {NEW_HANDLE}"
+            f" for a dispatch; the handoff file is at {self.quoted_handoff}. For the coordinator, run: {self.commands(NEW_HANDLE)}",
+        )
+        self.assertEqual(self.read("manual"), self.worker_manual_text().replace(f"tell coordinator {COORDINATOR}:", "tell the coordinator:"))
+
+    def test_a_wrong_coordinator_handle_is_refused(self):
+        for value in ("term coord", " ", "coord;x"):
+            with self.subTest(value=value):
+                status, text = self.launch(self.worker_arguments(coordinator_handle=value))
+                self.assertEqual((status, text), ("failed", "successor failed: invalid arguments: coordinator_handle is not valid"))
+                self.assertEqual(self.names(), [])
+
     def test_the_handoff_path_is_quoted_whole_in_the_worker_texts(self):
         parent = self.use_odd_handoff_folder()
         self.assertEqual(self.worker_launch(TMPDIR=parent)[0], "ok")
@@ -1776,6 +1795,8 @@ class WorkerArgumentsTest(WorkerTestCase):
     def test_bad_values(self):
         for name in WORKER_NAMES:
             for bad in ("-lead", "a b", "a;b", "a\nb", "a\u2028b", "a\u2029b", "a\x85b", "", "x/y"):
+                if bad == "" and name == "coordinator_handle":
+                    continue  # allowed: a preamble may name no coordinator handle
                 with self.subTest(name=name, bad=bad):
                     status, text = self.launch(self.worker_arguments(**{name: bad}))
                     self.assertEqual(status, "failed")
