@@ -597,6 +597,65 @@ class S9RunnerTest(S9Case):
     def test_a_flag_followed_by_another_flag_fails(self):
         self.assert_flagged(["pytest -n --verbose", "go test -p -v"])
 
+    AUTO_FORMS = ("-n auto", "-nauto", "--numprocesses=auto", "-n logical")
+    CAP = "PYTEST_XDIST_AUTO_NUM_WORKERS"
+
+    @staticmethod
+    def with_bash_c(commands):
+        return commands + ["bash -c " + shlex.quote(command) for command in commands]
+
+    def test_a_capped_auto_passes(self):
+        commands = []
+        for form in self.AUTO_FORMS:
+            commands += [f"pytest {form} --maxprocesses=2", f"pytest --maxprocesses 1 {form}", f"{self.CAP}=2 pytest {form}",
+                         f"{self.CAP}=0 python3 -m pytest {form}", f"env {self.CAP}=1 py.test {form}"]
+        self.assert_clean(self.with_bash_c(commands))
+
+    def test_one_good_cap_of_the_two_is_enough(self):
+        # xdist takes the lower of the two, and 0 for --maxprocesses is no cap
+        self.assert_clean([f"{self.CAP}=2 pytest -n auto --maxprocesses=8", f"{self.CAP}=2 pytest -n auto --maxprocesses=0",
+                           f"{self.CAP}=8 pytest -n auto --maxprocesses=2"])
+
+    def test_the_env_cap_counts_when_pytest_starts_on_the_same_machine(self):
+        launches = ("pytest", ".venv/bin/pytest", "python -m pytest", ".venv/bin/python3.12 -m pytest", "uv run pytest",
+                    "uv run python -m pytest", "timeout 600 pytest", "timeout 10m python3 -m pytest", "env A=1 pytest", "A='x y' pytest")
+        self.assert_clean([f"{self.CAP}=2 {launch} -n auto" for launch in launches] + [f"time {self.CAP}=2 pytest -n auto"])
+
+    def test_the_env_cap_does_not_count_behind_any_other_word(self):
+        launches = ("docker compose exec app pytest", f"docker compose exec -e {self.CAP}=2 app pytest", "docker run image pytest",
+                    "ssh host pytest", "kubectl exec pod -- pytest",
+                    "sudo pytest", "env -i pytest", "uv run --with x pytest", "python3 run.py pytest", "timeout -k 5 600 pytest")
+        self.assert_flagged(self.with_bash_c([f"{self.CAP}=2 {launch} -n auto" for launch in launches]))
+
+    def test_maxprocesses_counts_behind_any_launcher(self):
+        self.assert_clean(["docker compose exec app pytest -n auto --maxprocesses=2"])
+
+    def test_maxprocesses_also_caps_a_number(self):
+        self.assert_clean(self.with_bash_c(["pytest -n 8 --maxprocesses=2", "pytest --numprocesses=16 --maxprocesses 2"]))
+
+    def test_a_number_with_a_bad_maxprocesses_fails(self):
+        caps = ("--maxprocesses=3", "--maxprocesses 0", "--maxprocesses=$CAP", "--maxprocesses=", "--maxprocesses",
+                "--maxprocesses=2 --maxprocesses=8")
+        self.assert_flagged(self.with_bash_c([f"pytest -n 8 {cap}" for cap in caps]))
+
+    def test_an_auto_without_a_cap_fails(self):
+        commands = []
+        for form in self.AUTO_FORMS:
+            commands += [f"pytest {form}", f"pytest {form} --maxprocesses=3", f"pytest {form} --maxprocesses 0",
+                         f"pytest {form} --maxprocesses=$CAP", f"pytest {form} --maxprocesses=", f"pytest {form} --maxprocesses",
+                         f"pytest {form} --maxprocesses=2 --maxprocesses=8", f"pytest {form} --maxprocesses=0 --maxprocesses=2",
+                         f"pytest {form} -- --maxprocesses=2", f"pytest {form} && echo --maxprocesses=2",
+                         f"{self.CAP}=3 pytest {form}", f"{self.CAP}=$CAP pytest {form}", f"{self.CAP}= pytest {form}",
+                         f"{self.CAP}=8 {self.CAP}=2 pytest {form}", f"export {self.CAP}=2 && pytest {form}", f"pytest {form} {self.CAP}=2"]
+        self.assert_flagged(self.with_bash_c(commands))
+
+    def test_a_cap_does_not_allow_a_value_that_is_no_count(self):
+        self.assert_flagged(["pytest -n $N --maxprocesses=2", "pytest -n 50% --maxprocesses=2", "pytest -n --maxprocesses=2",
+                             f"{self.CAP}=2 pytest -n 8", f"{self.CAP}=2 pytest -n $N"])
+
+    def test_the_xdist_caps_do_not_change_other_runners(self):
+        self.assert_flagged(["vitest --maxWorkers=auto --maxprocesses=2", f"{self.CAP}=2 jest -w auto"])
+
     def test_the_equals_form_wins_over_the_attached_form(self):
         self.assert_clean(["pytest -n=2"])
         self.assert_flagged(["pytest -n=4", "pytest -n="])

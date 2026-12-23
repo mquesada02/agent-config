@@ -191,7 +191,14 @@ RUNNER_FLAGS = {
     "playwright": ("--workers", "-j"), "cargo": ("-j", "--jobs"), "go": ("-p", "-parallel"),
 }
 SUBCOMMAND_RUNNERS = frozenset(("playwright", "cargo", "go"))
-VITEST_VARIABLE = re.compile(r"(VITEST_MAX_(?:THREADS|FORKS))=(.*)", re.DOTALL)
+XDIST_RUNNERS = frozenset(("pytest", "py.test"))
+XDIST_VARIABLE = re.compile(r"PYTEST_XDIST_AUTO_NUM_WORKERS=(.*)", re.DOTALL)
+# The words that may stand before a runner that starts on this machine with the variables of the command, each with a "\0" after it.
+# Any other word, such as a container or remote launcher, may not pass them on.
+LOCAL_LAUNCH = re.compile(
+    r"(?:(?:" + ENV_ASSIGNMENT.pattern + r"[^\0]*|" + "|".join(map(re.escape, sorted(COMMAND_PREFIX_WORDS)))
+    + r"|timeout\0[0-9]+(?:\.[0-9]+)?[smhd]?|uv\0run|(?:[^\0]*/)?python[0-9.]*\0-m)\0)*")
+VITEST_VARIABLE =re.compile(r"(VITEST_MAX_(?:THREADS|FORKS))=(.*)", re.DOTALL)
 # Whole words in a command that cannot be split: delimited by whitespace, quotes, ; & | ( ) or the ends of the text.
 _WORD_START, _WORD_END = r"""(?<![^\s'";&|()])""", r"""(?![^\s'";&|()])"""
 UNSPLITTABLE_TRIGGER = re.compile(
@@ -2788,6 +2795,18 @@ def _subcommand(words):
     return next((word for word in words if not word.startswith(("-", "+"))), None)
 
 
+def _xdist_capped(words, index, value):
+    """Whether pytest-xdist holds the `-n` value `value` at MAX_WORKERS or fewer. `--maxprocesses` caps every count, and 0 means no cap
+    (xdist/plugin.py). PYTEST_XDIST_AUTO_NUM_WORKERS gives the count of `auto` and `logical`, when it is a prefix of a local launch (LOCAL_LAUNCH)."""
+    caps = _option_values(words[index + 1:], "--maxprocesses", ())
+    automatic = value in ("auto", "logical")
+    if caps and all(_few_workers(cap) and cap.lstrip("0") for cap in caps):
+        return automatic or re.fullmatch(r"[0-9]+", value) is not None
+    variables = [found.group(1) for found in map(XDIST_VARIABLE.fullmatch, words[:index]) if found]
+    local = LOCAL_LAUNCH.fullmatch("".join(word + "\0" for word in words[:index]))
+    return automatic and local is not None and bool(variables) and all(map(_few_workers, variables))
+
+
 def _worker_problems(name, words, index):
     problems = []
     if name == "vitest":
@@ -2809,7 +2828,7 @@ def _worker_problems(name, words, index):
                 continue
             if value is None:
                 problems.append(f"{name} {flag} with no value")
-            elif not _few_workers(value):
+            elif not (_few_workers(value) or (name in XDIST_RUNNERS and _xdist_capped(words, index, value))):
                 problems.append(f"{name} {flag} {value[:VALUE_LIMIT]!r}")
             break
     return problems
