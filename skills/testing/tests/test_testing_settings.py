@@ -506,6 +506,8 @@ class RoleTest(Base):
             "x = {a:1} / 2 // moved from 'k6'", "<input value={v} /* c */ /> // from 'k6'",
             "<Foo {...p} /* x */\n/> // from 'k6'", "const x = a /* n */ / 2; const u = \"/ from 'k6'\"",
             "if (s === \")\") log(\"moved from 'k6'\")",
+            "x = {a:1} / 2 //* from 'k6'", "if (/'/.test(s) && t === \")\") log(\"moved from 'k6'\")",
+            "if (x /* don't */ && t === \")\") log(\"moved from 'k6'\")",
         )
         self.assert_roles({f"src/m{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
 

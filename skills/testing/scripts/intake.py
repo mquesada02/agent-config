@@ -1252,21 +1252,25 @@ SCRIPT_REST = (
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
     rf"""|{STRING}""")
+REGEX_LITERAL = r"""/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/"""
+# One part of the condition of an `if`. A `/` after an operand divides, and each other `/` starts a
+# comment or a regex literal, so a quote inside one of them starts no string.
+CONDITION = (
+    rf"""(?:{STRING}|{BLOCK_COMMENT}|[^()\n"'`/]|(?<=[\w$)\]])/(?![*/])|(?<=[\w$)\]] )/(?![*/])"""
+    rf"""|(?<![\w$)\]])(?<![\w$)\]] ){REGEX_LITERAL})""")
 # A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain reading.
 # A second reading takes some slashes as a division or a JSX tag, by what stands around them, and each
 # other slash as the start of a regex literal (SLASH_TOKENS). It only adds to the plain reading.
 BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
 SLASH_TOKENS = (
     rf"""|</|\}}{GAP}/>"""
-    # A condition ends at its `)`, not at one inside a string. A quote with no partner (in a regex or a
-    # comment) is a plain sign.
-    rf"""|\b(?:if|while|for|with)\s*\((?:(?:{STRING}|[^()\n"'`]|\((?:{STRING}|[^()\n"'`])*\))*\)"""
-    r"""|(?:[^()\n]|\([^()\n]*\))*\))"""
+    # A condition ends at its `)`, not at one inside a string, a comment or a regex literal.
+    rf"""|\b(?:if|while|for|with)\s*\((?:{CONDITION}|\({CONDITION}*\))*\)"""
     # A name after `.` is a property, also when it is one of the words. The dots of a spread are no `.`.
     rf"""|(?:(?<=\.)(?<!\.\.\.)[\w$]+!?|(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+!?|[)\]]!?|\+\+|--|{STRING})"""
     rf"""{GAP}/(?![*/])"""
-    # A comment can follow a regex literal. A last `/` that starts a comment ends no regex literal.
-    r"""|/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/(?!\*|/(?![*/]))""")
+    # A whole comment can follow a regex literal. Else a last `/` before `*` or `/` starts a comment.
+    rf"""|{REGEX_LITERAL}(?:(?![*/])|(?=//|{BLOCK_COMMENT}))""")
 SCRIPT_TOKENS = tuple(
     re.compile(SCRIPT_COMMENT + slashes + SCRIPT_REST, re.DOTALL) for slashes in ("", SLASH_TOKENS))
 PYTHON_STRING_OR_COMMENT = re.compile(
