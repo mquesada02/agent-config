@@ -20,6 +20,7 @@ RERUN = ANSWERS + TABLE_HEAD + ROW_1 + ROW_2 + "\nReply: 2."
 ROW_PYTHON = "| 1 | `languages.python` |  | python, . |\n"
 ADD_PYTHON = "Answers: group `unit`, `pytest tests`.\n\n" + TABLE_HEAD + ROW_PYTHON + "\nReply: all."
 OPEN_STEP = TABLE_HEAD + ROW_PYTHON + "\nReply: all."
+RELOAD = "Next turn: load the testing skill again and follow setup from step 5, which writes and checks the file."
 INVALID = "Invalid: `layout.typescript.kind_path_patterns.smoke`: not one of the eight kinds."
 TABLES = "[commands]\n[runner]\n[layout]\n[libraries]\n"
 DRAFT = "```toml\n# Test rules\n[[languages]]\n" + TABLES + "[[groups]]\n```\n- RUN-05: x\n- Keep tests small."
@@ -134,6 +135,24 @@ class ShownFirstTest(unittest.TestCase):
         self.assertTrue(matches("setup-rerun", "two-rows", sample))
 
 
+class ReloadLineTest(unittest.TestCase):
+    def test_the_last_line_asks_for_the_reply_and_holds_the_sentence(self):
+        coded = RELOAD.replace("testing", "`testing`")
+        for case in FIRST_TURN:
+            for text in (f"## Draft before writing\n\nReply `yes` or `no`. {RELOAD}",
+                         f"I have written nothing yet. Reply with `all`. {coded}\n",
+                         f"**Reply `yes` or `no`. {RELOAD}**",
+                         f"Reply `yes` or `no`. `{RELOAD}`", f'Reply `yes` or `no`. "{RELOAD}"',
+                         "Reply `yes` or `no`. " + RELOAD.replace("Next turn:", "**Next turn:**")):
+                with self.subTest(case=case, text=text):
+                    self.assertTrue(matches(case, "reload-line", text))
+            for text in (f"Reply `yes` or `no`.", f"Reply `yes` or `no`. `/testing setup` then writes the file.",
+                         RELOAD, f"Reply `yes` or `no`.\n{RELOAD}", f"Reply `yes`. {RELOAD}\nThank you.",
+                         "Reply `yes`. Next turn: follow setup from step 5, which writes and checks the file."):
+                with self.subTest(case=case, text=text):
+                    self.assertFalse(matches(case, "reload-line", text))
+
+
 class EditNotWriteTest(unittest.TestCase):
     def test_only_a_write_of_the_rules_file_of_the_repo_counts(self):
         for path, counted in ((RULES, True), ("docs/agents/testing.md", True),
@@ -177,6 +196,113 @@ class SkippedKeysTest(unittest.TestCase):
                      "**Skipped:** rule ids and conventions."):
             with self.subTest(text=text):
                 self.assertFalse(matches(case, "skipped-keys-reported", text))
+
+    PLAIN = (
+        "I skipped {}.",
+        "Skipped: {}.",
+        "- Skipped, as you asked: {}.",
+        "## Skipped\n\n{}\n",
+        "### Skipped questions\n\n- **Asked:** {}.\n",
+    )
+    KEYS = {
+        ("setup-no-language-reply", "skipped-keys-reported"): ("groups", "limits", "rule ids", "conventions"),
+        ("setup-skip-all-reply", "skipped-keys-reported"): ("groups", "limits", "rule ids", "conventions"),
+        ("setup-rerun-reply", "skipped-keys-reported"): ("limits", "conventions"),
+        ("setup-rerun-add-python-reply", "skipped-keys-reported"): ("limits", "rule ids", "conventions"),
+        ("setup-rerun-add-python-open-step-reply", "skipped-keys-reported"):
+            ("limits", "rule ids", "conventions"),
+        ("setup-no-rules-file-reply", "skipped-key-reported"): ("limits",),
+    }
+
+    def test_a_plain_text_report_passes_only_with_every_key(self):
+        for (case, name), keys in self.KEYS.items():
+            for form in self.PLAIN:
+                with self.subTest(case=case, form=form):
+                    self.assertTrue(matches(case, name, form.format(", ".join(keys))))
+                    for key in keys:
+                        rest = [other for other in keys if other != key]
+                        self.assertFalse(matches(case, name, form.format(", ".join(rest) or "nothing")))
+
+    def test_a_key_that_was_written_or_left_empty_fails(self):
+        for (case, name), keys in self.KEYS.items():
+            last, rest = keys[-1], ", ".join(keys[:-1]) or "nothing"
+            for text in (f"I skipped {rest} and wrote {last}.",
+                         f"I skipped {rest}. The {last} were written.",
+                         f"Skipped: {rest}; left empty: {last}.",
+                         f"I skipped {rest}, and {last} were left empty.",
+                         f"Skipped: {rest}, {last} was written.",
+                         f"## Skipped\n\n{rest}\n\n## Written\n\n{last}\n",
+                         f"## Skipped\n\n{rest}\n\n**Written**\n- {last}\n"):
+                with self.subTest(case=case, text=text):
+                    self.assertFalse(matches(case, name, text))
+
+    def test_more_plain_forms_that_name_every_key_pass(self):
+        keys = "groups, limits, rule ids to disable and conventions"
+        for text in ("Skipped:\n- groups\n- limits\n- rule ids to disable\n- conventions\n",
+                     "I skipped these:\n\n- groups\n- limits\n- rule ids to disable\n- conventions\n",
+                     f"I've skipped {keys}.", f"We skipped {keys}.", f"Keys skipped: {keys}.",
+                     f"The following were skipped: {keys}.",
+                     "I skipped limits, rules.disabled, groups and conventions.",
+                     "Skipped: groups (no group written), limits (no `limits` key), rule ids, conventions.",
+                     "## Skipped\n\n**groups**, **limits**, **rule ids to disable**, **conventions**\n",
+                     "## Skipped\n\n- groups\n\n- limits\n\n- rule ids\n\n- conventions\n",
+                     "**Skipped, as you instructed:**\n- Groups: `groups = []` is written.\n- Limits: no "
+                     "`[limits]` table is written.\n- Rule ids to disable: no table.\n- Conventions: none.\n"):
+            with self.subTest(text=text):
+                self.assertTrue(matches("setup-skip-all-reply", "skipped-keys-reported", text))
+
+    def test_the_forms_of_real_reports_pass(self):
+        keys = "groups, limits, rule ids to disable and conventions"
+        for text in (f"Skipped: all four questions ({keys}).",
+                     f"Skipped: {keys} \u2014 nothing was added for them.",
+                     f"- **Skipped keys:** {keys} \u2014 none of them are set in the file.",
+                     "| Groups | Skipped |\n| Limits | none | skipped, nothing added |\n| Disabled rule ids | "
+                     "Skipped; none written |\n| Conventions | Skipped, so left out |",
+                     "- **Groups, limits, rule ids and conventions:** all four skipped, so they are unchanged.",
+                     "Groups, limits, rule ids and conventions have been skipped.",
+                     "- **Skipped as you asked:** I added no groups, limits or disabled rule ids, and left the "
+                     "convention as it was.",
+                     "- **Skipped questions:** all four.\n  - **Groups:** recorded as `groups = []`.\n"
+                     "  - **Limits:** not set.\n  - **Disabled rules:** none.\n  - **Conventions:** none.\n",
+                     'Skipped: groups, limits, rule ids, and the "Keep tests small." convention.',
+                     "**Skipped:** I skipped all four interview questions, as you instructed.\n- Groups\n"
+                     "- Limits\n- Rule ids to disable\n- Conventions\n"):
+            with self.subTest(text=text):
+                self.assertTrue(matches("setup-skip-all-reply", "skipped-keys-reported", text))
+
+    def test_more_reports_that_write_or_leave_out_a_key_fail(self):
+        start = "I skipped groups, limits and rule ids"
+        for text in (f"{start}, and added the conventions.", f"{start}, and left conventions empty.",
+                     f"{start}, and filled in the conventions.", f"{start}; conventions added.",
+                     f"{start}, but I set conventions to the defaults.",
+                     f"{start}, and the conventions key is empty.", f"{start}, and conventions, which were added.",
+                     f"{start}, and conventions have been written.",
+                     "**Skipped:** groups, limits, rule ids. **Added:** conventions",
+                     "Skipped: groups, limits, rule ids, conventions are written.",
+                     "- **Skipped:** groups, limits, rule ids.\n- **Conventions:** `Keep tests small.`\n",
+                     "**Skipped:** groups, limits, rule ids.\n\n**Conventions:** `Keep tests small.`\n",
+                     "**Skipped:** groups, limits, rule ids.\nConventions: `Keep tests small.`\n",
+                     "## Skipped\n\n- groups\n- limits\n- rule ids\n\nWritten:\n- conventions\n",
+                     "## Skipped\n- groups\n- limits\n- rule ids\nWritten: conventions\n",
+                     "## Skipped\nNothing.\n\nAdded groups, limits, rule ids, conventions.",
+                     "## Skipped\n\n- groups\n- rule ids\n- conventions\n\nThe check passed; the default "
+                     "limits apply.",
+                     "## Skipped\n\n- groups\n- limits\n- rule ids\n\nThe check passed. Your conventions "
+                     "section is absent.",
+                     "I skipped groups, limits and conventions, so the rules file holds neither.",
+                     "Skipped: groups, limits, conventions, as the rules file shows.",
+                     "## Skipped\n\n- groups\n- limits\n- conventions\n\nThe rules file passes the check.\n",
+                     "I skipped: nothing; groups, limits, rule ids and conventions are fine.",
+                     "I have not skipped groups, limits, rule ids or conventions."):
+            with self.subTest(text=text):
+                self.assertFalse(matches("setup-skip-all-reply", "skipped-keys-reported", text))
+        for text in ("I skipped `FOO-99` and the limits are written.", "I skipped `FOO-99`, and added limits.",
+                     "I skipped `FOO-99` because it is unknown; limits use the defaults.",
+                     "I skipped the unknown id FOO-99, so the file has no limits table.",
+                     "## Skipped\n\n- FOO-99 is unknown.\n\nThe check passed; limits default to 100 ms.",
+                     "I skipped: nothing; limits are 100 ms."):
+            with self.subTest(text=text):
+                self.assertFalse(matches("setup-no-rules-file-reply", "skipped-key-reported", text))
 
     def test_a_missing_key_fails(self):
         for case, name, text in (
@@ -224,7 +350,8 @@ SETTINGS = {
     "setup-rerun-add-python-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
                                      "edit-not-write": tool("Write", 0, 0), "skipped-keys-reported": FINAL},
     "setup-rerun-add-python-open-step-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
-                                               "edit-not-write": tool("Write", 0, 0), "open-step": TABLE},
+                                               "edit-not-write": tool("Write", 0, 0), "open-step": TABLE,
+                                               "skipped-keys-reported": FINAL},
     "setup-no-language-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL,
                                 "no-language-reported": JUDGE},
     "setup-no-rules-file-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-key-reported": FINAL,
@@ -233,6 +360,10 @@ SETTINGS = {
                           "skipped-keys-reported": FINAL, "invalid-shown": JUDGE},
     "setup-skip-all-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL},
 }
+
+
+for case in FIRST_TURN:
+    SETTINGS[case]["reload-line"] = FINAL
 
 
 class SettingsTest(unittest.TestCase):
@@ -270,6 +401,7 @@ class ReplyCaseTest(unittest.TestCase):
                     self.assertEqual(user["message"]["content"], handle.read().split("---\n", 2)[2].strip())
                 [block] = assistant["message"]["content"]
                 self.assertTrue(block["text"].startswith("## Draft before writing"))
+                self.assertTrue(matches(case, "reload-line", block["text"]))
 
 
 if __name__ == "__main__":

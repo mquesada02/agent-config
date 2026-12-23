@@ -173,7 +173,7 @@ Each folder holds one case:
 | `setup-rerun-add-python` | A file with `languages = []` in a repo that now has a Python manifest. Turn 1 of setup: the draft, with one language row and the new group, is in the final message and nothing is written to the rules file. |
 | `setup-rerun-add-python-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. With Edit calls, setup removes the bare line, adds the Python tables and the new group, and keeps the prose. The report names the skipped keys. |
 | `setup-rerun-add-python-open-step` | As `setup-rerun-add-python`, but no file names a runner and no group is added. Turn 1. |
-| `setup-rerun-add-python-open-step-reply` | Turn 2: the report names `commands.python.test` as an open step, and setup invents no command. |
+| `setup-rerun-add-python-open-step-reply` | Turn 2: the report names `commands.python.test` as an open step and the skipped keys, and setup invents no command. |
 
 The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 
