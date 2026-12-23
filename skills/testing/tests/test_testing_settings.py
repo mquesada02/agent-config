@@ -463,6 +463,8 @@ class RoleTest(Base):
             "src/f.ts": ("import { type Page, test } from " + module, "test"),
             "src/g.ts": ("import type { Page } from " + module + "import { test } from " + module, "test"),
             "src/h.ts": ("import type from 'k6'\n", "test"),
+            "src/i.ts": ("import type /* c */ { Page } from " + module, "product"),
+            "src/j.ts": ("import type {\n  Page, // {page}\n} // from\nfrom " + module, "product"),
         })
 
     def test_a_comment_after_a_division_stays_a_comment(self):
@@ -480,11 +482,28 @@ class RoleTest(Base):
         tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
         self.assert_roles({f"src/r{index}.ts": (line + tail, "test") for index, line in enumerate(lines)})
 
+    def test_a_slash_earlier_on_the_line_hides_no_regex_literal(self):
+        lines = (
+            "const e = (s) => s.replace(/&/g, '&amp;').replace(/`/g, '&#96;')",
+            "s.replace(/x/g, '').replace(/`/g, '')", "/a/.test('b') || /`/.test(c)",
+            "w / 2 + 'x'.length; const re = /`/", "if (x) /`/.test(s)", "const re = /[/*]/\n/* x */",
+        )
+        tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
+        self.assert_roles({f"src/s{index}.ts": (line + tail, "test") for index, line in enumerate(lines)})
+
     def test_a_folder_named_like_an_install_word(self):
         self.assert_operands({
             "pnpm -C packages/add exec vitest run src": ["packages/add/src"],
             "npm --prefix packages/install test -- src": ["packages/install/src"],
             "yarn --cwd=apps/add vitest run src": ["apps/add/src"],
+            "pnpm --filter ./packages/add exec vitest run src": ["src"],
+            "pnpm --filter add exec vitest run src": ["src"],
+            "npm --workspace=packages/install test -- src": ["src"],
+            "npm -w packages/add test -- src": ["src"],
+            "yarn workspace @acme/add vitest run src": ["src"],
+            "pnpm --filter @acme/i test -- src": ["src"],
+            "bun --cwd packages/add vitest run src": ["src"],
+            "pnpm -w add vitest lodash": [],
         })
 
     def test_related_counts_only_as_the_vitest_subcommand(self):

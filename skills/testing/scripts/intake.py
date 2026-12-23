@@ -1238,24 +1238,33 @@ TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]
 # One token each: a comment, a type-only statement, an import of a module that only tests use, or a
 # string literal. The first token at a place wins, so an import inside a string or a comment is no import.
 SCRIPT_COMMENT = r"""//[^\n]*|/\*.*?\*/"""
+# Spaces and comments between two words of a statement.
+GAP = r"""(?:\s|/\*.*?\*/|//[^\n]*\n)*"""
 SCRIPT_REST = (
     # A type-only import or export loads no module:
     # https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-8.html
-    r"""|\b(?:import|export)\s+type\b\s*(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
-    r"""\s*from\s*(?:'[^'\n]*'|"[^"\n]*")"""
+    rf"""|\b(?:import|export){GAP}\btype\b{GAP}"""
+    rf"""(?:\{{(?:/\*.*?\*/|//[^\n]*\n|[^{{}}/])*\}}|\*(?:{GAP}as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
+    rf"""{GAP}from{GAP}(?:'[^'\n]*'|"[^"\n]*")"""
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""")
-# A regex literal that holds a quote or a backtick can open a string in the plain reading and hide a
-# later import. This reading covers that form only: a literal that holds `//` or `/*` can still hide
-# one. A `/` can also be a division, so this reading only adds to the plain one. A closing `/` before `/` or `*`
-# starts a comment, so it closes no literal.
+# A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain
+# reading. A `/` can also be a division, so two more readings only add to the plain one. The first takes
+# each literal that holds a quote. The second takes a `/` after a name, a number, `)` or `]` as a
+# division, and each other `/` as the start of a literal. A closing `/` before `/` or `*` starts a
+# comment, so it closes no literal.
 REGEX_CHAR = r"""(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])"""
 REGEX_LITERAL = (
     rf"""|/(?![*/])(?={REGEX_CHAR}*?(?:\\?['"`]|\[[^\]\n]*?['"`]))""" rf"""{REGEX_CHAR}+/(?![*/])""")
+# The words after which a `/` starts a regex literal.
+BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
+DIVISION_OR_REGEX = (
+    rf"""|(?:(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+|[)\]])\s*/(?![*/])"""
+    rf"""|/(?![*/]){REGEX_CHAR}+/(?![*/])""")
 SCRIPT_TOKENS = tuple(
     re.compile(SCRIPT_COMMENT + regex + SCRIPT_REST, re.DOTALL | re.MULTILINE)
-    for regex in ("", REGEX_LITERAL))
+    for regex in ("", REGEX_LITERAL, DIVISION_OR_REGEX))
 PYTHON_STRING_OR_COMMENT = re.compile(
     r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL)
 
@@ -1325,6 +1334,9 @@ INSTALL_WORDS = {
 }
 # The flags that run a package manager in another folder: https://docs.npmjs.com/cli/v11/using-npm/config
 # (`prefix`), https://pnpm.io/pnpm-cli and https://classic.yarnpkg.com/en/docs/cli/
+# The words that take a workspace name as their value: https://docs.npmjs.com/cli/v11/using-npm/config
+# (`workspace`), https://pnpm.io/filtering and https://classic.yarnpkg.com/en/docs/cli/workspace
+WORKSPACE_FLAGS = {"npm": ("-w", "--workspace"), "pnpm": ("-F", "--filter"), "yarn": ("workspace",)}
 FOLDER_FLAGS = {"npm": ("--prefix",), "pnpm": ("-C", "--dir"), "yarn": ("--cwd",)}
 
 
@@ -1409,15 +1421,21 @@ def tool_arguments(words):
     return []
 
 
-def installs_packages(names):
+def installs_packages(words):
     """Whether the command adds packages: an install word of a program, before what it runs."""
-    install_words = set()
-    for name in names:
-        if name in install_words:
+    workspace_flags = WORKSPACE_FLAGS.get(tool_name(words[0]), ())
+    install_words, value = set(), False
+    for word in words:
+        if value:
+            value = False
+            continue
+        # The word as written: a folder such as `packages/add` is no install word.
+        if word in install_words:
             return True
-        if name in PATH_TOOLS or name in ("--", "run", "exec", "test"):
+        if tool_name(word) in PATH_TOOLS or word in ("--", "run", "exec", "test"):
             return False
-        install_words.update(INSTALL_WORDS.get(name, ()))
+        value = word in workspace_flags
+        install_words.update(INSTALL_WORDS.get(tool_name(word), ()))
     return False
 
 
@@ -1486,7 +1504,7 @@ def path_operands(command):
         path, words = manager_folder(words)
         names = [tool_name(word) for word in words]
         arguments = tool_arguments(words)
-        if installs_packages(names) or names_source_files(arguments, names):
+        if installs_packages(words) or names_source_files(arguments, names):
             continue
         base = posixpath.join(folder, path)
         value = many = False
