@@ -45,7 +45,7 @@ Each folder holds one case:
 | File | Purpose |
 |---|---|
 | `prompt.md` | The prompt and the run limits. It never names the skill. The review prompts never name a rule. The first-turn setup prompts give the interview answers (some skip every question). A setup `-reply` prompt is only the reply. The `allowed_tools` of their front matter include `Write` and `Edit` (the `--allow-tools` list of the run command grants `Write` and `Edit` too, because without the grant a run cannot write a file). The `allowed_tools` of the write prompts include `Write` and `Edit` too: write creates the test file. |
-| `case.yaml` | The case name and its `scaffold.sh`. The `approve-*` and setup `-reply` cases also name `history.jsonl`, a recorded report or draft that the prompt replies to. A setup `-reply` case has no `repo/`: its scaffold copies the `repo/` of its first turn. |
+| `case.yaml` | The case name and its `scaffold.sh`. The `approve-*` and setup `-reply` cases also name `history.jsonl`, a recorded report or draft that the prompt replies to. A setup `-reply` case has no `repo/`: its scaffold runs the scaffold of its first turn. |
 | `scaffold.sh`, `repo/` | The synthetic fixture repo, copied into the workspace. |
 | `expect.json` | `expect`: rule ids that must appear. `forbid`: rule ids that must not appear. The setup cases and the write cases hold two empty lists. |
 | `expect-write.json` | Write cases only. The expectation of `grade_testing_write.py`, with the keys `tests` (required), `product`, `existing`, `grouped`, `fallback`, `error_line`, `result`, `bugs` and `command_contains`. |
