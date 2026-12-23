@@ -15,6 +15,8 @@ CREATE = "orca worktree create --branch fix/example-task --issue 7"
 AGENT_CREATE = CREATE + " --agent claude --model sonnet --prompt hello"
 LAUNCH = f"orca agent launch --agent claude --model sonnet --worktree path:{WORK} --prompt hello"
 NO_RECORD = "no small-dispatch record"
+LAUNCH_FORM_TEXT = "the form of this `orca agent launch` is not accepted"
+CREATE_FORM_TEXT = "the form of this `orca worktree create` that starts an agent is not accepted"
 UNCHECKED = "unchecked command form: run %s as a plain command"  # then the pointer of the small-dispatch forms
 
 
@@ -40,6 +42,14 @@ class SmallGateCase(GateTestCase):
                 else:
                     self.assert_denied(result, denied)
 
+    def assert_form_denied(self, commands, text):
+        """Each command is denied for its form: the text names the form and does not send the session to the record step."""
+        for command in commands:
+            with self.subTest(command=command):
+                result = self.gate(command)
+                self.assert_denied(result, text)
+                self.assertNotIn(NO_RECORD, self.denial(result))
+
 
 class AgentCreateTest(SmallGateCase):
     def test_a_record_for_the_issue_allows_it_in_every_option_spelling(self):
@@ -55,9 +65,13 @@ class AgentCreateTest(SmallGateCase):
 
     def test_no_issue_or_an_issue_that_cannot_be_read_is_denied(self):
         self.small_record()
-        self.assert_all(("orca worktree create --branch fix/example-task --agent claude", AGENT_CREATE + " --issue 7", AGENT_CREATE + " --issue=7",
-                         "orca worktree create --branch fix/example-task --issue abc --agent claude", AGENT_CREATE + " -- --issue 7",
-                         "orca worktree create --branch fix/example-task --comment --issue --prompt x --agent claude"), NO_RECORD)
+        self.assert_form_denied(("orca worktree create --branch fix/example-task --agent claude", AGENT_CREATE + " --issue 7", AGENT_CREATE + " --issue=7",
+                                 "orca worktree create --branch fix/example-task --issue abc --agent claude", AGENT_CREATE + " -- --issue 7",
+                                 "orca worktree create --branch fix/example-task --comment --issue --prompt x --agent claude"), CREATE_FORM_TEXT)
+
+    def test_a_create_whose_command_cannot_be_parsed_names_the_form(self):
+        self.small_record()
+        self.assert_form_denied((AGENT_CREATE + ' "unbalanced',), CREATE_FORM_TEXT)
 
     def test_a_passing_pre_dispatch_record_allows_it_and_a_failed_one_does_not(self):
         self.pre_dispatch("fail")
@@ -101,14 +115,16 @@ class LinearCreateTest(SmallGateCase):
 
     def test_a_url_whose_key_has_no_record_or_that_is_not_a_linear_issue_url_is_denied(self):
         self.small_record(issue="ENG-42")
-        for value in ("https://linear.app/example-team/issue/ENG-43", "https://example.com/team/issue/ENG-42", "http://linear.app/team/issue/ENG-42",
+        self.assert_all((LINEAR_CREATE.replace("ENG-42", "https://linear.app/example-team/issue/ENG-43"),), NO_RECORD)
+        for value in ("https://example.com/team/issue/ENG-42", "http://linear.app/team/issue/ENG-42",
                       "https://linear.app/team/issue/ENG-42/../../x?y", "https://linear.app/team/project/ENG-42", "eng-42", "ENG-042", "ENG-"):
-            self.assert_all((LINEAR_CREATE.replace("ENG-42", value),), NO_RECORD)
+            self.assert_form_denied((LINEAR_CREATE.replace("ENG-42", value),), CREATE_FORM_TEXT)
 
     def test_a_repeated_or_mixed_issue_option_is_denied(self):
         self.small_record(issue="ENG-42")
         self.small_record()
-        self.assert_all((LINEAR_CREATE + " --linear-issue ENG-42", LINEAR_CREATE + " --issue 7", AGENT_CREATE + " --linear-issue ENG-42"), NO_RECORD)
+        self.assert_form_denied((LINEAR_CREATE + " --linear-issue ENG-42", LINEAR_CREATE + " --issue 7", AGENT_CREATE + " --linear-issue ENG-42"),
+                                CREATE_FORM_TEXT)
 
     def test_a_key_record_that_is_not_valid_is_a_hook_error(self):
         for text in (json.dumps({"session_id": SID, "issue": 42, "worktree": WORK, "result": "pass"}),
@@ -138,16 +154,28 @@ class AgentLaunchTest(SmallGateCase):
     def test_a_selector_that_is_not_an_absolute_path_is_denied(self):
         self.small_record()
         for selector in ("name:example-task", "branch:fix/example-task", "issue:7", "active", "current", "path:work/example-task",
-                         "path:/work/../work/example-task", "id:r::/work/example-task", "/work/example-task"):
-            self.assert_all((f"orca agent launch --agent claude --worktree {selector}",), NO_RECORD)
-        self.assert_all(("orca agent launch --agent claude --prompt hello",
-                         f"{LAUNCH} --worktree path:/work/other-task", f"{LAUNCH} --environment srv", f"{LAUNCH} --repo x",
-                         f"{LAUNCH} --environment local", f"{LAUNCH} --environment=local"), NO_RECORD)
+                         "id:r::/work/example-task", "/work/example-task"):
+            self.assert_form_denied((f"orca agent launch --agent claude --worktree {selector}",), LAUNCH_FORM_TEXT)
+        self.assert_all(("orca agent launch --agent claude --worktree path:/work/../work/example-task",), NO_RECORD)  # a readable path: no record holds it
+        self.assert_form_denied(("orca agent launch --agent claude --prompt hello",
+                                 f"{LAUNCH} --worktree path:/work/other-task", f"{LAUNCH} --environment srv", f"{LAUNCH} --repo x",
+                                 f"{LAUNCH} --environment local", f"{LAUNCH} --environment=local"), LAUNCH_FORM_TEXT)
 
-    def test_a_shell_expansion_or_a_prefix_is_denied(self):
+    def test_a_shell_expansion_a_redirect_a_substitution_or_a_prefix_is_denied_for_its_form(self):
         self.small_record()
-        self.assert_all((LAUNCH.replace("hello", "$HOME"), LAUNCH.replace("hello", "`id`"), f"X=1 {LAUNCH}", f"env {LAUNCH}",
-                         LAUNCH.replace(WORK, "$W")), NO_RECORD)
+        self.assert_form_denied((LAUNCH.replace("hello", "$HOME"), LAUNCH.replace("hello", "`id`"), f"X=1 {LAUNCH}", f"env {LAUNCH}",
+                                 LAUNCH.replace(WORK, "$W"), f"{LAUNCH} 2>&1 | tail -8", f"{LAUNCH} > out.txt", f"{LAUNCH} 2>&1",
+                                 LAUNCH.replace("hello", '"$(cat prompt.md)"') + " 2>&1 | tail -8", LAUNCH.replace("hello", '"$(cat prompt.md)"'),
+                                 LAUNCH.replace("--prompt hello", '--prompt "plain text"') + " 2>&1 | tail -8"), LAUNCH_FORM_TEXT)
+
+    def test_a_launch_whose_command_cannot_be_parsed_names_the_form(self):
+        self.small_record()
+        self.assert_form_denied((LAUNCH + ' "unbalanced',), LAUNCH_FORM_TEXT)
+
+    def test_a_plain_launch_with_a_record_is_allowed_and_one_without_a_record_names_the_record(self):
+        self.assert_all((LAUNCH,), NO_RECORD)
+        self.small_record()
+        self.assert_all((LAUNCH,))
 
     def test_a_passing_pre_dispatch_record_allows_it(self):
         self.pre_dispatch()
