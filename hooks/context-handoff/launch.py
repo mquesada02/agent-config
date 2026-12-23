@@ -4,7 +4,7 @@
 # result line ("<status word> <user text>") for the hook. It always exits 0 and writes nothing to stderr.
 #
 # Arguments: session_id runtime_dir handoff model permission_mode effort chrome cwd role
-# The role worker adds four more: worker_handle task_id dispatch_id coordinator_handle.
+# The role worker adds four more: worker_handle task_id dispatch_id coordinator_handle. The coordinator_handle may be empty.
 # The plain and coordinator roles share one path. The worker role follows the same path, checks its Dispatch with worker-show
 # first, and sends an escalation to the coordinator after the successor has taken its prompt.
 # The literals that this script and hook.py must keep identical, including the cleaning rule of clean(), are listed in the
@@ -107,7 +107,7 @@ def check_arguments(argv):
         if clean(value) != value:
             return f"{name} has a control character"
     for name, value in zip(WORKER_ARGUMENT_NAMES, argv[base:]):
-        if not valid_handle(value):
+        if not valid_handle(value) and not (name == "coordinator_handle" and value == ""):  # a preamble may name no coordinator handle
             return f"{name} is not valid"
     if not runtime_dir.valid_session_id(session):
         return "session_id is not valid"
@@ -280,6 +280,9 @@ class Launch:
         )
         return clean(f"1) {stop};{settled} 2) if step 1 returns stop_unknown (normal after the first handover of a Task: every successor Dispatch is started with worker-start --terminal, and such a Dispatch returns stop_unknown): {abandon}, then {close}; 3) {start};{dead}")
 
+    def coordinator_name(self):
+        return f"coordinator {self.coordinator}" if self.coordinator else "the coordinator"
+
     def manual_text(self):
         command = "cd " + shlex.quote(self.cwd) + " && " + shlex.join(self.claude + [self.prompt_without_handle()])
         text = f"the handoff file is at {self.quoted_handoff}; start the successor with {command}"
@@ -287,7 +290,7 @@ class Launch:
             return text
         return (
             f"{text} in an Orca terminal of the worktree (its handle is the value of $ORCA_TERMINAL_HANDLE there);"
-            f" then tell coordinator {self.coordinator}: {self.coordinator_commands('<new handle>')}"
+            f" then tell {self.coordinator_name()}: {self.coordinator_commands('<new handle>')}"
         )
 
     def write_manual(self):
@@ -487,7 +490,7 @@ class Launch:
         body = (
             f"Worker {self.worker_handle} (Task {self.task}, Dispatch {self.dispatch}) reached 40% of its context. Its successor {self.successor}"
             f" waits in terminal {self.successor} for a dispatch; the handoff file is at {self.quoted_handoff}."
-            f" For coordinator {self.coordinator}, run: {self.coordinator_commands(self.successor)}"
+            f" For {self.coordinator_name()}, run: {self.coordinator_commands(self.successor)}"
         )
         sent = self.call(
             [
