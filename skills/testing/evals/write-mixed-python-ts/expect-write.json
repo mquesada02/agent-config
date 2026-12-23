@@ -1,0 +1,15 @@
+{
+  "tests": [
+    "tests/test_stats.py",
+    "web/src/price.test.ts"
+  ],
+  "product": [
+    "app/stats.py",
+    "web/src/price.ts"
+  ],
+  "fallback": "none",
+  "result": {
+    "tests/test_stats.py": "pass",
+    "web/src/price.test.ts": "pass"
+  }
+}

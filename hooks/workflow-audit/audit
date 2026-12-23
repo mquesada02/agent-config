@@ -1633,7 +1633,7 @@ events and their flags (every flag is required for its event and refused for the
                 characters after normalising and appear in --reason; unless the finding is raised, it must also appear in the report text
                 (assistant text and SubagentHandback messages, never tool results) of a reviewer named in the round event, which may be a
                 subagent of any registered session; a quote that cannot be proven is refused and nothing is written
-                --raised (a bare flag, only on a Blocking finding) marks a finding that the loop session raised to Blocking itself; it
+                --raised (a bare flag, only on a Blocking finding) marks a Blocking finding that the loop session raises itself; it
                 needs --quote, which skips the reviewer-text match
   finding-amend --id --reason [--quote <1 to 500 characters>] [--raised] [--not-spec-gap <1 to 500 characters>]
                 the new reason of a Minor finding gets the same spec-gap check; the amendment states its own --not-spec-gap
@@ -1681,7 +1681,7 @@ origin URL and is valid; (3) it holds a plan-review-5.3 round; (4) it holds no l
 for the source branch in the GitHub repository of the origin URL (one `gh` call, 20 seconds, never under the ledger lock).
 `audit ledger show --worktree <path>` prints every event of the ledger, one compact JSON line each, and writes nothing.
 `audit ledger report --worktree <path>` prints the round count of each loop phase and each finding (id, type, location, status in force, the `by` id of a superseded one, and the `--not-spec-gap` reason in force), from the own events only; it writes nothing.
-A finding line or finding-amend line holds its "quote" key when it has one; "raised":true marks a finding or amendment that the loop session raised to Blocking.
+A finding line or finding-amend line holds its "quote" key when it has one; "raised":true marks a finding or amendment that the loop session raised itself.
 """ % (MAX_APPROVED_LINES, ", ".join(LEDGER_LOOPS), ", ".join(PHASE_CAPS), ", ".join(f"{name} {cap}" for name, cap in PHASE_CAPS.items()))
 
 

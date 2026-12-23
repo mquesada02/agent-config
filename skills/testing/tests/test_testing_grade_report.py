@@ -120,6 +120,15 @@ class ValidReportTest(GradeCase):
         self.assert_pass(text)
 
 
+class PythonReportTest(GradeCase):
+    def test_a_report_on_python_files_with_a_language_prefix_passes(self):
+        notes = "Not checked: RUN-04 (python: no per-test duration in the output (exit code 0)).\n"
+        self.assert_pass(report(title="# testing review: tests/test_price.py", notes=notes,
+                                critical="| 1 | ASSERT-01 | tests/test_price.py:3 | No assertion. | Add one. |\n",
+                                required="| 2 | RUN-02 | tests/test_price.py:9 | Real sleep. | Fake the clock. |\n",
+                                suggestion="| 3 | RUN-05 | tests/test_price.py:12 | No reason. | Add a reason. |\n"))
+
+
 class BrokenReportTest(GradeCase):
     def test_wrong_title(self):
         self.assert_fail(report(title="# cicd-pipelines review: x"), "title")

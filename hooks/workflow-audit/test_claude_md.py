@@ -86,6 +86,20 @@ class SectionSixTest(RuleTextCase):
         bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
         self.assert_in(bullet, "`--quote`", "`--raised`", "Every Blocking finding, in every loop, needs `--quote`")
 
+    def test_the_finding_bullet_names_the_three_raised_cases_the_quote_source_and_the_verifier(self):
+        bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
+        self.assert_in(bullet, "The quote must be in the reason and, unless the finding is raised, in what that round's reviewers wrote",
+                       "`--raised` marks each Blocking finding that the loop session raises itself, that is, one that no reviewer of the round "
+                       "reported as Blocking with that quote: a raise of section 7 step 3 (c), a section 6 spec mismatch, or any other Blocking "
+                       "finding that the loop session finds in a code-review loop.",
+                       "It needs `--quote`, which is not matched against the reviewers.",
+                       "For the first two cases the quote comes from the map or the spec.",
+                       "For the third case the quote is the evidence that section 6 names for its type: the quoted code, the quoted statement, "
+                       "or the sentence that states the concrete failure.",
+                       "A raised finding of a code-review loop still needs its verifier and its `verdict` event, as every Blocking finding of "
+                       "that loop does.",
+                       "The plan-review loops keep their own rule: they have no verifier.")
+
     def test_a_false_statement_in_a_document_is_blocking_with_its_evidence(self):
         self.assert_in(self.text, "A false statement in a document is a bug, so it is always Blocking.",
                        "Its evidence is the quoted statement and the fact that contradicts it.")
@@ -444,6 +458,14 @@ class SectionSevenTest(RuleTextCase):
     def test_the_coordinator_confirms_a_new_turn_after_every_reply_and_wakes_the_worker_if_not(self):
         self.assert_in(self.text, "After every `reply` to a worker, the coordinator reads the worker's terminal and confirms that a new turn started.",
                        "If not, it sends the answer or a wake prompt to the terminal", "and checks again")
+
+
+class SectionNineTest(RuleTextCase):
+    def test_each_agent_call_names_sonnet_and_the_hook_denies_the_rest(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 9),
+                       'Each `Agent` call names `model: "sonnet"`. `subagent_type: "fork"` is not allowed, because a fork ignores `model`.',
+                       "The hook `~/.claude/hooks/subagent-model/check_subagent_model.py` denies every `Agent` call "
+                       "that does not follow these two rules.")
 
 
 class SectionsEightAndElevenTest(RuleTextCase):
@@ -831,8 +853,11 @@ class TestCommandDeclarationTest(unittest.TestCase):
         folders = set()
         for top in ("hooks", "skills"):
             for folder, _, names in os.walk(os.path.join(REPO, top)):
-                if any(re.fullmatch(r"test_.*\.py", name) for name in names):
-                    folders.add(os.path.relpath(folder, REPO))
+                relative = os.path.relpath(folder, REPO)
+                # The repo of an eval case is fixture data, not a test of this repo.
+                fixture = re.match(r"skills/[^/]+/evals/[^/]+/repo(/|$)", relative)
+                if not fixture and any(re.fullmatch(r"test_.*\.py", name) for name in names):
+                    folders.add(relative)
         self.assertTrue(folders)
         spec = importlib.util.spec_from_file_location("run_tests", os.path.join(REPO, "scripts", "run-tests.py"))
         runner = importlib.util.module_from_spec(spec)

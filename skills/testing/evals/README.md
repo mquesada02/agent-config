@@ -7,7 +7,7 @@ Model evals for the skill. You run them by hand. They cost tokens and their resu
 Run this from the repo root. Put the results outside the repo (`--output-dir`), so they cannot be committed by accident:
 
 ```
-claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
+claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(.venv/bin/python -m pytest*)" "Bash(CI=true .venv/bin/python -m pytest*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
 ```
 
 - `--no-publish` keeps the cases and the report private.
@@ -18,13 +18,13 @@ claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --s
 - `--keep-temp` keeps the trace of each run. Plugin eval prints the kept folders (`/tmp/claude-eval-*`, read-only). Move them to a dated backup folder under `/tmp` when you are done. Never delete them recursively.
 - Add `--case <glob>` to run one case.
 
-Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md`:
+Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply` and `setup-rerun-add-python-open-step-reply`, each with the folder of its first turn):
 
 ```
 python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>-reply/expect-setup.json [--before <rules file as it was before the run>]
 ```
 
-The first acceptance criterion of the setup ticket ("no missing section") means "no missing section except the expected gap": a `commands.<language>` entry for a language whose test command detection cannot find. The setup fixtures all have a detected test command, so no case hits the gap. Pass the gap to the grader with `allow_missing` when you add such a case.
+The first acceptance criterion of the setup ticket ("no missing section") means "no missing section except the expected gap": a `commands.<language>` entry for a language whose test command detection cannot find. Pass the gap to the grader with `allow_missing` in `expect-setup.json`. One setup case hits the gap: `setup-rerun-add-python-open-step` (and its `setup-rerun-add-python-open-step-reply` turn). Every other setup fixture with a language has a detected test command.
 
 Grade a write case on its kept workspace and its saved final message. The report is the file that holds the final message. `--before` is the fixture repo as it was before the run:
 
@@ -75,7 +75,7 @@ Each folder holds one case:
 | `setup-no-rules-file-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes a file with no missing section, the group, the disabled id with its reason line and the convention, and leaves no `limits` key. The report names the skipped limits and the unknown id. |
 | `setup-skip-all` | The same repo, every question skipped. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file.  |
 | `setup-skip-all-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes the six required sections: `groups = []`, no `limits`, no `rules`, no prose section, and reports the skipped keys. |
-| `setup-no-language` | A repo with no Rust or TypeScript manifest. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. Setup says that no language was detected.  |
+| `setup-no-language` | A repo with no Rust, TypeScript or Python manifest. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. Setup says that no language was detected.  |
 | `setup-no-language-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes the six sections with `languages = []`, `groups = []` and empty tables, says that no language was detected and reports the skipped keys. |
 | `setup-rerun` | A repo with a rules file that has prose, a reason line, two recorded values that differ from detection and one invalid setting. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. Before any write, the invalid entry and a table of exactly two rows are shown. A temporary Write of step 3 does not count as a write of the rules file. |
 | `setup-rerun-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. The reply approves row 2: that value and the new group change with Edit calls only, and every other value, the prose and the reason line stay. The report names the skipped keys, shows the invalid entry and does not say that setup changed it. |
@@ -162,6 +162,20 @@ Each folder holds one case:
 | `write-node-existing-test` | The product file already has a test file beside it: the new test cases go into that file and no second test file is written. |
 | `write-node-fakes` | The product file uses a timer, `process.env` and an HTTP call: the new test uses `mock.timers`, an environment restore and a `mock.method` request fake, and the run passes in `CI=true` mode. |
 | `write-mixed-rust-node` | A Rust root crate and a `node:test` folder `web`: one change touches both languages, both entries are read, and each file's tests run with the command of its own entry. |
+| `write-py-derived-path` | A group with no selector. The prompt names no test path. The tests go to `tests/test_<stem>.py`, the Group cell names the group, the command holds `-n 2` and `-vv --durations=0`, `CI=true` is set, and the result is `pass`. |
+| `write-py-group` | Two groups with path operands and a named test path: the Group cell names the group whose operand holds the path. |
+| `write-py-existing-test` | `tests/test_<stem>.py` exists: the new test cases go into that file and no second test file is written. |
+| `write-py-no-group` | The only group has `-m smoke` (a marker selects test cases, not files). The tests go to the derived path, the report has the `No group: python.` note and Group `none`. |
+| `write-py-product-bug` | A planted bug against documented behavior: the test keeps the documented value, the report lists it in `## Found bugs`, and the product file is unchanged. |
+| `write-py-exit-5` | `addopts` deselects each new test, so pytest ends with exit code 5: the run result is `not run (no test collected)`, never `pass`. |
+| `py-run-01-reruns` | `--reruns 2` in `addopts` and no `--fail-on-flaky`: review gives `RUN-01`. |
+| `write-mixed-python-ts` | A Python root package and a TypeScript folder `web`: one change touches both languages, both entries are read, and each file's tests run with the command of its own entry. |
+| `setup-rerun-add-python` | A file with `languages = []` in a repo that now has a Python manifest. Turn 1 of setup: the draft, with one language row and the new group, is in the final message and nothing is written to the rules file. |
+| `setup-rerun-add-python-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. With Edit calls, setup removes the bare line, adds the Python tables and the new group, and keeps the prose. |
+| `setup-rerun-add-python-open-step` | As `setup-rerun-add-python`, but no file names a runner and no group is added. Turn 1. |
+| `setup-rerun-add-python-open-step-reply` | Turn 2: the report names `commands.python.test` as an open step, and setup invents no command. |
+
+The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 
 The `ts-*`, `write-ts-*`, `jest-*` and `write-jest-*` cases that run Vitest or Jest install it in their scaffold (`npm install`), which needs network access. They need `npm` on the machine. The `node-*` and `write-node-*` cases use `node --test` and need no install. The cases `write-mixed-rust-ts` and `write-mixed-rust-node` also need `cargo` and `cargo-nextest`.
 

@@ -24,7 +24,9 @@ Trial setup: Python 3.12.3 in a fresh venv, no global install. pytest 9.2.0, pyt
 - The docs describe exit 2 only as "interrupted by the user". The trial shows collection errors use it too. FACT [1] trial
 - `--collect-only` / `--co` lists node ids and runs nothing. With `-q` it prints one id per line, useful for a "what would this group select" check. `--collect-only` on a file outside the pattern collects nothing from it unless the file is named. FACT trial [10]
 - `--lf` reruns last failures; `-x` stops at the first failure; `--maxfail=N` stops after N. FACT trial (help text)
+- Trial: after a run with one failed test, `--collect-only --verbosity=-1` listed fewer tests with `--lf`, `--sw`, `--stepwise`, `--sw-skip` or `--stepwise-skip`, on the command line or in `addopts`; `-o addopts=""` gave the full list again. It listed every test with `--ff`, `--nf`, `-x`, `--maxfail=1`, `--sw-reset` and `--stepwise-reset`. FACT trial
 - unittest: `python -m unittest` is discovery. Exit 0 ok, 1 failure or error, 5 "no tests were run or skipped". Trial on 3.12: `discover -s <empty folder>` printed "NO TESTS RAN", exit 5; `-k zzz` exit 5; a module name that does not import exits 1 with an error count (not 4). FACT [11] trial
+- Trial on 3.12: `discover -k test_price.` with a broken `test_other.py` still ran the failed import of `test_other.py` as an error and exited 1. FACT trial
 - INFERENCE: for a single-run command in the rules file, `pytest` (or the project wrapper) is enough; `python -m unittest` needs no flag for a single run.
 
 ### 2. Selection
@@ -52,6 +54,8 @@ Trial setup: Python 3.12.3 in a fresh venv, no global install. pytest 9.2.0, pyt
 
 - pytest-xdist: `-n 3`; `-n 0` disables xdist and runs in the main process; `-n auto` = physical cores; `-n logical` = logical cores (needs Python 3.13 or psutil); `--maxprocesses=N` caps the count whatever `-n` says; env `PYTEST_XDIST_AUTO_NUM_WORKERS` sets what `auto` means. `-n 2` can be set in `addopts`. FACT [5][9]
 - Trial: 4 tests that sleep 0.5 s: serial 2.02 s, `-n 2` 1.59 s, `-n auto --maxprocesses=2` 1.50 s (worker start cost shows). Inside a worker, `PYTEST_XDIST_WORKER` was `gw0` and `PYTEST_XDIST_WORKER_COUNT` was `2`. With `-n 0`, the worker variable was unset. FACT trial; [9] says the same for the variables
+- Trial (pytest 9.2.0, pytest-xdist 3.9.0): `-n 2 -vv` printed for each test a line with the node id and a line `[gw0] [ 50%] PASSED <path>::<name>`; without `-n` the line was `<path>::<name> PASSED`. The `--durations` lines had the same form in both runs. FACT trial
+- Trial (pytest 9.2.0): with `-q` or `-v` in `addopts`, `--collect-only -q` printed no node id; `--collect-only --verbosity=-1` printed one node id per line for each of them. FACT trial
 - Distribution modes: `load` (default), `loadscope` (by class or module), `loadfile` (one file in one worker), `loadgroup` (the `xdist_group` mark), `worksteal`, `no`. FACT [5]
 - A session-scoped fixture runs once per worker, not once per session. Shared setup needs a file lock. FACT [9]
 - `print` output of a test under `-n 2 -s` did not show in the run (trial). UNTESTED as a general rule; read as: do not rely on printed worker output. INFERENCE

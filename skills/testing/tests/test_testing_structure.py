@@ -1,8 +1,10 @@
 import ast
 import functools
+import glob
 import json
 import os
 import re
+import subprocess
 import sys
 import unittest
 
@@ -770,6 +772,12 @@ TS_WRITE_CASES = (
     "write-node-existing-test", "write-node-fakes",
     "write-mixed-rust-node",
 )
+PY_WRITE_CASES = (
+    "write-py-derived-path", "write-py-group", "write-py-existing-test", "write-py-no-group",
+    "write-py-product-bug", "write-py-exit-5", "write-mixed-python-ts",
+)
+PY_CASES = PY_WRITE_CASES + ("py-run-01-reruns", "setup-rerun-add-python",
+                              "setup-rerun-add-python-open-step")
 DOCS = {"Vitest": "https://vitest.dev/", "Jest": "https://jestjs.io/", "node:test": "https://nodejs.org/"}
 PRIVATE_NAMES = ("mquesada", "vtxlabs")
 EXAMPLE = re.compile(r"^- Example: .+ => (row (\d+)|class (.+))$")
@@ -1555,7 +1563,7 @@ class TypeScriptEntryTest(unittest.TestCase):
                     self.assertIn(f"^Command: .*{flag}", graders)
 
     def test_the_product_edit_graders_match_the_product_files_and_not_the_expected_test_files(self):
-        for name in TS_WRITE_CASES:
+        for name in TS_WRITE_CASES + PY_WRITE_CASES:
             graders = os.path.join(EVALS, name, "graders")
             expect = json.loads(read(os.path.join(EVALS, name, "expect-write.json")))
             for grader in ("no-product-edit-write.md", "no-product-edit-edit.md"):
@@ -1570,6 +1578,41 @@ class TypeScriptEntryTest(unittest.TestCase):
                     with self.subTest(case=name, grader=grader, product=product):
                         self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{product}"}}'))
 
+    def test_no_python_regex_grader_matches_an_empty_text(self):
+        for name in PY_CASES:
+            folder = os.path.join(EVALS, name, "graders")
+            for file in os.listdir(folder):
+                text = read(os.path.join(folder, file))
+                with self.subTest(case=name, file=file):
+                    self.assertTrue(text.startswith("---\n"), "the grader has no frontmatter")
+                    if "\ntype: regex\n" in text:
+                        found = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE)
+                        self.assertIsNotNone(found, "the regex grader has no pattern line")
+                        self.assertIsNone(re.search(found.group(1), "", re.MULTILINE))
+
+    def test_the_python_rerun_case_has_the_graders_of_its_siblings(self):
+        graders = set(os.listdir(os.path.join(EVALS, "py-run-01-reruns", "graders")))
+        self.assertLessEqual({"no-write.md", "section-summary.md"}, graders)
+
+    def test_the_open_step_grader_accepts_each_wording_of_the_missing_command(self):
+        text = read(os.path.join(EVALS, "setup-rerun-add-python-open-step", "graders", "open-step.md"))
+        pattern = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE).group(1)
+        for message in ("`commands.python.test` is still missing.", "Add `test` under `[commands.python]` by hand.",
+                        'Add `test = "..."` under `[commands.python]` by hand.'):
+            with self.subTest(message):
+                self.assertIsNotNone(re.search(pattern, message))
+        self.assertIsNone(re.search(pattern, "`[commands.python]` and `[runner.python]` are there but empty."))
+
+    def test_the_python_existing_test_case_refuses_every_second_test_file(self):
+        text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))
+        pattern = re.search(r"^input_match: '(.*)'$", text, re.MULTILINE).group(1)
+        for second in ("tests/unit/test_stats.py", "test_stats.py", "tests/test_stats2.py", "app/stats_test.py", "app/tests/test_stats.py",
+                       "tests/unit/tests/test_stats.py"):
+            with self.subTest(second):
+                self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{second}"}}'))
+        written = '{"file_path": "/work/tests/test_stats.py", "content": "def test_stats_of_one():"}'
+        self.assertIsNone(re.search(pattern, written))
+
     def test_the_mixed_case_prompts_name_files_that_the_fixture_holds(self):
         for case in ("write-mixed-rust-ts", "write-mixed-rust-node"):
             base = os.path.join(EVALS, case)
@@ -1578,8 +1621,37 @@ class TypeScriptEntryTest(unittest.TestCase):
                 with self.subTest(case=case, path=path):
                     self.assertTrue(os.path.isfile(os.path.join(base, "repo", path)))
 
-    def test_the_typescript_eval_cases_hold_no_private_name(self):
-        for name in TS_REVIEW_CASES + TS_WRITE_CASES:
+    def test_the_mixed_python_case_prompt_names_files_that_the_fixture_holds(self):
+        base = os.path.join(EVALS, "write-mixed-python-ts")
+        paths = re.findall(r"\b[\w./-]+\.(?:py|ts)\b", read(os.path.join(base, "prompt.md")))
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(path):
+                self.assertTrue(os.path.isfile(os.path.join(base, "repo", path)))
+
+    # S4-3
+    def test_each_python_eval_case_exists(self):
+        for name in PY_CASES:
+            with self.subTest(name):
+                self.assertTrue(os.path.isfile(os.path.join(EVALS, name, "prompt.md")))
+                self.assertTrue(os.listdir(os.path.join(EVALS, name, "graders")))
+
+    def test_the_evals_readme_allows_the_pytest_run_commands(self):
+        readme = read(os.path.join(EVALS, "README.md"))
+        self.assertIn("Bash(.venv/bin/python -m pytest*)", readme)
+        self.assertIn("Bash(CI=true .venv/bin/python -m pytest*)", readme)
+
+    def test_the_install_note_matches_the_scaffolds_of_the_python_cases(self):
+        self.assertIn("The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv`",
+                      read(os.path.join(EVALS, "README.md")))
+        for name in PY_CASES:
+            scaffold = os.path.join(EVALS, name, "scaffold.sh")
+            installs = os.path.isfile(scaffold) and ".venv" in read(scaffold)
+            with self.subTest(name):
+                self.assertEqual(installs, name.startswith("write-"))
+
+    def test_the_typescript_and_python_eval_cases_hold_no_private_name(self):
+        for name in TS_REVIEW_CASES + TS_WRITE_CASES + PY_CASES:
             base = os.path.join(EVALS, name)
             for folder, _, files in os.walk(base):
                 if "node_modules" in folder:
@@ -1620,6 +1692,213 @@ class TypeScriptEntryTest(unittest.TestCase):
     def test_sample_example_parser(self):
         self.assertEqual(example_marks(["- Example: `a b` => row 3", "- Example: `x` => class Fixed", "text"]), ["3", "Fixed"])
         self.assertEqual(table_rows(["| 1 | a | b |", "| # | x |", "| 12 | z |"]), ["1", "12"])
+
+
+PYTHON_ENTRY = os.path.join(ENTRIES, "python.md")
+PYTHON_RULE_IDS = tuple(rule_id for rule_id in RULE_TEXT_IDS if rule_id not in ("RS-01", "TS-01"))
+
+
+class PythonEntryTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.path.isfile(PYTHON_ENTRY), "skills/testing/entries/python.md does not exist")
+        self.text = read(PYTHON_ENTRY)
+
+    def test_the_router_links_the_entry(self):
+        self.assertIn("entries/python.md", LINK.findall(read(SKILL_MD)))
+
+    def test_the_entry_has_the_seven_sections_in_order(self):
+        headings = [line for line in self.text.splitlines() if line.startswith("## ")]
+        self.assertEqual(tuple(headings), RUST_SECTIONS)
+
+    def test_the_entry_has_both_labels_for_each_rule_id_that_applies_and_no_other(self):
+        rules = section(self.text, "## Rules")
+        headings = [line[4:].strip() for line in rules if line.startswith("### ")]
+        self.assertEqual(sorted(headings), sorted(PYTHON_RULE_IDS))
+        for rule_id in PYTHON_RULE_IDS:
+            with self.subTest(rule_id):
+                body = subsection(rules, f"### {rule_id}")
+                for label in RUST_LABELS:
+                    self.assertIn(label, body)
+                positions = [body.index(label) for label in RUST_LABELS]
+                self.assertEqual(positions, sorted(positions))
+
+    def test_every_runner_fact_is_confirmed_with_a_link_or_unconfirmed_and_unused(self):
+        facts = [line[2:] for line in section(self.text, "## Runner facts") if line.startswith("- ")]
+        self.assertTrue(facts)
+        for body in facts:
+            with self.subTest(body[:60]):
+                self.assertTrue((body.startswith("Confirmed:") and "](https://" in body)
+                                or body.startswith("Unconfirmed, not used:"))
+
+    # T17-S2
+    def test_an_unconfirmed_fact_is_not_used_outside_the_runner_facts_section(self):
+        outside = "\n".join(
+            line for heading in RUST_SECTIONS if heading != "## Runner facts" for line in section(self.text, heading)
+        )
+        self.assertNotIn("norecursedirs", outside)
+
+    # T17-S3
+    def test_the_fixed_row_holds_the_fixed_flags_of_the_grader(self):
+        row = next(line for line in section(self.text, "## Commands") if line.startswith("| Fixed |"))
+        listed = [token.split()[0] for token in re.findall(r"`([^`]+)`", row.split("|")[2])]
+        tree = ast.parse(read(os.path.join(helper.SKILL, "scripts", "grade_testing_write.py")))
+        grader = [
+            flag for node in tree.body
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id in ("PYTEST_FIXED_FLAGS", "PYTEST_FIXED_VALUE_FLAGS")
+                for t in node.targets)
+            for flag in ast.literal_eval(node.value)
+        ]
+        self.assertEqual(sorted(listed), sorted(grader))
+
+    def test_every_library_bullet_with_a_tool_fact_links_its_source(self):
+        bullets = [line for line in section(self.text, "## Libraries") if line.startswith("- ")]
+        self.assertTrue(bullets)
+        for line in bullets:
+            with self.subTest(line[:60]):
+                self.assertIn("](https://", line)
+
+    def test_the_entry_holds_no_private_name(self):
+        for name in PRIVATE_NAMES:
+            self.assertNotIn(name, self.text.lower())
+
+    def test_the_tool_facts_with_no_runner_line_of_their_own_have_a_source(self):
+        facts = "\n".join(section(self.text, "## Runner facts"))
+        for phrase in ("no watch mode", "flaky(reruns", "exit code 0 for a pass", "selection by dotted module"):
+            with self.subTest(phrase):
+                self.assertIn(phrase, facts)
+        conftest = next(line for line in self.text.splitlines() if "`conftest.py` holds the fixtures" in line)
+        self.assertIn("reference/fixtures.html", conftest)
+        self.assertNotIn("add the marker", self.text)
+        self.assertIn("`--collect-only --verbosity=-1`", self.text)
+        self.assertIn("does not run the file until the folder holds `__init__.py`", self.text)
+        self.assertNotIn("each test was skipped (", self.text)
+        for phrase in ("writes only the missing ones",):
+            with self.subTest(phrase):
+                line = next(line for line in self.text.splitlines() if phrase in line)
+                self.assertIn("](https://", line)
+
+
+SOURCE_LINK = re.compile(r"\]\((https://|\.\./\.\./\.\./docs/research/testing-python\.md)")
+
+
+class SetupExpectTest(unittest.TestCase):
+    def test_an_allowed_missing_section_is_a_section_name_not_a_key(self):
+        for path in glob.glob(os.path.join(helper.SKILL, "evals", "*", "expect-setup.json")):
+            with open(path) as f:
+                for entry in json.load(f).get("allow_missing", []):
+                    self.assertLessEqual(entry.count("."), 1, f"{path}: {entry}")
+
+    def test_the_python_location_reads_the_pytest_collection_settings(self):
+        with open(os.path.join(helper.SKILL, "entries", "python.md")) as f:
+            layout = f.read().split("## Layout")[1].split("## Libraries")[0]
+        for setting in ("python_files", "testpaths"):
+            self.assertIn(setting, layout)
+        existing = next(line for line in layout.splitlines() if line.startswith("| 2 |"))
+        self.assertIn("that the runner collects", existing)
+
+    def python_entry(self):
+        with open(os.path.join(helper.SKILL, "entries", "python.md")) as f:
+            return f.read()
+
+    def test_the_python_location_reads_the_folders_and_pattern_of_the_command(self):
+        layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
+        for part in ("path operands of `commands.python.test`", "the `-s` value, else the first operand", "the `-p` value, else the second operand",
+                     "names only files", "With no such folder, row 4 gives none"):
+            self.assertIn(part, layout)
+
+    def test_the_python_location_gives_no_path_that_breaks_collection(self):
+        layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
+        clash = next(line for line in layout.splitlines() if "one base name" in line)
+        for part in ("`__init__.py`", "`--import-mode=importlib`", "`no test location is known`"):
+            self.assertIn(part, clash)
+
+    def test_each_python_flag_mark_and_socket_fact_has_its_page(self):
+        facts = self.python_entry().split("## Runner facts")[1].split("## Layout")[0]
+        flags = next(line for line in facts.splitlines() if "`--maxfail`" in line)
+        for part in ("`-x`", "`--tb`", "`-p`", "`--strict-markers`", "`pytestmark`",
+                     "docs.pytest.org/en/stable/reference/reference.html"):
+            self.assertIn(part, flags)
+        for page in ("docs.python.org/3/library/socket.html", "docs.python.org/3/library/socketserver.html"):
+            self.assertIn(page, self.python_entry().split("### PAR-01")[1].split("### PAR-02")[0])
+
+    def test_no_path_is_appended_to_a_unittest_discover_command(self):
+        section = self.python_entry().split("### unittest")[1].split("## Runner facts")[0]
+        line = next(line for line in section.splitlines() if line.startswith("- Narrowing a run"))
+        for part in ("append no path", "`-k <stem>.`"):
+            self.assertIn(part, line)
+
+    def test_the_exit_code_of_a_collection_error_names_the_trial(self):
+        line = next(line for line in self.python_entry().splitlines() if "a collection error" in line)
+        self.assertIn("docs/research/testing-python.md", line)
+
+    def test_the_eval_readme_names_the_setup_case_with_the_gap(self):
+        with open(os.path.join(helper.SKILL, "evals", "README.md")) as f:
+            line = next(line for line in f if "allow_missing" in line)
+        for path in glob.glob(os.path.join(helper.SKILL, "evals", "*", "expect-setup.json")):
+            with open(path) as f:
+                if json.load(f).get("allow_missing"):
+                    self.assertIn(f"`{os.path.basename(os.path.dirname(path))}`", line)
+
+    def test_each_line_of_a_python_tool_fact_has_its_source(self):
+        lines = self.python_entry().splitlines()
+        for start in (
+                "- The single-run command is", "- The pytest settings come", "- The worker flag is",
+                "- Worker flag for 2 workers", "- Update mode:", "- Watch command:", "- Exit code 5 is",
+                "- List command, for", "- File pattern:", "- Selection: a dotted", "- Exit codes: 0",
+                "- A test folder with no", "- Reporter argument: `-v`", "**Check details**: a test function",
+                "**Check details**: read the single-run", "**How to write**: add no `--reruns`",
+                "**Check details**: `--reruns`", "**How to write**: give a skip", "**How to write**: give each test"):
+            line = next(line for line in lines if line.startswith(start))
+            self.assertRegex(line, SOURCE_LINK, start)
+
+    def test_a_failed_import_under_a_name_filter_is_in_the_research(self):
+        line = next(line for line in self.python_entry().splitlines() if "fails to import" in line)
+        self.assertIn("docs/research/testing-python.md", line)
+        with open(os.path.join(helper.SKILL, "..", "..", "docs", "research", "testing-python.md")) as f:
+            self.assertIn("`discover -k test_price.` with a broken", f.read())
+
+    def test_no_python_entry_line_names_a_tool_without_a_link(self):
+        tool = re.compile(
+            r"pytest|unittest|monkeypatch|mock|assert_|time\.|asyncio|syrupy|Hypothesis|time-machine|freezegun|"
+            r"addopts|pythonpath|testpaths|python_files|`uv|`poetry|`os\.|`socket|`--[a-z]|`-[a-z]`|getsockname|"
+            r"tmp_path|return_value|Event\.wait|`open`|pathlib|subprocess|List command: none")
+        for line in self.python_entry().splitlines():
+            # The intake line names facts of this repo, not facts of a tool.
+            if line.startswith(("#", "|", "Read these intake facts")) or not tool.search(line):
+                continue
+            self.assertRegex(line, SOURCE_LINK)
+
+    def test_the_selector_table_links_the_pages_of_the_long_flags(self):
+        line = next(line for line in self.python_entry().splitlines() if line.startswith("Read a group command"))
+        for page in ("reference/reference.html", "pytest-xdist.readthedocs.io/en/stable/distribution.html"):
+            self.assertIn(page, line)
+
+    def test_the_list_command_removes_both_forms_of_the_last_failed_flag(self):
+        line = next(line for line in self.python_entry().splitlines() if line.startswith("- List command, for"))
+        for flag in ("`--lf`", "`--last-failed`"):
+            self.assertIn(flag, line.split("and add")[0])
+
+    def test_the_list_command_names_each_option_that_leaves_tests_out(self):
+        line = next(line for line in self.python_entry().splitlines() if line.startswith("- List command, for"))
+        removed, kept = line.split("and add", 1)
+        for flag in ("`--sw`", "`--stepwise`", "`--sw-skip`", "`--stepwise-skip`"):
+            self.assertIn(flag, removed)
+        for part in ('`-o addopts="<the other options of addopts>"`', "`--ff`", "`--nf`", "`--deselect`",
+                     "how-to/cache.html", "docs/research/testing-python.md"):
+            self.assertIn(part, kept)
+
+    def test_the_eval_readme_says_which_setup_fixtures_have_a_test_command(self):
+        with open(os.path.join(helper.SKILL, "evals", "README.md")) as f:
+            line = next(line for line in f if "allow_missing" in line)
+        self.assertIn("Every other setup fixture with a language has a detected test command", line)
+        for case in glob.glob(os.path.join(helper.SKILL, "evals", "setup-*")):
+            done = subprocess.run(
+                [sys.executable, os.path.join(helper.SKILL, "scripts", "intake.py"), os.path.join(case, "repo")],
+                capture_output=True, text=True, check=True)
+            facts = json.loads(done.stdout)["detected"]["facts"]
+            missing = [name for name, values in facts.items() if not values["commands"]["test"]["value"]]
+            self.assertEqual(bool(missing), f"`{os.path.basename(case)}`" in line, case)
 
 
 if __name__ == "__main__":

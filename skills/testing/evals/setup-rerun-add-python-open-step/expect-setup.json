@@ -1,0 +1,22 @@
+{
+  "set": {
+    "languages": [
+      {
+        "name": "python",
+        "root": "."
+      }
+    ]
+  },
+  "unset": [
+    "commands.python.test"
+  ],
+  "allow_missing": [
+    "commands.python"
+  ],
+  "contains": [
+    "- Keep tests small."
+  ],
+  "absent": [
+    "languages = []"
+  ]
+}

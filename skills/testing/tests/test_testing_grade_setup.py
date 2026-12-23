@@ -288,5 +288,44 @@ class UsageTest(GradeSetupCase):
         self.assert_usage_error(self.run_grader(before_text="# Only prose\n"))
 
 
+PYTHON_ADDED = (
+    '[[languages]]\nname = "python"\nroot = "."\n\n'
+    '[commands]\n[commands.python]\n[runner]\n[runner.python]\n[layout]\n[layout.python]\n'
+    '[libraries]\n[libraries.python]\n'
+)
+
+
+@NEEDS_TOMLLIB
+class AddedLanguageTest(GradeSetupCase):
+    """A re-run that adds Python to a file (edge cases R5-B1 and R5-B2)."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.put("pyproject.toml", '[project]\nname = "app"\n')
+
+    def grade(self, block, **expect):
+        self.repo.write(helper.doc(block))
+        expect["set"] = {"languages": [{"name": "python", "root": "."}]}
+        return self.run_grader(expect=expect, before_text=helper.doc(NO_LANGUAGE))
+
+    def test_the_bare_languages_line_is_removed(self):
+        done = self.grade("groups = []\n\n" + PYTHON_ADDED, absent=["languages = []"],
+                          allow_missing=["commands.python"])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_a_kept_bare_languages_line_fails(self):
+        done = self.grade("languages = []\ngroups = []\n\n" + PYTHON_ADDED, absent=["languages = []"],
+                          allow_missing=["commands.python"])
+        self.assertIn("FAIL intake: rules.error", done.stdout)
+        self.assertIn("FAIL absent:", done.stdout)
+
+    def test_an_unknown_command_is_an_accepted_gap_only_with_allow_missing(self):
+        done = self.grade("groups = []\n\n" + PYTHON_ADDED)
+        self.assertIn("FAIL intake: missing sections: commands.python", done.stdout)
+        done = self.grade("groups = []\n\n" + PYTHON_ADDED, allow_missing=["commands.python"],
+                          unset=["commands.python.test"])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
