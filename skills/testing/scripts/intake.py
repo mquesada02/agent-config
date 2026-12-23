@@ -1252,8 +1252,8 @@ SCRIPT_REST = (
 \
 # A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain reading.
 # A second reading decides what each `/` is, by what stands before it, and only adds to the plain one.
-# After a name, a number, a string, `)`, `]`, `++`, `--` or `!` it divides. After `</`, before `/>` it
-# closes a JSX tag. Else it starts a regex literal, also after `if (...)` and after a word such as `return`.
+# After a name, a number, a string, `)`, `]`, `++` or `--` it divides, also after one `!` that follows
+# a name, `)` or `]`. After `</`, before `/>` it closes a JSX tag. Else it starts a regex literal, also after `if (...)` and after a word such as `return`.
 BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
 STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"""
 SLASH_TOKENS = (
