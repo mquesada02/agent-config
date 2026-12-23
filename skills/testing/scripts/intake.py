@@ -1239,17 +1239,17 @@ TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]
 # string literal. The first token at a place wins, so an import inside a string or a comment is no import.
 SCRIPT_COMMENT = r"""//[^\n]*|/\*.*?\*/"""
 # Spaces and comments between two words of a statement.
-GAP = r"""(?:\s|/\*.*?\*/|//[^\n]*\n)*"""
+BLOCK_COMMENT = r"""/\*(?:[^*]|\*(?!/))*\*/"""
+GAP = rf"""(?:\s|{BLOCK_COMMENT}|//[^\n]*\n)*"""
 SCRIPT_REST = (
     # A type-only import or export loads no module:
     # https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-8.html
     rf"""|\b(?:import|export){GAP}\btype\b{GAP}"""
-    rf"""(?:\{{(?:/\*.*?\*/|//[^\n]*\n|[^{{}}/])*\}}|\*(?:{GAP}as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
+    rf"""(?:\{{(?:{BLOCK_COMMENT}|//[^\n]*\n|[^{{}}/])*\}}|\*(?:{GAP}as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
     rf"""{GAP}from{GAP}(?:'[^'\n]*'|"[^"\n]*")"""
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""")
-\
 # A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain reading.
 # A second reading takes some slashes as a division or a JSX tag, by what stands around them, and each
 # other slash as the start of a regex literal (SLASH_TOKENS). It only adds to the plain reading.
@@ -1329,11 +1329,11 @@ INSTALL_WORDS = {
     # https://python-poetry.org/docs/cli/
     "poetry": ("add", "install"),
 }
-# The flags that run a package manager in another folder: https://docs.npmjs.com/cli/v11/using-npm/config
-# (`prefix`), https://pnpm.io/pnpm-cli and https://classic.yarnpkg.com/en/docs/cli/
 # The words that take a workspace name as their value: https://docs.npmjs.com/cli/v11/using-npm/config
 # (`workspace`), https://pnpm.io/filtering and https://classic.yarnpkg.com/en/docs/cli/workspace
 WORKSPACE_FLAGS = {"npm": ("-w", "--workspace"), "pnpm": ("-F", "--filter"), "yarn": ("workspace",)}
+# The flags that run a package manager in another folder: https://docs.npmjs.com/cli/v11/using-npm/config
+# (`prefix`), https://pnpm.io/pnpm-cli and https://classic.yarnpkg.com/en/docs/cli/
 FOLDER_FLAGS = {"npm": ("--prefix",), "pnpm": ("-C", "--dir"), "yarn": ("--cwd",)}
 
 
