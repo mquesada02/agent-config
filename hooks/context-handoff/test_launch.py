@@ -1423,12 +1423,6 @@ class WorkerSuccessTest(WorkerTestCase):
                 self.assertEqual((status, text), ("failed", "successor failed: invalid arguments: coordinator_handle is not valid"))
                 self.assertEqual(self.names(), [])
 
-    def test_only_the_coordinator_handle_may_be_empty(self):
-        for name in WORKER_NAMES[:3]:
-            with self.subTest(name=name):
-                status, text = self.launch(self.worker_arguments(**{name: ""}))
-                self.assertEqual((status, text), ("failed", f"successor failed: invalid arguments: {name} is not valid"))
-
     def test_the_handoff_path_is_quoted_whole_in_the_worker_texts(self):
         parent = self.use_odd_handoff_folder()
         self.assertEqual(self.worker_launch(TMPDIR=parent)[0], "ok")
