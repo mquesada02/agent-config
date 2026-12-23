@@ -1689,7 +1689,8 @@ A finding line or finding-amend line holds its "quote" key when it has one; "rai
 """ % (MAX_APPROVED_LINES, ", ".join(LEDGER_LOOPS), ", ".join(PHASE_CAPS), ", ".join(f"{name} {cap}" for name, cap in PHASE_CAPS.items()))
 
 
-def _ledger_event(argv):
+def _once_action():
+    """The argparse action of a flag that may be given once. A function, so that the hooks never import argparse."""
     import argparse
 
     class Once(argparse.Action):
@@ -1697,6 +1698,14 @@ def _ledger_event(argv):
             if getattr(namespace, self.dest) is not None:
                 parser.error(f"{option_string} given twice")
             setattr(namespace, self.dest, values)
+
+    return Once
+
+
+def _ledger_event(argv):
+    import argparse
+
+    Once = _once_action()
 
     parser = argparse.ArgumentParser(prog="audit ledger", allow_abbrev=False, epilog=LEDGER_HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1778,11 +1787,16 @@ def _open_ledger_dir(worktree):
     if not branch:
         raise Refusal(f"no branch: {worktree} is not a git worktree or HEAD is detached")
     remote_url = _ledger_key(worktree)
+    return _open_audit_dir(), branch, remote_url
+
+
+def _open_audit_dir():
+    """The open audit runtime folder, created when missing; the caller closes it. Refuses an unsafe folder."""
     runtime_dir = _runtime()
     dir_fd = runtime_dir.open_runtime_dir(runtime_dir.runtime_dir_path(FOLDER_NAME))
     if dir_fd is None:
         raise Refusal("unsafe runtime folder: the audit folder is not owned by you with mode 0700, or is a symlink")
-    return dir_fd, branch, remote_url
+    return dir_fd
 
 
 def _ledger_key(worktree):
@@ -5017,11 +5031,7 @@ It writes no file. Exit code 0: it ran. Exit code 2: it refused, with the reason
 def _export_arguments(argv):
     import argparse
 
-    class Once(argparse.Action):
-        def __call__(self, parser, namespace, values, option_string=None):
-            if getattr(namespace, self.dest) is not None:
-                parser.error(f"{option_string} given twice")
-            setattr(namespace, self.dest, values)
+    Once = _once_action()
 
     parser = argparse.ArgumentParser(prog="audit export", allow_abbrev=False, epilog=EXPORT_HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -5095,13 +5105,10 @@ def _export(argv):
     import launch  # beside runtime_dir, whose folder `_runtime` put first on the search path
 
     command, why = _exported_test_command(root)
-    records, unreadable = [], []
+    unreadable = []
     exported = {branch: {"events": [], "records": []} for branch in branches}
-    path = runtime_dir.runtime_dir_path(FOLDER_NAME)
-    if os.path.lexists(path):  # open_runtime_dir would create a missing folder
-        dir_fd = runtime_dir.open_runtime_dir(path)
-        if dir_fd is None:
-            raise Refusal("unsafe runtime folder: the audit folder is not owned by you with mode 0700, or is a symlink")
+    if os.path.lexists(runtime_dir.runtime_dir_path(FOLDER_NAME)):  # opening would create a missing folder
+        dir_fd = _open_audit_dir()
         try:
             records, unreadable = _exported_records(runtime_dir, dir_fd)
             for branch, entry in exported.items():

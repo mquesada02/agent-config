@@ -171,10 +171,7 @@ class LocalOnlyExportTest(ExportCase):
 
 class TestCommandTest(ExportCase):
     def declare(self, text):
-        with open(os.path.join(self.repo, "CLAUDE.md"), "w") as handle:
-            handle.write(text)
-        self.git("add", "CLAUDE.md")
-        self.git("commit", "-m", "docs: declare")
+        self.commit(text, "CLAUDE.md")
 
     def declared(self, worktree=None):
         output = self.output(worktree=worktree)
