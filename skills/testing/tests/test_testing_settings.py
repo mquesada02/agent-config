@@ -464,6 +464,36 @@ class RoleTest(Base):
             "src/h.ts": ("import type from 'k6'\n", "test"),
         })
 
+    def test_a_comment_after_a_division_stays_a_comment(self):
+        self.assert_roles({
+            "src/a.tsx": ("const half = (a + b) / 2 // moved from 'k6'\n", "product"),
+            "src/b.ts": ("const half = f() / 2 /* not from 'cypress' */\n", "product"),
+            "src/c.ts": ("const half = o[1] / 2 // see require('cypress')\n", "product"),
+        })
+
+    def test_a_regex_literal_after_any_word_or_sign(self):
+        lines = (
+            "else /`/.test(s)", "throw /`/", "yield /`/", "await /`/", "const r = x > /`/",
+            "const r = x < /`/", "const r = /* c */ /`/", "const r = /\\'`/",
+        )
+        tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
+        self.assert_roles({f"src/r{index}.ts": (line + tail, "test") for index, line in enumerate(lines)})
+
+    def test_a_folder_named_like_an_install_word(self):
+        self.assert_operands({
+            "pnpm -C packages/add exec vitest run src": ["packages/add/src"],
+            "npm --prefix packages/install test -- src": ["packages/install/src"],
+            "yarn --cwd=apps/add vitest run src": ["apps/add/src"],
+        })
+
+    def test_related_counts_only_as_the_vitest_subcommand(self):
+        self.assert_operands({
+            "npx vitest run -t related tests/unit": ["tests/unit"],
+            "npx vitest run --project related tests": ["tests"],
+            "npx vitest run related": ["related"],
+            "npx vitest --root web related src/a.ts": [],
+        })
+
     def test_a_locust_import_after_another_statement(self):
         self.assert_roles({
             "perf/a.py": ("import os as o, locust\n", "test"),

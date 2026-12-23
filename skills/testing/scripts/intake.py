@@ -1246,11 +1246,12 @@ SCRIPT_REST = (
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""")
-# A regex literal, where an expression can start. A `/` there can also be a division, so this reading
-# only adds to the plain one.
+# A regex literal that holds a quote or a backtick: only such a literal can hide a later import. A `/`
+# can also be a division, so this reading only adds to the plain one. A closing `/` before `/` or `*`
+# starts a comment, so it closes no literal.
+REGEX_CHAR = r"""(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])"""
 REGEX_LITERAL = (
-    r"""|(?:^|(?<=[(,=:\[!&|?{};+*%~^)}\-])|(?<==>)|(?<=\breturn)|(?<=\btypeof)|(?<=\bcase))"""
-    r"""[ \t]*/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/""")
+    rf"""|/(?![*/])(?={REGEX_CHAR}*?(?:\\?['"`]|\[[^\]\n]*?['"`]))""" rf"""{REGEX_CHAR}+/(?![*/])""")
 SCRIPT_TOKENS = tuple(
     re.compile(SCRIPT_COMMENT + regex + SCRIPT_REST, re.DOTALL | re.MULTILINE)
     for regex in ("", REGEX_LITERAL))
@@ -1300,7 +1301,8 @@ MANY_VALUE_FLAGS = ("--selectProjects", "--ignoreProjects")
 # https://docs.locust.io/en/stable/configuration.html
 PATH_VALUE_FLAGS = ("--spec", "--testPathPattern", "--testPathPatterns", "--locustfile")
 # A test id of pytest (`::name`, https://docs.pytest.org/en/stable/how-to/usage.html), or a line (`:12`)
-# and an optional column (`:12:3`) after a file path: https://playwright.dev/docs/test-cli
+# after a file path: https://playwright.dev/docs/test-cli. A column can follow the line (`:12:3`):
+# https://github.com/microsoft/playwright/blob/v1.54.0/packages/playwright/src/util.ts
 PLACE_IN_FILE = re.compile(r"(\.\w+)(::.*|(:\d+)+)$")
 # The words that add packages, by program. The words after one of them name packages, not test files.
 INSTALL_WORDS = {
@@ -1419,22 +1421,35 @@ def installs_packages(names):
 
 
 def manager_folder(words):
-    """The folder that a flag of the package manager names, else "."."""
+    """(the folder that a flag of the package manager names, else ".", the words without that flag)."""
     flags = FOLDER_FLAGS.get(tool_name(words[0]), ())
-    for index, word in enumerate(words[1:], 1):
-        if word == "--" or tool_name(word) in PATH_TOOLS:
-            break
-        flag, separator, path = word.partition("=")
+    for index in range(1, len(words)):
+        flag, separator, path = words[index].partition("=")
         if flag in flags:
-            return path if separator else "".join(words[index + 1:index + 2])
-    return "."
+            end = index + (1 if separator else 2)
+            return path if separator else "".join(words[index + 1:end]), words[:index] + words[end:]
+        if words[index] == "--" or tool_name(words[index]) in PATH_TOOLS:
+            break
+    return ".", words
 
 
 def names_source_files(arguments, names):
     """Whether the arguments name product files, whose related tests the tool then runs:
     https://vitest.dev/guide/cli and https://jestjs.io/docs/cli"""
-    return ("vitest" in names and "related" in arguments) or any(
-        word.partition("=")[0] == "--findRelatedTests" for word in arguments)
+    if any(word.partition("=")[0] == "--findRelatedTests" for word in arguments):
+        return True
+    if "vitest" not in names:
+        return False
+    # `related` is a subcommand: the first word that is no flag and no value of a flag.
+    value = False
+    for word in arguments:
+        if word.startswith("-"):
+            value = word in VALUE_FLAGS
+        elif value:
+            value = False
+        else:
+            return word == "related"
+    return False
 
 
 def path_operands(command):
@@ -1464,11 +1479,12 @@ def path_operands(command):
                 pushed.append(folder)
             folder = posixpath.join(folder, words[1])
             continue
+        path, words = manager_folder(words)
         names = [tool_name(word) for word in words]
         arguments = tool_arguments(words)
         if installs_packages(names) or names_source_files(arguments, names):
             continue
-        base = posixpath.join(folder, manager_folder(words))
+        base = posixpath.join(folder, path)
         value = many = False
         for word in arguments:
             flag, _, path = word.partition("=")
