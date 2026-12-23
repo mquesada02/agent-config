@@ -76,11 +76,6 @@ class RefusalTest(AmendCase):
         self.finding("code-review")
         self.assertIn("no quote", self.refused("finding-amend", *aflags(quote=None, raised=True)))
 
-    def test_a_code_review_blocking_amendment_without_a_quote_passes(self):
-        self.finding("code-review", quote=None)
-        self.ok("finding-amend", *aflags(quote=None))
-        self.assertNotIn("quote", self.written()[-1])
-
     def test_a_minor_plan_review_amendment_without_a_quote_passes(self):
         self.finding(kind="Minor", quote=None)
         self.ok("finding-amend", *aflags(quote=None))
@@ -142,7 +137,7 @@ class QuoteRuleTest(AmendCase):
         self.assertIn("quote not in reviewer text", message)
 
     def test_a_quote_given_on_a_code_review_amendment_runs_every_check(self):
-        self.finding("code-review", quote=None, finding_id="C1")
+        self.finding("code-review", finding_id="C1")
         self.assertIn("quote not in reviewer text", self.refused("finding-amend", *aflags("C1", quote="never written", reason="never written")))
         self.ok("finding-amend", *aflags("C1"))
 
@@ -193,7 +188,7 @@ class InForceTest(AmendCase):
         self.assertEqual(load_audit()._replay(self.raw()).in_force("P1"), {"reason": REASON, "quote": QUOTE, "raised": False, "not_spec_gap": None})
 
     def test_an_amendment_without_a_quote_leaves_no_quote_in_force(self):
-        self.finding("code-review", quote=QUOTE)
+        self.finding("code-review", kind="Minor")
         self.ok("finding-amend", *aflags(quote=None, reason="a plain reason"))
         self.assertEqual(load_audit()._replay(self.raw()).in_force("P1"), {"reason": "a plain reason", "quote": None, "raised": False, "not_spec_gap": None})
 

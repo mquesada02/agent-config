@@ -59,10 +59,30 @@ class RequiredQuoteTest(QuoteCase):
         self.round()
         self.ok("finding", *flags(kind="Minor", quote=None))
 
-    def test_a_code_review_finding_that_is_not_raised_needs_no_quote(self):
+    def test_a_code_review_blocking_finding_without_a_quote_is_refused_and_says_what_to_give(self):
         self.round("code-review")
-        self.ok("finding", *flags(loop="code-review", quote=None))
+        before = self.raw()
+        message = self.refused("finding", *flags(loop="code-review", quote=None))
+        self.assertIn("no quote: give --quote with the quoted line, or the concrete failure as the reviewer wrote it, "
+                      "and hold that text in --reason", message)
+        self.assertEqual(self.raw(), before)
+
+    def test_a_code_review_blocking_finding_with_a_quote_of_the_reviewer_is_written(self):
+        self.reviewer(text_row(QUOTE))
+        self.round("code-review")
+        self.ok("finding", *flags(loop="code-review"))
+        self.assertEqual(self.written()[-1]["quote"], QUOTE)
+
+    def test_a_minor_code_review_finding_needs_no_quote(self):
+        self.round("code-review")
+        self.ok("finding", *flags(loop="code-review", kind="Minor", quote=None))
         self.assertNotIn("quote", self.written()[-1])
+
+    def test_a_code_review_blocking_amendment_without_a_quote_is_refused(self):
+        self.write_ledger("feature", [round_event(1, "code-review", "correctness"), finding_event("P1", "code-review", kind="Blocking")])
+        before = self.raw()
+        self.assertIn("no quote", self.refused("finding-amend", "--id", "P1", "--reason", REASON))
+        self.assertEqual(self.raw(), before)
 
     def test_an_empty_quote_is_refused_by_the_shape_rule(self):
         self.round()
@@ -340,6 +360,8 @@ class FlagTest(QuoteCase):
         self.assertRegex(text, r"finding\s+--id[^\n]*--reason[^\n]*--quote[^\n]*--raised")
         self.assertIn('"raised":true', text)
         self.assertIn("except the optional flags in [brackets]", text)
+        self.assertIn("--quote is required for every Blocking finding, in every loop", text)
+        self.assertIn("--quote is required when that finding is Blocking", text)
 
     def test_a_refused_quote_leaves_the_ledger_unchanged(self):
         self.round()
@@ -386,6 +408,23 @@ class ShapeAndReplayTest(QuoteCase):
         os.unlink(os.path.join(self.runtime, "sessions.jsonl"))
         self.ok("status", "--finding", "P1", "--status", "fixed", "--loop", PLAN)
         self.assertEqual(self.audit("ledger", "show", "--worktree", self.repo).returncode, 0)
+
+
+class OldLedgerTest(QuoteCase):
+    def s10(self):
+        """The result word and the first evidence line of S10 in the `check` output."""
+        result = self.audit("check", "--worktree", self.repo, "--base", "main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.decode().splitlines()
+        start = next(index for index, line in enumerate(lines) if line.startswith("S10 "))
+        return lines[start].split()[1], lines[start + 1].strip()
+
+    def test_an_old_code_review_finding_with_no_quote_fails_s10_and_passes_after_finding_amend(self):
+        self.reviewer(text_row(QUOTE))
+        self.write_ledger("feature", [round_event(1, "code-review", "correctness"), finding_event("I1", "code-review", kind="Blocking")])
+        self.assertEqual(self.s10(), ("fail", "I1: no quote"))
+        self.ok("finding-amend", "--id", "I1", "--reason", REASON, "--quote", QUOTE)
+        self.assertEqual(self.s10(), ("pass", "1 findings judged, 1 with a quote checked"))
 
 
 class ShowTest(QuoteCase):

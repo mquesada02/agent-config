@@ -26,6 +26,9 @@ class BriefTextTest(unittest.TestCase):
     def ledger_section(self):
         return self.full.split("## Reading the ledger", 1)[1].split("## Reading the sessions", 1)[0]
 
+    def l1_item(self):
+        return self.full.split("- **L1.**", 1)[1].split("- **L2.**", 1)[0]
+
     def l6_item(self):
         return self.full.split("- **L6.**", 1)[1].split("## Reading the ledger", 1)[0]
 
@@ -61,7 +64,7 @@ class BriefTextTest(unittest.TestCase):
                 self.assertIn(phrase, item)
 
     def test_l1_judges_the_reason_in_force_and_s10_results_are_s_results(self):
-        l1 = self.full.split("- **L1.**", 1)[1].split("- **L2.**", 1)[0]
+        l1 = self.l1_item()
         for phrase in ("reason in force", "latest amendment", "A raised finding (`\"raised\":true`) is judged as before","its quote"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, l1)
@@ -97,6 +100,13 @@ class BriefTextTest(unittest.TestCase):
         for name in ("L1", "L2", "L3", "L4", "L5", "L6"):
             with self.subTest(name):
                 self.assertRegex(self.text, rf"\*\*{name}\.\*\* ")
+
+    def test_l1_judges_a_plan_review_finding_by_the_section_7_rule(self):
+        l1 = self.l1_item()
+        self.assertIn("A Blocking finding of a plan-review loop is judged by the section 7 step 3 rule: its quote is the line it rests on, "
+                      "and the reason says what breaks.", l1)
+        self.assertIn("A false statement in a document is a bug, so it is always Blocking.", l1)
+        self.assertIn("For a Blocking code-review finding, judge that the quote and the reason together give the evidence above.", l1)
 
     def test_l1_quotes_the_section_6_evidence_rules(self):
         for phrase in ("section 6 of `~/.claude/CLAUDE.md`", "A spec mismatch needs the quoted spec line", "always Blocking",

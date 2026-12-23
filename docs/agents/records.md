@@ -42,7 +42,7 @@ Each row names one record and the failure that it prevents. A failure is a crash
 | S7 | A subagent or worker that did not run on a Sonnet model. |
 | S8 | A commit that is not conventional, or that holds attribution. |
 | S9 | A Bash command with a recursive delete. A call that a PreToolUse hook denied (every result is an error that starts with `PreToolUse:Bash hook error:`) never ran and is skipped. |
-| S10 | A Blocking finding whose quote is not in the evidence. |
+| S10 | A Blocking finding with no quote, or with a quote that is not in the evidence. |
 | S11 | A quality phase with no `/simplify` call. |
 | XC | A reviewer or verifier that is not a Sonnet subagent, or that started before the previous round. A reviewer whose transcript spans more than 1 hour. |
 
