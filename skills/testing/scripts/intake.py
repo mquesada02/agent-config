@@ -1176,7 +1176,7 @@ def python_facts(repo, root):
     if "pytest" in deps or config or pytest_import:
         runner_name = "pytest"
     else:
-        runner_name = "unittest" if test_case else None
+        runner_name = "unittest" if test_case and not unreadable else None  # The list may hold pytest.
     if runner_name:
         source = "pytest dependency, pytest config or test files"
         runner = fact(runner_name, "detected", source)

@@ -103,7 +103,7 @@ class PythonFactsTest(DetectCase):
     def test_a_broken_pyproject_is_a_pytest_config_only_when_it_names_pytest(self):
         files = (("tests/test_a.py", UNITTEST_FILE),)
         facts = self.python(("pyproject.toml", "[project\n"), *files)
-        self.assert_fact(facts["runner"]["name"], "unittest", "detected")
+        self.assert_fact(facts["runner"]["name"], None, "unknown")
         self.setUp()
         facts = self.python(("pyproject.toml", "[tool.pytest.ini_options\n"), *files)
         self.assert_fact(facts["runner"]["name"], "pytest", "detected")
@@ -178,6 +178,12 @@ class PythonFactsTest(DetectCase):
                 why = "setup.py does not give its dependencies as literals"
                 self.assertEqual(facts["runner"]["name"]["source"], why)
                 self.assertEqual(facts["libraries"]["property"]["source"], why)
+
+    def test_an_unreadable_dependency_list_never_gives_unittest(self):
+        setup = 'DEV = ["pytest"]\nDEV.append("x")\nsetup(tests_require=DEV)\n'
+        facts = self.python(("setup.py", setup), ("tests/test_a.py", UNITTEST_FILE))
+        for fact_ in (facts["runner"]["name"], facts["commands"]["test"]):
+            self.assert_fact(fact_, None, "unknown")
 
     def test_a_multi_line_import_of_test_case_gives_unittest(self):
         content = "from unittest import (\n    TestCase,\n)\n\n\nclass T(TestCase):\n    pass\n"
