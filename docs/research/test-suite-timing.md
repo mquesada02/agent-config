@@ -8,6 +8,7 @@ Research for issue 997 (group A: measure only, no fix). One run of the declared 
 - One process only (section 15). The machine was shared with other sessions, so treat each number as approximate.
 - Result: 6484 tests, 3097 s, all pass, 1 skipped. The timing table lists the 5052 tests of 0.001 s or more (3054 s); the other 1432 tests took under 0.001 s each. Every share below uses the 3097 s total.
 - Spot check, outside the timed run: `python3 -I -c pass` takes about 48 ms. `extract.py` on an empty file takes about 277 ms. Each used 5 to 10 runs.
+- The rows for `TimingTest` and `WorkerTimingTest` in the tables below are from before [PR #1300](https://github.com/mquesada02/agent-config/pull/1300).
 
 ## Time per folder
 
@@ -86,7 +87,7 @@ Savings are estimates from the table above. They are not measured.
 4. **Docker write cases: one snapshot per version, not per case, and fewer script processes.** Estimated saving: 100 s to 200 s. The snapshot protects the "data unchanged" check, so keep a check per group.
 5. **Per-class fixtures and in-process calls for the 0.1 s to 1 s tests.** Profile this group first. The saving is unknown until then.
 
-The real-waiting tests cannot be shortened without a test switch. `NoTestSwitchTest` (`hooks/context-handoff/test_launch.py:1197`) forbids one on purpose, so only fix 1 helps them.
+Since [PR #1300](https://github.com/mquesada02/agent-config/pull/1300), the four deadline tests of `hooks/context-handoff/test_launch.py` that waited in real time run on a fake clock, with no test switch. `NoTestSwitchTest` (`hooks/context-handoff/test_launch.py:1286`) still forbids a switch.
 
 ## Rust port
 
