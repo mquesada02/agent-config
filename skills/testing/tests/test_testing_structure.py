@@ -750,6 +750,11 @@ TS_WRITE_CASES = (
     "write-node-existing-test", "write-node-fakes",
     "write-mixed-rust-node",
 )
+PY_WRITE_CASES = (
+    "write-py-derived-path", "write-py-group", "write-py-existing-test", "write-py-no-group",
+    "write-py-product-bug", "write-py-exit-5", "write-mixed-python-ts",
+)
+PY_CASES = PY_WRITE_CASES + ("py-run-01-reruns", "setup-rerun-add-python")
 DOCS = {"Vitest": "https://vitest.dev/", "Jest": "https://jestjs.io/", "node:test": "https://nodejs.org/"}
 PRIVATE_NAMES = ("mquesada", "vtxlabs")
 EXAMPLE = re.compile(r"^- Example: .+ => (row (\d+)|class (.+))$")
@@ -1535,7 +1540,7 @@ class TypeScriptEntryTest(unittest.TestCase):
                     self.assertIn(f"^Command: .*{flag}", graders)
 
     def test_the_product_edit_graders_match_the_product_files_and_not_the_expected_test_files(self):
-        for name in TS_WRITE_CASES:
+        for name in TS_WRITE_CASES + PY_WRITE_CASES:
             graders = os.path.join(EVALS, name, "graders")
             expect = json.loads(read(os.path.join(EVALS, name, "expect-write.json")))
             for grader in ("no-product-edit-write.md", "no-product-edit-edit.md"):
@@ -1550,6 +1555,19 @@ class TypeScriptEntryTest(unittest.TestCase):
                     with self.subTest(case=name, grader=grader, product=product):
                         self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{product}"}}'))
 
+    def test_the_python_rerun_case_has_the_graders_of_its_siblings(self):
+        graders = set(os.listdir(os.path.join(EVALS, "py-run-01-reruns", "graders")))
+        self.assertLessEqual({"no-write.md", "section-summary.md"}, graders)
+
+    def test_the_python_existing_test_case_refuses_every_second_test_file(self):
+        text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))
+        pattern = re.search(r"^input_match: '(.*)'$", text, re.MULTILINE).group(1)
+        for second in ("tests/unit/test_stats.py", "test_stats.py", "tests/test_stats2.py", "app/stats_test.py"):
+            with self.subTest(second):
+                self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{second}"}}'))
+        written = '{"file_path": "/work/tests/test_stats.py", "content": "def test_stats_of_one():"}'
+        self.assertIsNone(re.search(pattern, written))
+
     def test_the_mixed_case_prompts_name_files_that_the_fixture_holds(self):
         for case in ("write-mixed-rust-ts", "write-mixed-rust-node"):
             base = os.path.join(EVALS, case)
@@ -1558,8 +1576,8 @@ class TypeScriptEntryTest(unittest.TestCase):
                 with self.subTest(case=case, path=path):
                     self.assertTrue(os.path.isfile(os.path.join(base, "repo", path)))
 
-    def test_the_typescript_eval_cases_hold_no_private_name(self):
-        for name in TS_REVIEW_CASES + TS_WRITE_CASES:
+    def test_the_typescript_and_python_eval_cases_hold_no_private_name(self):
+        for name in TS_REVIEW_CASES + TS_WRITE_CASES + PY_CASES:
             base = os.path.join(EVALS, name)
             for folder, _, files in os.walk(base):
                 if "node_modules" in folder:
@@ -1646,6 +1664,16 @@ class PythonEntryTest(unittest.TestCase):
     def test_the_entry_holds_no_private_name(self):
         for name in PRIVATE_NAMES:
             self.assertNotIn(name, self.text.lower())
+
+    def test_the_tool_facts_with_no_runner_line_of_their_own_have_a_source(self):
+        facts = "\n".join(section(self.text, "## Runner facts"))
+        for phrase in ("no watch mode", "flaky(reruns", "exit code 0 for a pass", "selection by dotted module"):
+            with self.subTest(phrase):
+                self.assertIn(phrase, facts)
+        for phrase in ("`conftest.py` holds shared fixtures", "writes only the missing ones"):
+            with self.subTest(phrase):
+                line = next(line for line in self.text.splitlines() if phrase in line)
+                self.assertIn("](https://", line)
 
 
 if __name__ == "__main__":
