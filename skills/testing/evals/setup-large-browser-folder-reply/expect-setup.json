@@ -1,0 +1,16 @@
+{
+  "set": {
+    "languages": [
+      {
+        "name": "rust",
+        "root": "."
+      }
+    ],
+    "groups.e2e.kind": "e2e-browser",
+    "groups.e2e.root": "e2e",
+    "groups.e2e.language": "rust",
+    "groups.e2e.size": "large",
+    "groups.e2e.command": "npx playwright test",
+    "commands.rust.test": "cargo test"
+  }
+}

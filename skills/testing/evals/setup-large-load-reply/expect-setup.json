@@ -1,0 +1,17 @@
+{
+  "set": {
+    "groups": [
+      {
+        "name": "load",
+        "language": "typescript",
+        "size": "large",
+        "command": "k6 run",
+        "kind": "load"
+      }
+    ],
+    "commands.typescript.test": "npx vitest run"
+  },
+  "absent": [
+    "contract"
+  ]
+}

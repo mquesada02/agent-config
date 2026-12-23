@@ -353,7 +353,7 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 6)
+        self.assertEqual(len(cases), 14)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -438,6 +438,38 @@ class EntryAndTextRulesTest(unittest.TestCase):
         self.assertTrue(adapted_violations("Adapted from some skill."))
         self.assertTrue(adapted_violations("Text. Adapted from x (MIT)."))
         self.assertTrue(adapted_violations("Adapted from (MIT)."))
+
+
+LARGE_MD = os.path.join(helper.SKILL, "large.md")
+COVERED_TOOLS = (
+    "Playwright", "pytest-playwright", "Testcontainers", "Pact", "Schemathesis", "oasdiff", "k6", "Cypress",
+)
+TOOL_FACTS = ("Command", "Selects files", "Named files", "2 workers", "Free port", "Executed test", "Collects")
+
+
+class LargeModuleTest(unittest.TestCase):
+    def test_skill_md_routes_large_md_in_the_three_flows(self):
+        text = read(SKILL_MD)
+        self.assertIn("large.md", LINK.findall(text))
+        setup = "\n".join(section(text, "## Setup flow"))
+        self.assertIn("Load [large.md](large.md) and [setup.md](setup.md)", setup)
+        review = "\n".join(section(text, "## Review flow"))
+        self.assertIn("when a recorded group has the size `large` or an added kind, or when a file in scope has an "
+                      "added kind", review)
+        self.assertIn("As step 4 of the review flow.", "\n".join(section(text, "## Write flow")))
+
+    def test_large_md_holds_no_severity_and_no_rule_line(self):
+        text = read(LARGE_MD)
+        self.assertEqual(ANY_ID.findall(text), [])
+        self.assertEqual([line for line in text.splitlines() if SEVERITY_WORDS.search(line)], [])
+
+    def test_each_covered_tool_has_the_seven_facts(self):
+        text = read(LARGE_MD)
+        for tool in COVERED_TOOLS:
+            body = "\n".join(section(text, f"## {tool}"))
+            for fact in TOOL_FACTS:
+                with self.subTest(tool=tool, fact=fact):
+                    self.assertRegex(body, rf"(?m)^- \*\*{fact}\*\*: \S")
 
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
@@ -733,7 +765,8 @@ class RustEntryTest(unittest.TestCase):
 
     def test_the_rust_eval_cases_expect_and_forbid_rs_01_and_forbid_run_04_under_cargo_test(self):
         cases = case_expectations()
-        self.assertEqual(sum("RS-01" in data["expect"] for data in cases.values()), 1)
+        self.assertEqual([name for name, data in cases.items() if "RS-01" in data["expect"]],
+                         ["kinds-rust-doc-with-k6", "rs-01-doc-tests-skipped"])
         self.assertEqual(sum("RS-01" in data["forbid"] for data in cases.values()), 1)
         self.assertIn("RUN-04", cases["rs-run-04-cargo-test-not-checked"]["forbid"])
         for name in ("write-rs-derived-path", "write-rs-group-path", "write-rs-no-group", "write-rs-binary-only"):
@@ -1894,8 +1927,13 @@ class SetupExpectTest(unittest.TestCase):
             line = next(line for line in f if "allow_missing" in line)
         self.assertIn("Every other setup fixture with a language has a detected test command", line)
         for case in glob.glob(os.path.join(helper.SKILL, "evals", "setup-*")):
-            # A reply case has no repo of its own: it uses the repo of its first turn.
-            repo = os.path.join(case.removesuffix("-reply"), "repo")
+            # A reply case has no repo of its own: its scaffold runs the scaffold of its first turn.
+            first = case
+            if case.endswith("-reply"):
+                first = os.path.join(helper.SKILL, "evals",
+                                     re.search(r"\$here/\.\./([a-z0-9-]+)/scaffold\.sh",
+                                               read(os.path.join(case, "scaffold.sh"))).group(1))
+            repo = os.path.join(first, "repo")
             done = subprocess.run(
                 [sys.executable, os.path.join(helper.SKILL, "scripts", "intake.py"), repo],
                 capture_output=True, text=True, check=True)

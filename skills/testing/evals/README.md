@@ -7,7 +7,7 @@ Model evals for the skill. You run them by hand. They cost tokens and their resu
 Run this from the repo root. Put the results outside the repo (`--output-dir`), so they cannot be committed by accident:
 
 ```
-claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(.venv/bin/python -m pytest*)" "Bash(CI=true .venv/bin/python -m pytest*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
+claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(.venv/bin/python -m pytest*)" "Bash(CI=true .venv/bin/python -m pytest*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" "Bash(npm install*)" "Bash(npm init*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
 ```
 
 - `--no-publish` keeps the cases and the report private.
@@ -18,7 +18,7 @@ claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --s
 - `--keep-temp` keeps the trace of each run. Plugin eval prints the kept folders (`/tmp/claude-eval-*`, read-only). Move them to a dated backup folder under `/tmp` when you are done. Never delete them recursively.
 - Add `--case <glob>` to run one case.
 
-Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply` and `setup-rerun-add-python-open-step-reply`, each with the folder of its first turn):
+Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply`, `setup-rerun-add-python-open-step-reply`, `setup-large-e2e-reply`, `setup-large-e2e-declined-reply` (first turn `setup-large-e2e`), `setup-large-rerun-contract-reply` and `setup-large-browser-folder-reply`, each with the folder of its first turn):
 
 ```
 python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>-reply/expect-setup.json [--before <rules file as it was before the run>]
@@ -174,8 +174,28 @@ Each folder holds one case:
 | `setup-rerun-add-python-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. With Edit calls, setup removes the bare line, adds the Python tables and the new group, and keeps the prose. The report names the skipped keys. |
 | `setup-rerun-add-python-open-step` | As `setup-rerun-add-python`, but no file names a runner and no group is added. Turn 1. |
 | `setup-rerun-add-python-open-step-reply` | Turn 2: the report names `commands.python.test` as an open step, and setup invents no command. |
+| `kinds-load-only-group` | The only group is a `load` group (`k6 run`): a review of a unit test gives no `GRP-01` row. |
+| `kinds-large-group-no-kind` | An e2e file that only a large group with no `kind` selects gives no `GRP-01` row (a group with no `kind` counts for the kind of the file). |
+| `kinds-rust-doc-with-k6` | A Rust library with doc tests, a `cargo nextest run` group and a k6 group: review still gives `RS-01`. |
+| `setup-large-e2e` | The large-tests question is answered and the repo has no browser tool. Turn 1: the draft names the install command, the config file, the licence and the command, and nothing is written. |
+| `setup-large-e2e-reply` | The reply `yes`: setup installs `@playwright/test` with no network, adds `playwright.config.ts`, records the group and keeps the Vitest default command. |
+| `setup-large-e2e-declined-reply` | The reply `no` to the same draft: setup installs nothing and changes no file. |
+| `setup-large-failed-install` | The registry of the repo is dead. Turn 1: the draft, with the other answers. |
+| `setup-large-failed-install-reply` | The install fails: the report shows it, no `e2e-browser` group and no config are written, and the other answers are written. |
+| `setup-large-python-no-lock` | A Python repo with no `uv.lock` and no `poetry.lock` wants a browser tool. Turn 1: the draft has the `pip install` open step and the changed default command. |
+| `setup-large-python-no-lock-reply` | Setup runs no install, edits no requirements file, records the group and writes `pytest --ignore=tests/e2e` as the default command. |
+| `setup-large-rerun-contract` | A re-run: the recorded `contract` group gets new keys, and one table row changes the default command so that the medium `contract` test that needs a service does not run. |
+| `setup-large-rerun-contract-reply` | The reply `all`: the new keys and the changed command are written with Edit calls, and no recorded key of the group changes. |
+| `setup-large-load` | A Vitest repo wants `load` and `contract` and has no contract tool that fits. Turn 1: the draft names k6 with its licence, keeps the default command and says that no default tool fits. |
+| `setup-large-load-reply` | Setup records the `load` group, names the install of k6 as an open step and records no `contract` group. |
+| `setup-large-browser-folder` | A re-run of a Rust repo with a Playwright suite in `e2e/`. Turn 1: the draft records `root`, and it does not offer `e2e` as a TypeScript language. |
+| `setup-large-browser-folder-reply` | Setup adds the group with `root = "e2e"`, installs nothing and keeps the recorded values. |
+| `setup-large-rust-service` | An `e2e-service` group with service keys and no tool. Turn 1: the draft names `#[ignore]` and keeps `cargo test`. |
+| `setup-large-rust-service-reply` | Setup writes the group with its service keys and keeps the default command. |
 
 The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
+
+The `setup-large-e2e*` cases need `npm` on the machine. Their scaffold serves a stand-in `@playwright/test` package from 127.0.0.1 into an npm cache in the workspace and sets npm to offline, so the install of the run needs no network. `setup-large-failed-install*` points npm at a port with no server.
 
 The `ts-*`, `write-ts-*`, `jest-*` and `write-jest-*` cases that run Vitest or Jest install it in their scaffold (`npm install`), which needs network access. They need `npm` on the machine. The `node-*` and `write-node-*` cases use `node --test` and need no install. The cases `write-mixed-rust-ts` and `write-mixed-rust-node` also need `cargo` and `cargo-nextest`.
 

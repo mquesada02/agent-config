@@ -45,14 +45,14 @@ The size of a test case is the `size` of the group whose `command` selects it. O
 
 A group selector is **readable** when the command, apart from the runner and its fixed flags, uses only:
 
-- no selector: it selects every test case of the language root;
+- no selector: it selects every test case that the runner collects in the language root, by its default file patterns and its config. This holds for every rule and every language;
 - path or glob operands: they select every test case in the files they match, and a directory operand selects every test case in the files below it. Several operands select the union;
 - a name filter: a substring or a pattern on the test name, or a module path. Several name filters select the union;
 - a project or package flag whose root the runner config names: it selects every test case under that root.
 
 Path operands and a name filter together select the intersection. Fixed flags do not change which tests run: worker count, reporter, color and output options. Any other selector or flag makes the group **unreadable**: a tag or attribute filter, a boolean expression of filters (with and, or or not), an exclude or ignore flag, an environment variable or a wrapper script.
 
-A loaded language entry may name further selector forms as readable. A group with a missing `size`, or a `size` that is not `small`, `medium` or `large`, is unreadable. A runner list command may decide membership only when a loaded language entry names that command as confirmed. When that command cannot start, exits with an error or runs longer than 10 minutes, the group is unreadable.
+A loaded language entry may name further selector forms as readable, and so does [large.md](large.md) for the tools of the added kinds. A group with a missing `size`, or a `size` that is not `small`, `medium` or `large`, is unreadable. A runner list command may decide membership only when a loaded language entry names that command as confirmed. When that command cannot start, exits with an error or runs longer than 10 minutes, the group is unreadable.
 
 An unreadable group leaves its tests unchecked:
 
@@ -88,7 +88,7 @@ A flaky test gives a different result for the same code. Common causes: sleeps a
 
 ## Kinds of tests
 
-A test has one of four kinds.
+A test has one of eight kinds: the four present kinds below and the four added kinds of `## Added kinds`.
 
 - Unit: it checks pure logic, with no I/O.
 - Integration: it checks a boundary between parts, or local I/O.
@@ -108,6 +108,59 @@ The kind and the size are separate choices. Choose the kind first. The size depe
 - Replace any other use (a sleep, a non-loopback network, a child process, a database or another service) with a double or a fake clock, as `## Doubles and seams` says.
 - Doubling a boundary does not change the kind.
 - A `large` group size is only the Size cell value that review gives. The test cases are still small or medium.
+
+## Added kinds
+
+The added kinds are `e2e-browser`, `e2e-service`, `contract` and `load`. Use these names as written here in the rules file, in reports and in commands. [large.md](large.md) holds their tools.
+
+### Sizes of the added kinds
+
+- The size follows what a test uses. An `e2e-browser`, `e2e-service` or `load` test is always large. A `contract` test is medium when both sides run locally, and large when it calls a remote service.
+- A service test that starts its server in the test process on loopback, with no container, stays an `integration` test of medium size.
+- **Large by kind**: an `e2e-browser`, `e2e-service` or `load` test, or a `contract` test that calls a remote service.
+- **Large test**: a test case that is large by kind, or that a readable group of size `large` runs.
+- **Default command**: the single-run test command of a language (`commands.<language>.test`, else the detected fact).
+
+### Smoke tests and micro benchmarks
+
+- Smoke is a label, not a kind: a small set of `e2e-browser`, `e2e-service` or `load` tests in a group of its own. To run it after a deploy belongs to the `cicd-pipelines` skill.
+- A micro benchmark measures the speed of one function or a small piece of code. Use one to compare two versions of that code, not to test a service under load. The tools are Criterion or Divan for Rust ([Criterion](https://bheisler.github.io/criterion.rs/book/faq.html), [Divan](https://github.com/nvzqz/divan)), Vitest `bench` for TypeScript ([Vitest](https://vitest.dev/guide/features.html#benchmarking)) and pytest-benchmark for Python ([pytest-benchmark](https://pytest-benchmark.readthedocs.io/en/latest/usage.html)). This is guidance only: setup, write and review do not handle them.
+
+### Default paths
+
+The paths start at the root of the group.
+
+| Kind | TypeScript | Python | Rust |
+|---|---|---|---|
+| `e2e-browser` | `tests/e2e/<stem>.e2e.ts` | `tests/e2e/test_<stem>__e2e.py` | `tests/<stem>.e2e.ts` in the folder `e2e` |
+| `e2e-service` | `tests/service/<stem>.e2e.ts` | `tests/service/test_<stem>__service.py` | `<package>/tests/<stem>__service.rs` |
+| `contract` | `tests/contract/<stem>.contract.ts` | `tests/contract/test_<stem>__contract.py` | `<package>/tests/<stem>__contract.rs` |
+| `load` | `tests/load/<stem>.js` | same | same |
+
+A path **fits** a pattern by its form only. `<stem>` and `<ext>` stand for a non-empty text without a slash. `<dir>`, `<subdir>` and `<package>` stand for any folder path, also none. No product file has to exist. A file name that ends in `.test.<ext>` or `.spec.<ext>` never fits a default path of an added kind.
+
+### Kind of a file
+
+The first of these that applies gives the added kind of a file.
+
+1. A readable group with an added kind selects the file. With several, the first one in the rules file. A group that selects only ignored test cases (Rust) decides nothing here.
+2. The file fits the recorded pattern of an added kind. With several, the first one in the order `contract`, `e2e-browser`, `load`, `e2e-service`.
+3. The file fits the default path of an added kind.
+4. The file imports a tool of an added kind (for example `@playwright/test` or `k6`). With several, the first one in the order of item 2. So a Pact test that starts its database with Testcontainers is a `contract` test. Two forms need no import and are `e2e-browser`: a file named `*.cy.<ext>`, and a Python test that uses a fixture of pytest-playwright (`page`, `context` or `browser`) in a repo that has this tool.
+5. Else the file has none of the added kinds, and the present rules for the four present kinds apply. A group whose `kind` is one of the four present kinds decides nothing here.
+
+The language of a file of an added kind is the `language` of the group that selects it, else its `detected.entries` value.
+
+### Groups and the present rules
+
+- For a file with none of the added kinds, a group of an added kind does not count: not for the size and the Group cell, and not for the question if the language has a group (`GRP-01`, `RUN-03`, `RUN-04`).
+- A group of an added kind never counts for `RS-01` and `TS-01`, also not for their `Not checked:` entries.
+- For a file of an added kind, only the groups of the same kind count as its group. One exception: a group with no `kind` that selects the file counts as a group of the kind of that file. So such a file gets no `GRP-01` finding for it.
+
+### Services
+
+- A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`, when its command runs Schemathesis, or when a contract test calls a provider outside its test process. An oasdiff group needs none. A group whose target is remote needs none either: a contract test that calls a remote service, and a load run whose remote target the user names.
+- Something else starts the service when the tool config does (Playwright `webServer`), when the test does (Testcontainers, or a server in the test process), or when both sides of a contract test run in the test process.
 
 ## Test points
 
@@ -221,7 +274,7 @@ Review checks an id only when this section holds a subsection for it. A catalogu
 
 **Finding when**: a test case that no group selects, when its language has at least one group and every such group is readable (see "Size and group of a test case"). Also a finding: a test case in a small group that uses I/O (file system, child process, database) or a sleep, in the test or in the code under test that it calls. Network use is not a `GRP-01` case; `RUN-03` covers it. Both cases are one `GRP-01` row, and its Where cell lists the places of both.
 
-**Not a finding when**: the file is a helper or fixture file with no test case. Also not a finding: I/O in a test case of a medium or large group, and a sleep that fake or paused time controls.
+**Not a finding when**: the file is a helper or fixture file with no test case. Also not a finding: I/O in a test case of a medium or large group, a sleep that fake or paused time controls, and an ignored test case of a present kind that has a reason and that no group selects.
 
 **Fix**: add the test case to a group (or fix the group command), or fake the I/O or the sleep, or move the test case to a medium group.
 
@@ -239,7 +292,7 @@ Review checks an id only when this section holds a subsection for it. A catalogu
 
 1. The Rust runner is nextest: the `name` key of the rules-file table `[runner.rust]`, else `detected.facts.rust.runner.name`. When both are absent, the runner is not nextest.
 2. Some crate under the root has doc tests: a `src/lib.rs` whose `[lib]` has no `doctest = false`, and a fenced code block in a `///` or `//!` comment of a `.rs` file under that crate's `src/` that rustdoc compiles (see the Rust entry for the exact reading).
-3. The doc tests are not run. With at least one Rust group in the language, no group command runs doc tests (the doc command does not matter). With no Rust group, the effective doc command is null or an empty string. The effective doc command is the recorded `commands.rust.doc` string, else `detected.facts.rust.commands.doc`; a missing recorded key is not a finding when detection supplies the command. A group counts whatever its crate scope. A group command runs doc tests when it is a `cargo test` command that has `--doc` or has no token of the unreadable selector class and no `--test` flag (see the group selector table of the Rust entry); a `cargo nextest` command never does.
+3. The doc tests are not run. With at least one Rust group in the language (a group of an added kind does not count), no group command runs doc tests (the doc command does not matter). With no Rust group, the effective doc command is null or an empty string. The effective doc command is the recorded `commands.rust.doc` string, else `detected.facts.rust.commands.doc`; a missing recorded key is not a finding when detection supplies the command. A group counts whatever its crate scope. A group command runs doc tests when it is a `cargo test` command that has `--doc` or has no token of the unreadable selector class and no `--test` flag (see the group selector table of the Rust entry); a command that selects only ignored test cases does not, and a `cargo nextest` command never does.
 
 A Rust group command that starts with neither `cargo test` nor `cargo nextest` is not decided. It counts as neither running nor not running doc tests, `RS-01` is not reported for that language, and `Not checked:` gets the entry `RS-01 (group <name> command is not a cargo command)`. Write that entry only when conditions 1 and 2 hold and no decided group command runs doc tests. The `Where` cell lists the places that exist: the rules-file line of the `doc` key and the line of the first Rust `[[groups]]` table. When neither exists, it lists `<root>/Cargo.toml:1` of each failing root.
 
@@ -249,7 +302,7 @@ A Rust group command that starts with neither `cargo test` nor `cargo nextest` i
 
 ### TS-01
 
-**Finding when**: `TS-01` is checked when at least one in-scope file has the `entries` value `typescript`, and only for a runner whose watch forms a loaded entry names. It gives one row in all. It is a finding when the single-run command starts the runner in watch mode, or leaves the choice between watch and run to the terminal. The commands in scope are the recorded single-run test command (else the `test` script of the language root `package.json`) and every group command of the language. A wrapper script that hides the runner command is not decided: it gives no finding, and `Not checked:` gets one entry for it (the entry form is in the loaded entry). The `Where` cell lists the rules-file line of the command and, for a resolved script, the line of the script.
+**Finding when**: `TS-01` is checked when at least one in-scope file has the `entries` value `typescript`, and only for a runner whose watch forms a loaded entry names. It gives one row in all. It is a finding when the single-run command starts the runner in watch mode, or leaves the choice between watch and run to the terminal. The commands in scope are the recorded single-run test command (else the `test` script of the language root `package.json`) and every group command of the language, without the groups of an added kind. A wrapper script that hides the runner command is not decided: it gives no finding, and `Not checked:` gets one entry for it (the entry form is in the loaded entry). The `Where` cell lists the rules-file line of the command and, for a resolved script, the line of the script.
 
 **Not a finding when**: the single-run command runs once (a run subcommand or a run flag); the command is a list or benchmark command; the runner is not covered by a loaded entry (it is not checked and gets no `Not checked:` entry); or no file of the language is in scope.
 

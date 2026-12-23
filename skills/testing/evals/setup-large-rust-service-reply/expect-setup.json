@@ -1,0 +1,17 @@
+{
+  "set": {
+    "groups": [
+      {
+        "name": "service",
+        "language": "rust",
+        "size": "large",
+        "command": "cargo test -- --ignored",
+        "kind": "e2e-service",
+        "start": "docker compose up -d",
+        "stop": "docker compose down",
+        "ready_port": 5432
+      }
+    ],
+    "commands.rust.test": "cargo test"
+  }
+}
