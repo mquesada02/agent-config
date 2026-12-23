@@ -333,9 +333,27 @@ class SetupModeTest(unittest.TestCase):
         headings = [line for line in read(SETUP_MD).splitlines() if line.startswith("## Step ")]
         self.assertEqual(tuple(headings), SETUP_STEPS)
 
+    def test_setup_takes_two_turns_and_the_first_writes_nothing(self):
+        text = read(SETUP_MD)
+        self.assertIn("Otherwise turn 1 runs steps 1 to 5, shows the draft and ends. It never writes "
+                      "the rules file, whatever the request says about approval.", text)
+        self.assertIn("**Setup takes two turns** when it has something to write.", text)
+        detect = "\n".join(section(text, "## Step 1: Detect"))
+        approve = "\n".join(section(text, "## Step 5: Approve and write"))
+        self.assertIn("Put the entries also in the message of step 5", detect)
+        for sentence in ("**End your turn here.** Your final message of this turn holds the heading "
+                         "`## Draft before writing`",
+                         "Make no Write or Edit call of the rules file in this turn.",
+                         "It also lists the skipped questions, each unknown id and each id that is not disabled",
+                         "The approval is only a reply that the user sends after this message.",
+                         "Do this also when the request already gives the answers or the approval"):
+            with self.subTest(sentence):
+                self.assertIn(sentence, approve)
+        self.assertIn("The first turn never writes the rules file", read(SKILL_MD))
+
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
-        cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and os.path.isdir(os.path.join(EVALS, n))]
-        self.assertTrue(cases)
+        cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
+        self.assertEqual(len(cases), 6)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -487,7 +505,9 @@ class EvalCaseTest(unittest.TestCase):
         cases = self.cases()
         self.assertTrue(cases)
         for case in cases:
-            for entry in CASE_ENTRIES:
+            # A setup reply case has no repo: its scaffold copies the repo of the first-turn case.
+            shared = case.startswith("setup-") and case.endswith("-reply")
+            for entry in (e for e in CASE_ENTRIES if not (shared and e == "repo")):
                 with self.subTest(case=case, entry=entry):
                     self.assertTrue(os.path.exists(os.path.join(EVALS, case, entry)))
 
@@ -757,7 +777,8 @@ PY_WRITE_CASES = (
     "write-py-product-bug", "write-py-exit-5", "write-mixed-python-ts",
 )
 PY_CASES = PY_WRITE_CASES + ("py-run-01-reruns", "setup-rerun-add-python",
-                              "setup-rerun-add-python-open-step")
+                              "setup-rerun-add-python-open-step", "setup-rerun-add-python-reply",
+                              "setup-rerun-add-python-open-step-reply")
 DOCS = {"Vitest": "https://vitest.dev/", "Jest": "https://jestjs.io/", "node:test": "https://nodejs.org/"}
 PRIVATE_NAMES = ("mquesada", "vtxlabs")
 EXAMPLE = re.compile(r"^- Example: .+ => (row (\d+)|class (.+))$")
@@ -1575,7 +1596,7 @@ class TypeScriptEntryTest(unittest.TestCase):
         self.assertLessEqual({"no-write.md", "section-summary.md"}, graders)
 
     def test_the_open_step_grader_accepts_each_wording_of_the_missing_command(self):
-        text = read(os.path.join(EVALS, "setup-rerun-add-python-open-step", "graders", "open-step.md"))
+        text = read(os.path.join(EVALS, "setup-rerun-add-python-open-step-reply", "graders", "open-step.md"))
         pattern = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE).group(1)
         for message in ("`commands.python.test` is still missing.", "Add `test` under `[commands.python]` by hand.",
                         'Add `test = "..."` under `[commands.python]` by hand.'):
@@ -1873,8 +1894,10 @@ class SetupExpectTest(unittest.TestCase):
             line = next(line for line in f if "allow_missing" in line)
         self.assertIn("Every other setup fixture with a language has a detected test command", line)
         for case in glob.glob(os.path.join(helper.SKILL, "evals", "setup-*")):
+            # A reply case has no repo of its own: it uses the repo of its first turn.
+            repo = os.path.join(case.removesuffix("-reply"), "repo")
             done = subprocess.run(
-                [sys.executable, os.path.join(helper.SKILL, "scripts", "intake.py"), os.path.join(case, "repo")],
+                [sys.executable, os.path.join(helper.SKILL, "scripts", "intake.py"), repo],
                 capture_output=True, text=True, check=True)
             facts = json.loads(done.stdout)["detected"]["facts"]
             missing = [name for name, values in facts.items() if not values["commands"]["test"]["value"]]

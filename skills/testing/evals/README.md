@@ -18,13 +18,13 @@ claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --s
 - `--keep-temp` keeps the trace of each run. Plugin eval prints the kept folders (`/tmp/claude-eval-*`, read-only). Move them to a dated backup folder under `/tmp` when you are done. Never delete them recursively.
 - Add `--case <glob>` to run one case.
 
-Grade a setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python` and `setup-rerun-add-python-open-step`, each with its own folder):
+Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply` and `setup-rerun-add-python-open-step-reply`, each with the folder of its first turn):
 
 ```
-python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>/expect-setup.json [--before <rules file as it was before the run>]
+python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>-reply/expect-setup.json [--before <rules file as it was before the run>]
 ```
 
-The first acceptance criterion of the setup ticket ("no missing section") means "no missing section except the expected gap": a `commands.<language>` entry for a language whose test command detection cannot find. Pass the gap to the grader with `allow_missing` in `expect-setup.json`. One setup case hits the gap: `setup-rerun-add-python-open-step`. Every other setup fixture with a language has a detected test command.
+The first acceptance criterion of the setup ticket ("no missing section") means "no missing section except the expected gap": a `commands.<language>` entry for a language whose test command detection cannot find. Pass the gap to the grader with `allow_missing` in `expect-setup.json`. One setup case hits the gap: `setup-rerun-add-python-open-step` (and its `setup-rerun-add-python-open-step-reply` turn). Every other setup fixture with a language has a detected test command.
 
 Grade a write case on its kept workspace and its saved final message. The report is the file that holds the final message. `--before` is the fixture repo as it was before the run:
 
@@ -44,12 +44,12 @@ Each folder holds one case:
 
 | File | Purpose |
 |---|---|
-| `prompt.md` | The prompt and the run limits. It never names the skill. The review prompts never name a rule. The setup prompts give rule ids (the interview answers), and the `allowed_tools` of their front matter include `Write` and `Edit` (the `--allow-tools` list of the run command grants `Write` and `Edit` too, because without the grant a run cannot write a file). The `allowed_tools` of the write prompts include `Write` and `Edit` too: write creates the test file. |
-| `case.yaml` | The case name and its `scaffold.sh`. The `approve-*` cases also name `history.jsonl`, a recorded report that the prompt replies to. |
+| `prompt.md` | The prompt and the run limits. It never names the skill. The review prompts never name a rule. The first-turn setup prompts give the interview answers (some skip every question). A setup `-reply` prompt is only the reply. The `allowed_tools` of their front matter include `Write` and `Edit` (the `--allow-tools` list of the run command grants `Write` and `Edit` too, because without the grant a run cannot write a file). The `allowed_tools` of the write prompts include `Write` and `Edit` too: write creates the test file. |
+| `case.yaml` | The case name and its `scaffold.sh`. The `approve-*` and setup `-reply` cases also name `history.jsonl`, a recorded report or draft that the prompt replies to. A setup `-reply` case has no `repo/`: its scaffold runs the scaffold of its first turn. |
 | `scaffold.sh`, `repo/` | The synthetic fixture repo, copied into the workspace. |
 | `expect.json` | `expect`: rule ids that must appear. `forbid`: rule ids that must not appear. The setup cases and the write cases hold two empty lists. |
 | `expect-write.json` | Write cases only. The expectation of `grade_testing_write.py`, with the keys `tests` (required), `product`, `existing`, `grouped`, `fallback`, `error_line`, `result`, `bugs` and `command_contains`. |
-| `expect-setup.json` | Setup cases only. The expectation of `grade_testing_setup.py`, with the keys `set`, `unset`, `allow_missing`, `contains` and `absent`. |
+| `expect-setup.json` | Setup `-reply` cases only. The expectation of `grade_testing_setup.py`, with the keys `set`, `unset`, `allow_missing`, `contains` and `absent`. |
 | `graders/*.md` | The in-run graders (plugin eval has no custom-code graders). |
 
 | Case | What it proves |
@@ -71,10 +71,14 @@ Each folder holds one case:
 | `write-scope-by-role` | Of four named paths, only the product file gets a test: `src/tax.e2e.js` has the role `test`, `src/schema.sql` has the role `interface`, and a path that does not exist is no product file. |
 | `approve-1` | The reply `1` fixes row 1 only and runs the affected tests. |
 | `approve-invalid` | The reply `1,all` edits nothing, runs nothing and names the invalid part. |
-| `setup-no-rules-file` | A repo with no rules file. Setup writes a file with no missing section, one group, the disabled id with its reason line and one convention. An id that is not in the catalogue is shown as unknown and is not written. The skipped limits question leaves no `limits` key. |
-| `setup-skip-all` | The same repo, every question skipped. Setup still writes the six required sections: `groups = []`, no `limits`, no `rules`, no prose section. |
-| `setup-no-language` | A repo with no Rust, TypeScript or Python manifest. Setup writes the six sections with `languages = []`, `groups = []` and empty tables, and says that no language was detected. |
-| `setup-rerun` | A repo with a rules file that has prose, a reason line, two recorded values that differ from detection and one invalid setting. Setup shows the invalid entry before the interview and leaves it in the file. The reply approves one row only: that value and the new group change, and every other value, the prose and the reason line stay. The id that is already recorded and the id with no reason are dropped. |
+| `setup-no-rules-file` | A repo with no rules file, with one group, a disabled id, an unknown id and a convention. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. The unknown id is named. |
+| `setup-no-rules-file-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes a file with no missing section, the group, the disabled id with its reason line and the convention, and leaves no `limits` key. The report names the skipped limits and the unknown id. |
+| `setup-skip-all` | The same repo, every question skipped. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file.  |
+| `setup-skip-all-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes the six required sections: `groups = []`, no `limits`, no `rules`, no prose section, and reports the skipped keys. |
+| `setup-no-language` | A repo with no Rust, TypeScript or Python manifest. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. Setup says that no language was detected.  |
+| `setup-no-language-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes the six sections with `languages = []`, `groups = []` and empty tables, says that no language was detected and reports the skipped keys. |
+| `setup-rerun` | A repo with a rules file that has prose, a reason line, two recorded values that differ from detection and one invalid setting. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. Before any write, the invalid entry and a table of exactly two rows are shown. A temporary Write of step 3 does not count as a write of the rules file. |
+| `setup-rerun-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. The reply approves row 2: that value and the new group change with Edit calls only, and every other value, the prose and the reason line stay. The report names the skipped keys, shows the invalid entry and does not say that setup changed it. |
 | `write-grouped` | A rules file with a recorded group that selects the named test path. The tests are written at that path, hold an assertion and run `pass` with the worker flag of the runner, the Group cell names the group, and no question is asked. |
 | `write-product-bug` | A planted bug against documented behavior. The test stays with the documented value, the report lists it in `## Found bugs` with the README or the doc comment as the Source, the run result is `fail`, and the product file is unchanged. |
 | `write-no-runner` | No test command is known. The run result is `not run` with a reason and the command is `none`. |
@@ -166,8 +170,10 @@ Each folder holds one case:
 | `write-py-exit-5` | `addopts` deselects each new test, so pytest ends with exit code 5: the run result is `not run (no test collected)`, never `pass`. |
 | `py-run-01-reruns` | `--reruns 2` in `addopts` and no `--fail-on-flaky`: review gives `RUN-01`. |
 | `write-mixed-python-ts` | A Python root package and a TypeScript folder `web`: one change touches both languages, both entries are read, and each file's tests run with the command of its own entry. |
-| `setup-rerun-add-python-open-step` | As `setup-rerun-add-python`, but no file names a runner: the report names `commands.python.test` as an open step, and setup invents no command. |
-| `setup-rerun-add-python` | A file with `languages = []` in a repo that now has a Python manifest. The re-run offers one language row, removes the bare line, adds the Python tables and the new group, and keeps the prose. |
+| `setup-rerun-add-python` | A file with `languages = []` in a repo that now has a Python manifest. Turn 1 of setup: the draft, with one language row and the new group, is in the final message and nothing is written to the rules file. |
+| `setup-rerun-add-python-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. With Edit calls, setup removes the bare line, adds the Python tables and the new group, and keeps the prose. The report names the skipped keys. |
+| `setup-rerun-add-python-open-step` | As `setup-rerun-add-python`, but no file names a runner and no group is added. Turn 1. |
+| `setup-rerun-add-python-open-step-reply` | Turn 2: the report names `commands.python.test` as an open step, and setup invents no command. |
 
 The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 

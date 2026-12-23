@@ -2,6 +2,8 @@
 
 `/testing setup` writes the repo rules file (`docs/agents/testing.md` in the product repo). Run the steps in this order. Never skip a step and never reorder them. A step that has nothing to do keeps its heading and does nothing.
 
+**Setup takes two turns** when it has something to write. A run that stops in step 1 or has nothing to change in step 4 ends in turn 1 with no draft. Otherwise turn 1 runs steps 1 to 5, shows the draft and ends. It never writes the rules file, whatever the request says about approval. Turn 2 starts with the reply of the user to that draft: load the skill again when it is not in context, then follow the reply rules of step 5 (write and run steps 6 and 7, or, for a reply that writes nothing, go to step 7).
+
 `<skill folder>` is the folder of this skill. `<repo root>` is the git top-level folder of the current folder, else the current folder. The intake script needs Python 3.11 or newer.
 
 Setup does not run any test and does not edit any file except the rules file. A re-run edits the file with Edit calls and never rewrites it.
@@ -22,7 +24,7 @@ Keep these keys of the output: `rules.found`, `rules.settings`, `rules.missing_s
 
 `rules.found` false means a **new file**. `rules.found` true means a **re-run**.
 
-On a re-run, show each `rules.invalid_settings` entry (its `path` and `message`) before the interview. Setup does not repair a recorded key. The user repairs it by hand.
+On a re-run, show each `rules.invalid_settings` entry (its `path` and `message`) before the interview. Put the entries also in the message of step 5, which ends the turn before the first write. Setup does not repair a recorded key. The user repairs it by hand.
 
 **Re-run guard.** A re-run edits the file only when it holds a closed `toml` block and `rules.missing_sections` has no entry except `commands.<language>` entries. Otherwise show the entries (or say that the file has no `toml` block), write nothing and stop. The user repairs the file by hand, or moves it away and runs setup again.
 
@@ -93,6 +95,8 @@ Only written items change the file. When no item is written (no answer and no ro
 ## Step 5: Approve and write
 
 Show the new file, or the answers and the table, and ask for approval. Write nothing to the rules file before the approval.
+
+**End your turn here.** Your final message of this turn holds the heading `## Draft before writing`, then: a new file as the whole file, exactly as it will be written, in a fence of four backticks; a re-run as the invalid entries of step 1, the answers and the table. It also lists the skipped questions, each unknown id and each id that is not disabled, and, when no language was detected, that no language was detected. The last line asks for the reply and says that `/testing setup` then writes and checks the file. Make no Write or Edit call of the rules file in this turn. The approval is only a reply that the user sends after this message. Do this also when the request already gives the answers or the approval, or says that nobody can answer: say that setup writes after the reply.
 
 - New file: the reply is `yes` or `no`.
 - Re-run with rows: use the reply grammar of step 2 of "Fix on approval" in [review.md](review.md) (`all`, `none`, a list or a range of row numbers). The reply `answers` writes the answers and no row. It cannot be combined with row numbers, and `all` includes the answers. The interview answers are all or nothing: `none` writes nothing, and any other reply writes every answer that was not dropped, with the chosen rows.
