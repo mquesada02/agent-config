@@ -534,11 +534,20 @@ def rules_entries(rules):
     return found
 
 
-def list_languages(repo, entries, manifests):
+def tool_roots(settings):
+    """The `root` of each recorded group of an added kind, without the repo root."""
+    groups = settings.get("groups")
+    return {
+        posixpath.normpath(group["root"]) for group in (groups if is_array_of_tables(groups) else [])
+        if group.get("kind") in ADDED_KINDS and isinstance(group.get("root"), str)
+    } - {"."}
+
+
+def list_languages(repo, entries, manifests, skipped):
     languages = []
     for name in LANGUAGES:
         roots = [root for entry_name, root in entries if entry_name == name]
-        found = manifests[name]
+        found = [rel for rel in manifests[name] if rel not in skipped]
         if name == "typescript":
             found = [rel for rel in found if not browser_tool_folder(repo, rel)]
         root = roots[0] if roots else (found[0] if found else None)
@@ -1568,6 +1577,8 @@ SCRIPT_IMPORT = re.compile(
     r"""//[^\n]*|/\*.*?\*/"""
     r"""|(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])(?P<module>[^'"\n]*)\1"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.DOTALL)
+# One pass, so that a comment mark inside a string starts no comment.
+RUST_COMMENT_OR_STRING = re.compile(r'''//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"''', re.DOTALL)
 PYTHON_TOOL_IMPORTS = tuple((python_import(module), tool) for module, tool in (
     ("pytest_playwright", "playwright"), ("testcontainers", "testcontainers"), ("pact", "pact"),
     ("schemathesis", "schemathesis"), ("locust", "locust"),
@@ -1578,6 +1589,28 @@ COMMAND_TOOLS = {
     "playwright": "playwright", "cypress": "cypress", "k6": "k6", "schemathesis": "schemathesis",
     "st": "schemathesis", "oasdiff": "oasdiff", "locust": "locust", "artillery": "artillery",
 }
+
+
+# The words that start another program: the program is the next word that is no flag.
+COMMAND_WRAPPERS = {
+    "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "poetry", "python", "python3", "env",
+}
+ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+TOOL_IMAGES = {
+    "grafana/k6": "k6", "artilleryio/artillery": "artillery", "locustio/locust": "locust",
+    "tufin/oasdiff": "oasdiff", "schemathesis/schemathesis": "schemathesis",
+}
+
+
+def command_tool(words):
+    """The tool that one simple command starts, else None."""
+    if tool_name(words[0]) in ("docker", "podman"):
+        images = (TOOL_IMAGES.get(word.split(":")[0]) for word in words[1:])
+        return next((tool for tool in images if tool), None)
+    for word in words:
+        if not (word.startswith("-") or ENV_ASSIGNMENT.match(word) or word in COMMAND_WRAPPERS):
+            return COMMAND_TOOLS.get(tool_name(word))
+    return None
 
 
 def manifest_tools(folder, names):
@@ -1596,7 +1629,8 @@ def manifest_tools(folder, names):
         data = data or {}
         deps = rust_dependencies(data)
         found |= {RUST_TOOL_PACKAGES[name] for name in deps if name in RUST_TOOL_PACKAGES}
-    if any(name in names for name in KIND["python"]) or any("requirements" in name for name in names):
+    if (any(name in names for name in KIND["python"]) or any("requirements" in name for name in names)
+            or os.path.isdir(os.path.join(folder, "requirements"))):
         deps, _ = python_dependencies(folder)
         found |= {PYTHON_TOOL_PACKAGES[name] for name in deps if name in PYTHON_TOOL_PACKAGES}
     return found
@@ -1609,7 +1643,7 @@ def import_tools(path, extension):
         return {tool for pattern, tool in PYTHON_TOOL_IMPORTS if pattern.search(code)}
     text = read_text(path) or ""
     if extension == ".rs":
-        names = RUST_TOOL_IMPORT.findall(PYTHON_STRING_OR_COMMENT.sub('""', re.sub(r"//[^\n]*", "", text)))
+        names = RUST_TOOL_IMPORT.findall(RUST_COMMENT_OR_STRING.sub(" ", text))
         return {RUST_TOOL_PACKAGES[name.replace("testcontainers_modules", "testcontainers-modules")]
                 for name in names}
     modules = [token.group("module") for token in SCRIPT_IMPORT.finditer(text) if token.group("module")]
@@ -1622,9 +1656,8 @@ def command_tools(settings):
     found = set()
     for group in groups if is_array_of_tables(groups) else []:
         command = group.get("command")
-        for words in command_parts(command) if isinstance(command, str) else []:
-            found |= {COMMAND_TOOLS[tool_name(word)] for word in words if tool_name(word) in COMMAND_TOOLS}
-    return found
+        found |= {command_tool(words) for words in (command_parts(command) if isinstance(command, str) else [])}
+    return found - {None}
 
 
 def large_tools(repo, settings, patterns, operands, python_files):
@@ -1647,7 +1680,7 @@ def large_tools(repo, settings, patterns, operands, python_files):
 
 def detect(repo, rules, scoped, manifests):
     entries = rules_entries(rules)
-    languages = list_languages(repo, entries, manifests)
+    languages = list_languages(repo, entries, manifests, tool_roots(rules["settings"]))
     build = {"rust": rust_facts, "typescript": typescript_facts, "python": python_facts}
     patterns, operands = recorded_tests(rules["settings"], languages)
     facts = {item["name"]: build[item["name"]](repo, item["root"]) for item in languages}

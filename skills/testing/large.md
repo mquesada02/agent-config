@@ -22,13 +22,13 @@ This file holds the tool facts and the how-to of the added kinds (`e2e-browser`,
 | Tool | Licence | Cost |
 |---|---|---|
 | Playwright | Apache-2.0 ([licence](https://github.com/microsoft/playwright/blob/main/LICENSE)) | free; a download of the browsers ([browsers](https://playwright.dev/docs/browsers)) |
-| pytest-playwright | the Playwright project ([plugin](https://playwright.dev/python/docs/test-runners)) | free; a download of the browsers ([install](https://playwright.dev/python/docs/intro)) |
+| pytest-playwright | Apache-2.0 ([licence](https://github.com/microsoft/playwright-pytest/blob/main/LICENSE)) | free; a download of the browsers ([install](https://playwright.dev/python/docs/intro)) |
 | Testcontainers | TypeScript MIT ([licence](https://github.com/testcontainers/testcontainers-node/blob/main/LICENSE)), Python Apache-2.0 ([package](https://pypi.org/project/testcontainers/)), Rust MIT or Apache-2.0 ([crate](https://crates.io/crates/testcontainers)) | free; a container engine ([containers](https://node.testcontainers.org/features/containers/)) |
 | Pact | MIT for TypeScript ([licence](https://github.com/pact-foundation/pact-js/blob/master/LICENSE)) and Python ([package](https://pypi.org/project/pact-python/)); Rust MIT and Apache-2.0 ([crate](https://crates.io/crates/pact_consumer)) | free without a broker |
 | Schemathesis | MIT ([package](https://pypi.org/project/schemathesis/)) | free; a running service |
 | oasdiff | Apache-2.0 ([licence](https://github.com/oasdiff/oasdiff/blob/main/LICENSE)) | free; a program that the user installs |
 | k6 | AGPL-3.0 ([licence](https://github.com/grafana/k6/blob/master/LICENSE.md)) | free; a program that the user installs; it uses every CPU core it can ([guide](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/)) |
-| Cypress | MIT ([licence](https://github.com/cypress-io/cypress/blob/develop/LICENSE)) | not proposed; parallel runs need the paid cloud service ([guide](https://docs.cypress.io/app/guides/parallelization)) |
+| Cypress | MIT ([licence](https://github.com/cypress-io/cypress/blob/develop/LICENSE)) | not proposed; from 16.7.0 a parallel run needs no cloud service; the paid cloud service balances the specs across machines ([guide](https://docs.cypress.io/app/guides/parallelization)) |
 
 ## Install commands and files
 
@@ -149,7 +149,7 @@ A repo that has Cypress keeps it. Setup does not propose it.
 - **Command**: `npx cypress run` ([CLI](https://docs.cypress.io/app/references/command-line)).
 - **Selects files**: `--spec` and `--project` are readable. A tag (`--tag`) labels a recorded run and selects nothing ([CLI](https://docs.cypress.io/app/references/command-line)).
 - **Named files**: `npx cypress run --spec <files>`, separated by commas. Cypress runs only files that `specPattern` also matches ([configuration](https://docs.cypress.io/app/references/configuration)).
-- **2 workers**: none: a parallel run needs the cloud service ([parallelization](https://docs.cypress.io/app/guides/parallelization)).
+- **2 workers**: `--workers 2`, from Cypress 16.7.0; an older version has no flag for it ([CLI](https://docs.cypress.io/app/references/command-line), [changelog](https://docs.cypress.io/app/references/changelog)).
 - **Free port**: the config or the variable `CYPRESS_baseUrl` gives the address of the server ([configuration](https://docs.cypress.io/app/references/configuration)).
 - **Executed test**: the default `spec` reporter names each test ([reporters](https://docs.cypress.io/app/tooling/reporters)).
 - **Collects**: `specPattern`, by default `cypress/e2e/**/*.cy.{js,jsx,ts,tsx}` ([configuration](https://docs.cypress.io/app/references/configuration)).

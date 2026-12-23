@@ -177,6 +177,7 @@ Each folder holds one case:
 | `kinds-load-only-group` | The only group is a `load` group (`k6 run`): a review of a unit test gives no `GRP-01` row. |
 | `kinds-large-group-no-kind` | An e2e file that only a large group with no `kind` selects gives no `GRP-01` row (a group with no `kind` counts for the kind of the file). |
 | `kinds-rust-doc-with-k6` | A Rust library with doc tests, a `cargo nextest run` group and a k6 group: review still gives `RS-01`. |
+| `kinds-rust-ignored-tests` | The only command with a doc flag selects only ignored test cases, so review gives `RS-01`. An ignored test case with a reason that no group selects gives no `GRP-01` row. |
 | `setup-large-e2e` | The large-tests question is answered and the repo has no browser tool. Turn 1: the draft names the install command, the config file, the licence and the command, and nothing is written. |
 | `setup-large-e2e-reply` | The reply `yes`: setup installs `@playwright/test` with no network, adds `playwright.config.ts`, records the group and keeps the Vitest default command. |
 | `setup-large-e2e-declined-reply` | The reply `no` to the same draft: setup installs nothing and changes no file. |
@@ -195,7 +196,7 @@ Each folder holds one case:
 
 The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 
-The `setup-large-e2e*` cases need `npm` on the machine. Their scaffold serves a stand-in `@playwright/test` package from 127.0.0.1 into an npm cache in the workspace and sets npm to offline, so the install of the run needs no network. `setup-large-failed-install*` points npm at a port with no server.
+The `setup-large-e2e*` cases need `npm` on the machine. Their scaffold serves stand-in `@playwright/test` and `vitest` packages from 127.0.0.1 into an npm cache in the workspace and sets npm to offline, so the install of the run needs no network. `setup-large-failed-install*` points npm at a port with no server.
 
 The `ts-*`, `write-ts-*`, `jest-*` and `write-jest-*` cases that run Vitest or Jest install it in their scaffold (`npm install`), which needs network access. They need `npm` on the machine. The `node-*` and `write-node-*` cases use `node --test` and need no install. The cases `write-mixed-rust-ts` and `write-mixed-rust-node` also need `cargo` and `cargo-nextest`.
 

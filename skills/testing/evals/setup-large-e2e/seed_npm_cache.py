@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Fills <workspace>/.npm-cache with a stand-in `@playwright/test` package and sets npm to offline.
+"""Fills <workspace>/.npm-cache with stand-in `@playwright/test` and `vitest` packages and sets npm to offline.
 
-Usage: seed_npm_cache.py <workspace>. It serves the package from a registry on 127.0.0.1 while
-npm installs it once in a temporary folder, so that the later install of the run needs no network.
+`vitest` is the development dependency of the fixture, so the install of the run has to resolve it too.
+
+Usage: seed_npm_cache.py <workspace>. It serves the packages from a registry on 127.0.0.1 while
+npm installs them once in a temporary folder, so that the later install of the run needs no network.
 """
 import base64
 import hashlib
@@ -15,34 +17,44 @@ import sys
 import tarfile
 import tempfile
 import threading
+import urllib.parse
 
-NAME, VERSION = "@playwright/test", "1.50.0"
-MANIFEST = {"name": NAME, "version": VERSION, "license": "Apache-2.0"}
+VERSIONS = {"@playwright/test": "1.50.0", "vitest": "2.0.0"}
 
 
-def tarball():
+def manifest(name):
+    return {"name": name, "version": VERSIONS[name]}
+
+
+def tarball(name):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        data = json.dumps(MANIFEST).encode()
+        data = json.dumps(manifest(name)).encode()
         info = tarfile.TarInfo("package/package.json")
         info.size = len(data)
         archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
 
 
-BLOB = tarball()
+BLOBS = {name: tarball(name) for name in VERSIONS}
 
 
 class Registry(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.endswith(".tgz"):
-            body = BLOB
+        path = urllib.parse.unquote(self.path).lstrip("/")
+        name = path.removesuffix(".tgz")
+        if name not in BLOBS:
+            self.send_error(404)
+            return
+        if path.endswith(".tgz"):
+            body = BLOBS[name]
         else:
-            digest = base64.b64encode(hashlib.sha512(BLOB).digest()).decode()
-            dist = {"tarball": f"http://127.0.0.1:{self.server.server_port}/package.tgz",
+            digest = base64.b64encode(hashlib.sha512(BLOBS[name]).digest()).decode()
+            dist = {"tarball": f"http://127.0.0.1:{self.server.server_port}/{name}.tgz",
                     "integrity": "sha512-" + digest}
-            body = json.dumps({"name": NAME, "dist-tags": {"latest": VERSION},
-                               "versions": {VERSION: {**MANIFEST, "dist": dist}}}).encode()
+            version = VERSIONS[name]
+            body = json.dumps({"name": name, "dist-tags": {"latest": version},
+                               "versions": {version: {**manifest(name), "dist": dist}}}).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(body)))
         self.end_headers()
@@ -63,7 +75,7 @@ def main():
             for name, text in (("package.json", "{}"), (".npmrc", npmrc)):
                 with open(os.path.join(seed, name), "w", encoding="utf-8") as handle:
                     handle.write(text)
-            subprocess.run(["npm", "install", "--save-dev", NAME], cwd=seed, check=True, capture_output=True)
+            subprocess.run(["npm", "install", "--save-dev", *VERSIONS], cwd=seed, check=True, capture_output=True)
     finally:
         server.shutdown()
         server.server_close()

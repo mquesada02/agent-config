@@ -111,6 +111,15 @@ class EachToolTest(LargeToolsCase):
         self.repo.put("src/notes.ts", "// import x from 'k6/http'\n")
         self.found()
 
+    def test_a_tool_in_a_requirements_folder_is_found(self):
+        self.repo.put("requirements/test.txt", "locust==2.0\n")
+        self.found(load=["locust"])
+
+    def test_an_import_in_a_block_comment_is_no_tool(self):
+        self.repo.put("tests/a.rs", "/*\nuse pact_consumer::prelude::*;\n*/\n// use thirtyfour::x;\n")
+        self.repo.put("tests/b.rs", 'const A: &str = "/*";\nuse fantoccini::Client;\n')
+        self.found(e2e_browser=["fantoccini"])
+
     def test_two_tools_for_one_kind_are_in_alphabetical_order(self):
         self.repo.put("package.json", package(devDependencies={"cypress": "1", "@playwright/test": "1"}))
         self.found(e2e_browser=["cypress", "playwright"])
@@ -137,6 +146,27 @@ class GroupCommandTest(LargeToolsCase):
     def test_a_word_that_only_holds_a_tool_name_is_no_tool(self):
         self.rules("npx vitest run tests/k6-helpers")
         self.found()
+
+    def test_only_the_program_of_a_command_is_a_tool(self):
+        for command in ("npx vitest run tests/cypress", "npx vitest run cypress", "pytest tests/locust",
+                        "cargo test --test playwright", "docker run -v ./k6:/scripts node:22 npm test"):
+            with self.subTest(command):
+                self.rules(command)
+                self.found()
+
+    def test_a_program_after_its_wrappers_is_a_tool(self):
+        cases = (
+            ("BASE_URL=http://localhost k6 run", "load", "k6"), ("./node_modules/.bin/playwright test", "e2e-browser",
+                                                                  "playwright"),
+            ("pnpm exec playwright test", "e2e-browser", "playwright"), ("yarn cypress run", "e2e-browser", "cypress"),
+            ("poetry run locust", "load", "locust"), ("python -m schemathesis run a.yaml", "contract", "schemathesis"),
+            ("docker compose up -d && k6 run", "load", "k6"),
+            ("docker run --rm -v ./load:/s grafana/k6:1.0 run /s/a.js", "load", "k6"),
+        )
+        for command, kind, tool in cases:
+            with self.subTest(command):
+                self.rules(command)
+                self.assertEqual(self.tools()[kind], [tool])
 
 
 class BrowserFolderTest(LargeToolsCase):
@@ -196,6 +226,16 @@ class BrowserFolderTest(LargeToolsCase):
         self.browser()
         self.repo.put("web/package.json", package(dependencies={"react": "1"}))
         self.assertIn(("typescript", "web"), self.names())
+
+    def test_the_root_of_a_recorded_group_of_an_added_kind_is_no_language(self):
+        rules = ('[[languages]]\nname = "rust"\nroot = "."\n\n[[groups]]\nname = "e2e"\nlanguage = "rust"\n'
+                 'size = "large"\ncommand = "npx playwright test"\nkind = "e2e-browser"\nroot = "e2e"\n')
+        for label, keys in {"dependencies": {"dependencies": {"react": "1"}},
+                            "a start script": {"scripts": {"start": "node ."}}}.items():
+            with self.subTest(label):
+                self.repo.write(helper.doc(rules))
+                self.browser(**keys)
+                self.assertEqual(self.names(), [("rust", ".")])
 
     def test_a_recorded_root_counts(self):
         self.browser()

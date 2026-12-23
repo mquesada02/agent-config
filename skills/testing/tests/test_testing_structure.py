@@ -766,7 +766,8 @@ class RustEntryTest(unittest.TestCase):
     def test_the_rust_eval_cases_expect_and_forbid_rs_01_and_forbid_run_04_under_cargo_test(self):
         cases = case_expectations()
         self.assertEqual([name for name, data in cases.items() if "RS-01" in data["expect"]],
-                         ["kinds-rust-doc-with-k6", "rs-01-doc-tests-skipped"])
+                         ["kinds-rust-doc-with-k6", "kinds-rust-ignored-tests",
+                          "rs-01-doc-tests-skipped"])
         self.assertEqual(sum("RS-01" in data["forbid"] for data in cases.values()), 1)
         self.assertIn("RUN-04", cases["rs-run-04-cargo-test-not-checked"]["forbid"])
         for name in ("write-rs-derived-path", "write-rs-group-path", "write-rs-no-group", "write-rs-binary-only"):
