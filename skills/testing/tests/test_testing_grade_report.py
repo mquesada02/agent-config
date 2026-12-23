@@ -65,6 +65,10 @@ class InvalidSettingsLineTest(GradeCase):
         self.assert_fail(report(notes="Invalid settings, ignored: groups.a.kind.\n"), "notes")
         self.assert_fail(report(tail="## Approve\n\n" + APPROVE + "\n\n" + INVALID), "notes")
 
+    def test_the_line_is_refused_between_the_title_and_the_result_line(self):
+        early = report().replace("**Result:", INVALID + "\n**Result:")
+        self.assert_fail(early, "notes")
+
 
 class ValidReportTest(GradeCase):
     def test_report_with_all_three_tables_passes(self):

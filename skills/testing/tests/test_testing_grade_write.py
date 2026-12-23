@@ -220,6 +220,7 @@ class ReportCheckTest(WriteGraderCase):
         self.assert_fail("notes", report(notes=invalid + invalid + SCOPE_NOTE))
         self.assert_fail("notes", report(notes="Invalid settings, ignored: groups.a.kind.\n" + SCOPE_NOTE))
         self.assert_fail("sections", report(file_section() + invalid))
+        self.assert_fail("notes", report(notes=SCOPE_NOTE).replace("**Result:", invalid + "\n**Result:"))
 
     def test_the_setup_command_is_named_only_in_the_fallback_line_and_once(self):
         self.assert_fail("notes", report(notes=SCOPE_NOTE.replace("derived path.", "derived path. Run /testing setup.")))

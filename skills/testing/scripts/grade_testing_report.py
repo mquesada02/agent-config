@@ -205,6 +205,8 @@ def grade(text, catalog):
     first_heading = headings[0][0] if headings else len(lines)
     start = (summary_at + 1) if summary_at is not None else 0
     note_lines = []
+    if any(line.strip().startswith("Invalid settings, ignored: ") for line in lines[:start]):
+        fail("notes", "the invalid settings line is before the Result line")
     for i in range(start, first_heading):
         stripped = lines[i].strip()
         for name, prefixes in NOTES:

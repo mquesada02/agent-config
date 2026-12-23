@@ -151,6 +151,8 @@ def check_report(text):
 
     # notes
     notes = []
+    if any(line.strip().startswith("Invalid settings, ignored: ") for line in lines[:start]):
+        fail("notes", "the invalid settings line is before the Result line")
     for i in range(start, first_heading):
         stripped = lines[i].strip()
         if not stripped:
