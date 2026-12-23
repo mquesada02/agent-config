@@ -11,7 +11,7 @@ Read these intake facts of the language `python` first: `detected.facts.python.r
 - The single-run command is `pytest`, or `python -m unittest`. With a `uv.lock` it has the prefix `uv run`, and with a `poetry.lock` the prefix `poetry run`. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html), [docs.python.org page](https://docs.python.org/3/library/unittest.html), [docs.astral.sh page](https://docs.astral.sh/uv/concepts/projects/layout/), [python-poetry.org page](https://python-poetry.org/docs/basic-usage/).
 - The pytest settings come from the first config file that applies. The source of each config fact names that file. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/customize.html).
 - The worker flag is `-n`, and only with the dependency pytest-xdist. Else it is null. Sources: [pytest-xdist.readthedocs.io page](https://pytest-xdist.readthedocs.io/en/stable/distribution.html).
-- Read `runner.addopts` before a run: it holds options that pytest adds to every command line.
+- Read `runner.addopts` before a run: it holds options that pytest adds to every command line. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/customize.html).
 - Read the test files beside the product files and under `tests/` for the import style of a new test file.
 
 ## Commands
@@ -28,7 +28,7 @@ The product command that runs tests is `commands.python.test` (recorded, else de
 
 ### Group selector table
 
-Read a group command as tokens. Skip leading `NAME=value` assignments, the prefix `uv run` or `poetry run`, and `python -m` before `pytest`. A flag with a value reads the same in the forms `--flag value` and `--flag=value`. Each token after `pytest` belongs to one class.
+Read a group command as tokens. Skip leading `NAME=value` assignments, the prefix `uv run` or `poetry run`, and `python -m` before `pytest`. A flag with a value reads the same in the forms `--flag value` and `--flag=value`. Each token after `pytest` belongs to one class. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html).
 
 | Class | Tokens | Review reads it as | Write: can the group select a file |
 |---|---|---|---|
@@ -49,11 +49,11 @@ The single-run form is `python -m unittest`. It has no config file, no marker an
 - File pattern: `test*.py`. Discovery starts in the current folder, or in the `-s` folder. It enters a subfolder only when the subfolder holds `__init__.py`. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 - Selection: a dotted module (`tests.test_price`), class or method name, or a file path, selects those tests. `discover -s <start> -p <pattern> -t <top>` selects the files below the start folder. `-k <pattern>` filters by name. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 - Narrowing a run: a command with no `discover` takes the test file paths as operands. `discover` reads operands as the start folder, the pattern and the top folder, so append no path to it. Add `-k <stem>.` for each test file instead, where `<stem>` is the file name without `.py` ([docs.python.org page](https://docs.python.org/3/library/unittest.html)). A file with the same name in another folder also runs, and so does a file that fails to import ([research trial](../../../docs/research/testing-python.md)).
-- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files in packages below the start folder), file path or module operands, and `discover` with `-s` or with a start folder as its one operand (and no pattern). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
+- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files in packages below the start folder), file path or module operands, and `discover` with `-s` or with a start folder as its one operand (and no pattern). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 - Exit codes: 0 is a pass, 1 is a failure or an error, and 5 means that no test ran and none was skipped (Python 3.12). A run with each test skipped exits 0. Exit code 5 is `not run (no test collected)`. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 - A test folder with no `__init__.py`, below the start folder, is not discovered. Write then names that folder in the Reason cell of each test case that it puts there: `python -m unittest` does not run the file until the folder holds `__init__.py`. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 - Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
-- List command: none.
+- List command: none. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 
 ## Runner facts
 
@@ -93,7 +93,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 - With pytest and its default import mode `prepend`, two test files with one base name need an `__init__.py` in their folders ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/pythonpath.html)). A new path of rows 3 and 4 that breaks this gives none (`no test location is known`), because pytest would fail at collection for the whole run. This does not apply when `addopts` or the command sets `--import-mode=importlib`.
 - Product files with the same stem can share one test file. When the file exists, write adds its test cases to it.
 - This entry names no group path: state 4 of "Test location" in [write.md](../write.md) never applies to Python.
-- A test file imports the product module by its package name. `runner.pythonpath` or the installed project makes the import work. Use the import style of the neighbor files.
+- A test file imports the product module by its package name. `runner.pythonpath` or the installed project makes the import work. Use the import style of the neighbor files. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/customize.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html).
 - `conftest.py` holds the fixtures of its folder, which the tests share ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/fixtures.html)). It does not fit the default test file patterns ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html)), so write adds no test case to it.
 
 ## Libraries
@@ -118,11 +118,11 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 **How to write**: compute the expected value by hand from the spec and write it as a literal. Use `pytest.approx` for a float ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/assert.html)). For a mock, assert on what the code did with its result.
 
-**Check details**: look for `assert f(x) == x` where `f` must change `x`, and for `return_value=v` followed by `assert result == v` on the same value.
+**Check details**: look for `assert f(x) == x` where `f` must change `x`, and for `return_value=v` followed by `assert result == v` on the same value. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.mock.html).
 
 ### ASSERT-03
 
-**How to write**: inject or fake the clock and the id source before a snapshot comparison, or replace the value. Write a stored snapshot by hand from the source of the expected value. Run with no `--snapshot-update`.
+**How to write**: inject or fake the clock and the id source before a snapshot comparison, or replace the value. Write a stored snapshot by hand from the source of the expected value. Run with no `--snapshot-update`. Sources: [github.com page](https://github.com/syrupy-project/syrupy).
 
 **Check details**: read the single-run command and `addopts` for `--snapshot-update` and `--snapshot-update-new-only`. Read each `.ambr` file of an in-scope test for a time, a random id or an absolute path. A missing snapshot that fails the test is not a finding. Sources: [github.com page](https://github.com/syrupy-project/syrupy).
 
@@ -134,15 +134,15 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ### RUN-02
 
-**How to write**: fake the clock (time-machine or freezegun), or replace the sleep function of the module with `monkeypatch.setattr`, or wait for the event (`Event.wait`, an awaited coroutine, a `join`).
+**How to write**: fake the clock (time-machine or freezegun), or replace the sleep function of the module with `monkeypatch.setattr`, or wait for the event (`Event.wait`, an awaited coroutine, a `join`). Sources: [time-machine.readthedocs.io page](https://time-machine.readthedocs.io/en/latest/usage.html), [github.com page](https://github.com/spulec/freezegun), [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/monkeypatch.html), [docs.python.org page](https://docs.python.org/3/library/threading.html).
 
-**Check details**: look for `time.sleep`, `asyncio.sleep` with a delay above 0, and loops that wait until `time.time()` or `time.monotonic()` passes a value. Sleep forms also serve the sleep part of the group rule.
+**Check details**: look for `time.sleep`, `asyncio.sleep` with a delay above 0, and loops that wait until `time.time()` or `time.monotonic()` passes a value. Sleep forms also serve the sleep part of the group rule. Sources: [docs.python.org page](https://docs.python.org/3/library/time.html), [docs.python.org page](https://docs.python.org/3/library/asyncio-task.html).
 
 ### RUN-03
 
-**How to write**: put the client behind a parameter and pass a fake, or patch it with `monkeypatch` or `unittest.mock.patch`. For a medium test, listen on `127.0.0.1` port 0.
+**How to write**: put the client behind a parameter and pass a fake, or patch it with `monkeypatch` or `unittest.mock.patch`. For a medium test, listen on `127.0.0.1` port 0. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/monkeypatch.html), [docs.python.org page](https://docs.python.org/3/library/unittest.mock.html).
 
-**Check details**: look for `socket`, `urllib.request`, `http.client`, `requests`, `httpx` and `aiohttp` calls in test code. A patched client opens no socket.
+**Check details**: look for `socket`, `urllib.request`, `http.client`, `requests`, `httpx` and `aiohttp` calls in test code. A patched client opens no socket. Sources: [docs.python.org page](https://docs.python.org/3/library/socket.html), [docs.python.org page](https://docs.python.org/3/library/urllib.request.html), [docs.python.org page](https://docs.python.org/3/library/http.client.html), [requests.readthedocs.io page](https://requests.readthedocs.io/en/latest/), [www.python-httpx.org page](https://www.python-httpx.org/), [docs.aiohttp.org page](https://docs.aiohttp.org/en/stable/).
 
 ### RUN-04
 
@@ -166,26 +166,26 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 **How to write**: give each test its own state: `tmp_path`, `monkeypatch.setenv`, `monkeypatch.chdir` and `monkeypatch.setattr`, which are undone after the test. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/tmp_path.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/monkeypatch.html).
 
-**Check details**: look for writes to `os.environ` with no restore, `os.chdir`, module globals or class attributes that a test changes, fixed paths, and a session or module fixture whose state tests change.
+**Check details**: look for writes to `os.environ` with no restore, `os.chdir`, module globals or class attributes that a test changes, fixed paths, and a session or module fixture whose state tests change. Sources: [docs.python.org page](https://docs.python.org/3/library/os.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/fixtures.html).
 
 ### GRP-01
 
 **How to write**: put the test case where a recorded group selects it. Add no marker or name only to make a group select a test case: "Selection state for write" decides. For a small group use no file system, child process, database or sleep.
 
-**Check details**: read each group command with the group selector table above. A group with an unreadable token is decided by the list command. Read `open`, `pathlib`, `subprocess`, database drivers and `tmp_path` for the I/O half of the rule, and the `RUN-02` sleep forms for the sleep half.
+**Check details**: read each group command with the group selector table above. A group with an unreadable token is decided by the list command. Read `open`, `pathlib`, `subprocess`, database drivers and `tmp_path` for the I/O half of the rule, and the `RUN-02` sleep forms for the sleep half. Sources: [docs.python.org page](https://docs.python.org/3/library/functions.html), [docs.python.org page](https://docs.python.org/3/library/pathlib.html), [docs.python.org page](https://docs.python.org/3/library/subprocess.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/tmp_path.html).
 
 ### DBL-01
 
 **How to write**: write a fake by hand and assert on its state. Assert call order only when the order is the behavior.
 
-**Check details**: look for `assert_has_calls`, `mock_calls` or `call_args_list` compared as an ordered list, where a fake or a state check would do.
+**Check details**: look for `assert_has_calls`, `mock_calls` or `call_args_list` compared as an ordered list, where a fake or a state check would do. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.mock.html).
 
 ## Design how-to
 
-- Kinds: unit for pure logic; integration for a boundary or local I/O; property with Hypothesis for an invariant; snapshot with syrupy for a structured output.
-- Sizes: a small test case uses no I/O and no real sleep; a medium test case may use `tmp_path` and loopback on port 0.
-- Doubles: put I/O, the clock, the network and randomness behind a seam. A real collaborator first, then a hand-written fake, then `monkeypatch` or `unittest.mock`.
+- Kinds: unit for pure logic; integration for a boundary or local I/O; property with Hypothesis for an invariant; snapshot with syrupy for a structured output. Sources: [hypothesis.readthedocs.io page](https://hypothesis.readthedocs.io/en/latest/reference/api.html), [github.com page](https://github.com/syrupy-project/syrupy).
+- Sizes: a small test case uses no I/O and no real sleep; a medium test case may use `tmp_path` and loopback on port 0. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/tmp_path.html).
+- Doubles: put I/O, the clock, the network and randomness behind a seam. A real collaborator first, then a hand-written fake, then `monkeypatch` or `unittest.mock`. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/monkeypatch.html), [docs.python.org page](https://docs.python.org/3/library/unittest.mock.html).
 - Parallel safety: each test owns its temp folder and its port. Do not rely on test order.
 - Flakiness: find the cause (shared state, the real clock, test order, a fixed port). Do not hide it with a rerun.
 - Test points: the public functions and classes of the module and the system boundaries.
-- Follow the runner of the repo: plain functions and `assert` for pytest, `unittest.TestCase` for unittest.
+- Follow the runner of the repo: plain functions and `assert` for pytest, `unittest.TestCase` for unittest. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/assert.html), [docs.python.org page](https://docs.python.org/3/library/unittest.html).

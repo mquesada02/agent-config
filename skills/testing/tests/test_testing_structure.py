@@ -1773,6 +1773,17 @@ class SetupExpectTest(unittest.TestCase):
         with open(os.path.join(helper.SKILL, "..", "..", "docs", "research", "testing-python.md")) as f:
             self.assertIn("`discover -k test_price.` with a broken", f.read())
 
+    def test_no_python_entry_line_names_a_tool_without_a_link(self):
+        tool = re.compile(
+            r"pytest|unittest|monkeypatch|mock|assert_|time\.|asyncio|syrupy|Hypothesis|time-machine|freezegun|"
+            r"addopts|pythonpath|testpaths|python_files|`uv|`poetry|`os\.|`socket|`--[a-z]|`-[a-z]`|getsockname|"
+            r"tmp_path|return_value|Event\.wait|`open`|pathlib|subprocess|List command: none")
+        for line in self.python_entry().splitlines():
+            # The intake line names facts of this repo, not facts of a tool.
+            if line.startswith(("#", "|", "Read these intake facts")) or not tool.search(line):
+                continue
+            self.assertIn("](", line)
+
 
 if __name__ == "__main__":
     unittest.main()
