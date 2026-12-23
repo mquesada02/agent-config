@@ -172,8 +172,11 @@ class SkippedKeysTest(unittest.TestCase):
 
     def test_the_python_rerun_report_names_the_skipped_keys(self):
         case = "setup-rerun-add-python-reply"
-        self.assertTrue(matches(case, "skipped-keys-reported", "**Skipped:** limits and conventions."))
-        self.assertFalse(matches(case, "skipped-keys-reported", "**Skipped:** limits."))
+        self.assertTrue(matches(case, "skipped-keys-reported", "**Skipped:** limits, rule ids and conventions."))
+        for text in ("**Skipped:** limits and conventions.", "**Skipped:** limits and rule ids.",
+                     "**Skipped:** rule ids and conventions."):
+            with self.subTest(text=text):
+                self.assertFalse(matches(case, "skipped-keys-reported", text))
 
     def test_a_missing_key_fails(self):
         for case, name, text in (
