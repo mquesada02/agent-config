@@ -558,6 +558,10 @@ class GeneralAddedKindsTest(unittest.TestCase):
         self.assertIn("`pact_consumer` MIT and Apache-2.0", text)
         self.assertIn("`pact_verifier` MIT ([crate](https://crates.io/crates/pact_verifier))", text)
 
+    def test_a_rerun_keeps_the_large_test_exclusion_of_the_recorded_command(self):
+        self.assertIn("A detected test command never takes this exclusion away.", read(SETUP_MD))
+        self.assertIn("change the detected command in the same way before you compare the two", read(SETUP_MD))
+
     def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
         self.assertIn("has no token of the class Only ignored when the test is of a present kind",
                       read(RUST_ENTRY))

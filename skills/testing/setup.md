@@ -99,6 +99,8 @@ The row order is fixed: the language rows first, in the order of `detected.langu
 
 **Default command.** When the default test command of a language would also run a new large test, or a new medium `contract` test that needs a service, propose a changed `commands.<language>.test` that leaves those tests out (large.md, "The default command"). When it would not run them, propose no change. On a new file, the changed command is a part of the draft. On a re-run, it is one row of the table, with the proposed value in the `Detected` column. When the recorded command differs from the detected one, the table still has one row for this key: its `Detected` column holds the recorded command, changed so that it leaves those tests out.
 
+The same holds for such a test that the repo already has. A detected test command never takes this exclusion away. When the recorded command leaves such a test out and the detected command would run it, change the detected command in the same way before you compare the two. The key gets a row only when they still differ.
+
 A key that setup cannot edit safely has no row. List it in the report as **not handled**. These are the not-handled keys:
 
 - A key of a table that has no `[name]` header line of its own in the file (a table written inline or with dotted keys, `limits` and `rules` included, so an answer for them is not handled either).
