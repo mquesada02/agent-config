@@ -16,6 +16,8 @@ Run the intake script with the repo root only (no file argument):
 python3 <skill folder>/scripts/intake.py <repo root>
 ```
 
+Run this command alone, with no other command in the same Bash call. So a permission rule for the script matches it. Read other files with Read and Glob.
+
 - Exit code 2: report the message and stop.
 - Exit code 1 with no JSON on stdout: the command failed. Report the output and stop.
 - Exit code 1 with the JSON (`rules.error` is set): show the message and its line (leave out the line when it is null), write nothing and stop.

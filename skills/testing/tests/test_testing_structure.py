@@ -569,6 +569,9 @@ class GeneralAddedKindsTest(unittest.TestCase):
     def test_setup_names_the_ignore_attribute_of_a_rust_repo_in_the_draft(self):
         self.assertIn("name in the draft and in the report the `#[ignore = \"<reason>\"]` attribute", read(SETUP_MD))
 
+    def test_setup_runs_the_intake_command_alone(self):
+        self.assertIn("Run this command alone, with no other command in the same Bash call.", read(SETUP_MD))
+
     def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
         self.assertIn("has no token of the class Only ignored when the test is of a present kind",
                       read(RUST_ENTRY))
