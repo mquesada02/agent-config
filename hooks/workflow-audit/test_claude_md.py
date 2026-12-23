@@ -86,6 +86,20 @@ class SectionSixTest(RuleTextCase):
         bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
         self.assert_in(bullet, "`--quote`", "`--raised`", "Every Blocking finding, in every loop, needs `--quote`")
 
+    def test_the_finding_bullet_names_the_three_raised_cases_the_quote_source_and_the_verifier(self):
+        bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
+        self.assert_in(bullet, "The quote must be in the reason and, unless the finding is raised, in what that round's reviewers wrote",
+                       "`--raised` marks each Blocking finding that the loop session raises itself, that is, one that no reviewer of the round "
+                       "reported as Blocking with that quote: a raise of section 7 step 3 (c), a section 6 spec mismatch, or any other Blocking "
+                       "finding that the loop session finds in a code-review loop.",
+                       "It needs `--quote`, which is not matched against the reviewers.",
+                       "For the first two cases the quote comes from the map or the spec.",
+                       "For the third case the quote is the evidence that section 6 names for its type: the quoted code, the quoted statement, "
+                       "or the sentence that states the concrete failure.",
+                       "A raised finding of a code-review loop still needs its verifier and its `verdict` event, as every Blocking finding of "
+                       "that loop does.",
+                       "The plan-review loops keep their own rule: they have no verifier.")
+
     def test_a_false_statement_in_a_document_is_blocking_with_its_evidence(self):
         self.assert_in(self.text, "A false statement in a document is a bug, so it is always Blocking.",
                        "Its evidence is the quoted statement and the fact that contradicts it.")
