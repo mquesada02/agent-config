@@ -170,7 +170,8 @@ KINDS = PRESENT_KINDS + ADDED_KINDS
 READY_KEYS = ("ready_url", "ready_port", "ready_command")
 SERVICE_KEYS = ("start", "stop", *READY_KEYS)
 TIMEOUT_KEY = "ready_timeout_s"
-PRODUCT_EXTENSIONS = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".py")
+TS_EXTENSIONS = (".ts", ".tsx", ".js", ".mjs", ".cjs")
+PRODUCT_EXTENSIONS = (".rs", *TS_EXTENSIONS, ".py")
 PLACEHOLDERS = ("stem", "ext", "dir", "subdir", "package")
 PLACEHOLDER = re.compile(r"<([^<>/]*)>")
 # The kinds whose Rust test file is no .rs file, with the extension that <ext> stands for.
@@ -369,7 +370,6 @@ OTHER_MANIFESTS = (
     "go.mod", "pyproject.toml", "setup.py", "pom.xml", "build.gradle", "build.gradle.kts",
     "Gemfile", "composer.json", "mix.exs", "Package.swift",
 )
-TS_EXTENSIONS = (".ts", ".tsx", ".js", ".mjs", ".cjs")
 TEST_FILE = re.compile(r"\.(?:test|spec)\.(?:js|ts|jsx|tsx|mjs|cjs|mts|cts)$")
 SCRIPT_FILE = re.compile(r"\.(?:js|ts|jsx|tsx|mjs|cjs|mts|cts)$")
 # File name stems of the node:test patterns in TS_FILE_PATTERNS (the test/ folder is checked apart).
@@ -1118,6 +1118,8 @@ def names_file(operand, rel):
     matches one of these."""
     if rel == operand or under(operand, rel) is not None:
         return True
+    if not GLOB_TOKEN.search(operand):
+        return False
     expression = glob_expression(operand)
     parts = rel.split("/")
     return any(re.fullmatch(expression, "/".join(parts[:end])) for end in range(1, len(parts) + 1))
