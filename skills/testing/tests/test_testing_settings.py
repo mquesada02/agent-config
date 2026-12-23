@@ -411,6 +411,9 @@ class RoleTest(Base):
             "(cd web && npx vitest run src) && npx vitest run tests": ["web/src", "tests"],
             "((cd web) && npx vitest run a)&&npx vitest run b": ["a", "b"],
             "cd web && (npx vitest run a) && npx vitest run b": ["web/a", "web/b"],
+            "(cd web && case $1 in e2e) npx playwright test e2e;; esac)": ["web/e2e"],
+            "case $1 in a) (cd web && npx vitest run a) && npx vitest run b;; esac": ["web/a", "b"],
+            "(cd web && pytest -k \")\" tests)": ["web/tests"],
         })
 
     def test_the_words_of_an_install_command_are_no_operands(self):
@@ -491,6 +494,15 @@ class RoleTest(Base):
             "const n = (a) / 2 + i++ / 2 + 'x' / 1 + f(\"a/ from 'k6'\")",
         )
         self.assert_roles({f"src/n{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
+
+    def test_a_division_next_to_a_comment_or_a_brace_keeps_the_comment(self):
+        lines = (
+            "const n = a /* px */ / 2 // from 'k6'", "const n = obj.in / 2 // from 'k6'",
+            "x = {a:1} / 2 // moved from 'k6'", "<input value={v} /* c */ /> // from 'k6'",
+            "<Foo {...p} /* x */\n/> // from 'k6'", "const x = a /* n */ / 2; const u = \"/ from 'k6'\"",
+            "if (s === \")\") log(\"moved from 'k6'\")",
+        )
+        self.assert_roles({f"src/m{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
 
     def test_a_slash_earlier_on_the_line_hides_no_regex_literal(self):
         lines = (

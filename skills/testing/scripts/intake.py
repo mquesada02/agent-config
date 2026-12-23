@@ -1257,10 +1257,12 @@ SCRIPT_REST = (
 # other slash as the start of a regex literal (SLASH_TOKENS). It only adds to the plain reading.
 BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
 SLASH_TOKENS = (
-    r"""|</|\}\s*/>"""
-    r"""|\b(?:if|while|for|with)\s*\((?:[^()\n]|\([^()\n]*\))*\)"""
-    rf"""|(?:(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+!?|[)\]]!?|\+\+|--|{STRING})\s*/(?![*/])"""
-    r"""|/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/""")
+    rf"""|</|\}}{GAP}/>"""
+    rf"""|\b(?:if|while|for|with)\s*\((?:{STRING}|[^()\n"'`]|\((?:{STRING}|[^()\n"'`])*\))*\)"""
+    # A name after `.` is a property, also when it is one of the words.
+    rf"""|(?:(?<=\.)[\w$]+!?|(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+!?|[)\]]!?|\+\+|--|{STRING})"""
+    rf"""{GAP}/(?![*/])"""
+    r"""|/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/(?![*/])""")
 SCRIPT_TOKENS = tuple(
     re.compile(SCRIPT_COMMENT + slashes + SCRIPT_REST, re.DOTALL) for slashes in ("", SLASH_TOKENS))
 PYTHON_STRING_OR_COMMENT = re.compile(
@@ -1370,7 +1372,11 @@ def one_line(command):
         token = match.group()
         if token == "\n":
             return ";"
-        return "" if token == "\\\n" or token.startswith("#") else token
+        if token == "\\\n" or token.startswith("#"):
+            return ""
+        # A quoted word of shell signs only is a word, not a sign.
+        quoted = token[0] in "'\"" and len(token) > 2 and set(token[1:-1]) <= set("();<>|&")
+        return '""' if quoted else token
 
     return LINE_TOKEN.sub(replace, command)
 
@@ -1466,16 +1472,17 @@ def names_source_files(arguments, names):
 def path_operands(command):
     """The words of a group command that can name test files or folders, as paths from the folder
     where the command starts. The value of a flag is no operand."""
-    folder, pushed, saved, operands = ".", [], [], []
+    folder, pushed, saved, operands, cases = ".", [], [], [], 0
     for words in command_parts(command):
         # A subshell keeps its folder changes:
         # https://www.gnu.org/software/bash/manual/html_node/Command-Grouping.html
         if words == "(":
-            saved.append((folder, list(pushed)))
+            saved.append((folder, list(pushed), cases))
             continue
         if words == ")":
-            if saved:
-                folder, pushed = saved.pop()
+            # The `)` after a case pattern ends no subshell.
+            if saved and saved[-1][2] == cases:
+                folder, pushed, _ = saved.pop()
             continue
         while words and re.match(r"\w+=", words[0]):
             words = words[1:]
@@ -1483,6 +1490,7 @@ def path_operands(command):
             continue
         # https://www.gnu.org/software/bash/manual/html_node/Directory-Stack-Builtins.html
         # The words hold the number of a redirect such as `2>`, which is no argument of the command.
+        cases += {"case": 1, "esac": -1}.get(words[0], 0)
         if words[0] in ("pushd", "popd") and words[-1] in ("1", "2"):
             words = words[:-1]
         if words == ["popd"]:
