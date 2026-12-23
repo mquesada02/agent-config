@@ -1712,6 +1712,31 @@ class SetupExpectTest(unittest.TestCase):
         existing = next(line for line in layout.splitlines() if line.startswith("| 2 |"))
         self.assertIn("that the runner collects", existing)
 
+    def python_entry(self):
+        with open(os.path.join(helper.SKILL, "entries", "python.md")) as f:
+            return f.read()
+
+    def test_the_python_location_reads_the_folders_and_pattern_of_the_command(self):
+        layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
+        for part in ("path operands of `commands.python.test`", "`-s` folder", "`-p` pattern",
+                     "names only files", "With no such folder, row 4 gives none"):
+            self.assertIn(part, layout)
+
+    def test_the_python_location_gives_no_path_that_breaks_collection(self):
+        layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
+        clash = next(line for line in layout.splitlines() if "one base name" in line)
+        for part in ("`__init__.py`", "`--import-mode=importlib`", "`no test location is known`"):
+            self.assertIn(part, clash)
+
+    def test_each_python_flag_mark_and_socket_fact_has_its_page(self):
+        facts = self.python_entry().split("## Runner facts")[1].split("## Layout")[0]
+        flags = next(line for line in facts.splitlines() if "`--maxfail`" in line)
+        for part in ("`-x`", "`--tb`", "`-p`", "`--strict-markers`", "`pytestmark`",
+                     "docs.pytest.org/en/stable/reference/reference.html"):
+            self.assertIn(part, flags)
+        for page in ("docs.python.org/3/library/socket.html", "docs.python.org/3/library/socketserver.html"):
+            self.assertIn(page, self.python_entry().split("### PAR-01")[1].split("### PAR-02")[0])
+
 
 if __name__ == "__main__":
     unittest.main()
