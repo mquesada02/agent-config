@@ -144,7 +144,9 @@ class EditNotWriteTest(unittest.TestCase):
             for spaced in ((",", ":"), (", ", ": ")):
                 with self.subTest(path=path, separators=spaced):
                     encoded = json.dumps({"file_path": path, "content": "x"}, separators=spaced)
-                    self.assertEqual(matches("setup-rerun-reply", "edit-not-write", encoded), counted)
+                    for case in ("setup-rerun-reply", "setup-rerun-add-python-reply",
+                                 "setup-rerun-add-python-open-step-reply"):
+                        self.assertEqual(matches(case, "edit-not-write", encoded), counted, case)
 
 
 class SkippedKeysTest(unittest.TestCase):
@@ -167,6 +169,11 @@ class SkippedKeysTest(unittest.TestCase):
         ):
             with self.subTest(case=case, text=text):
                 self.assertTrue(matches(case, name, text))
+
+    def test_the_python_rerun_report_names_the_skipped_keys(self):
+        case = "setup-rerun-add-python-reply"
+        self.assertTrue(matches(case, "skipped-keys-reported", "**Skipped:** limits and conventions."))
+        self.assertFalse(matches(case, "skipped-keys-reported", "**Skipped:** limits."))
 
     def test_a_missing_key_fails(self):
         for case, name, text in (
@@ -212,7 +219,7 @@ SETTINGS = {
     "setup-rerun-add-python-open-step": {"draft-first": TRACE, "language-row": TABLE,
                                          "no-write": NOT_IN_TRACE, "intake-ran": INTAKE},
     "setup-rerun-add-python-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
-                                     "edit-not-write": tool("Write", 0, 0)},
+                                     "edit-not-write": tool("Write", 0, 0), "skipped-keys-reported": FINAL},
     "setup-rerun-add-python-open-step-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
                                                "edit-not-write": tool("Write", 0, 0), "open-step": TABLE},
     "setup-no-language-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL,
