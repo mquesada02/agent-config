@@ -1258,11 +1258,15 @@ SCRIPT_REST = (
 BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
 SLASH_TOKENS = (
     rf"""|</|\}}{GAP}/>"""
-    rf"""|\b(?:if|while|for|with)\s*\((?:{STRING}|[^()\n"'`]|\((?:{STRING}|[^()\n"'`])*\))*\)"""
-    # A name after `.` is a property, also when it is one of the words.
-    rf"""|(?:(?<=\.)[\w$]+!?|(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+!?|[)\]]!?|\+\+|--|{STRING})"""
+    # A condition ends at its `)`, not at one inside a string. A quote with no partner (in a regex or a
+    # comment) is a plain sign.
+    rf"""|\b(?:if|while|for|with)\s*\((?:(?:{STRING}|[^()\n"'`]|\((?:{STRING}|[^()\n"'`])*\))*\)"""
+    r"""|(?:[^()\n]|\([^()\n]*\))*\))"""
+    # A name after `.` is a property, also when it is one of the words. The dots of a spread are no `.`.
+    rf"""|(?:(?<=\.)(?<!\.\.\.)[\w$]+!?|(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+!?|[)\]]!?|\+\+|--|{STRING})"""
     rf"""{GAP}/(?![*/])"""
-    r"""|/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/(?![*/])""")
+    # A comment can follow a regex literal. A last `/` that starts a comment ends no regex literal.
+    r"""|/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/(?!\*|/(?![*/]))""")
 SCRIPT_TOKENS = tuple(
     re.compile(SCRIPT_COMMENT + slashes + SCRIPT_REST, re.DOTALL) for slashes in ("", SLASH_TOKENS))
 PYTHON_STRING_OR_COMMENT = re.compile(
@@ -1469,6 +1473,11 @@ def names_source_files(arguments, names):
                  if not word.startswith("-") and before not in VALUE_FLAGS), None) == "related"
 
 
+# The shell words that can stand before a command in the same command part:
+# https://www.gnu.org/software/bash/manual/html_node/Reserved-Words.html
+BEFORE_COMMAND = ("!", "{", "do", "then", "else", "elif", "if", "while", "until", "time")
+
+
 def path_operands(command):
     """The words of a group command that can name test files or folders, as paths from the folder
     where the command starts. The value of a flag is no operand."""
@@ -1490,7 +1499,8 @@ def path_operands(command):
             continue
         # https://www.gnu.org/software/bash/manual/html_node/Directory-Stack-Builtins.html
         # The words hold the number of a redirect such as `2>`, which is no argument of the command.
-        cases += {"case": 1, "esac": -1}.get(words[0], 0)
+        command_word = next((word for word in words if word not in BEFORE_COMMAND), "")
+        cases += {"case": 1, "esac": -1}.get(command_word, 0)
         if words[0] in ("pushd", "popd") and words[-1] in ("1", "2"):
             words = words[:-1]
         if words == ["popd"]:

@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 import unittest
 
 import helper_testing_rules as helper
@@ -414,6 +415,10 @@ class RoleTest(Base):
             "(cd web && case $1 in e2e) npx playwright test e2e;; esac)": ["web/e2e"],
             "case $1 in a) (cd web && npx vitest run a) && npx vitest run b;; esac": ["web/a", "b"],
             "(cd web && pytest -k \")\" tests)": ["web/tests"],
+            "(cd web && if true; then case $1 in a) npx vitest run a;; esac; fi) && npx vitest run b": ["web/a", "b"],
+            "(cd web && for s in x; do case $s in a) npx vitest run a;; esac; done)": ["web/a"],
+            "(cd web && { case $1 in a) npx vitest run a;; esac; })": ["web/a"],
+            "(cd web && ! case $1 in a) npx vitest run a;; esac)": ["web/a"],
         })
 
     def test_the_words_of_an_install_command_are_no_operands(self):
@@ -503,6 +508,19 @@ class RoleTest(Base):
             "if (s === \")\") log(\"moved from 'k6'\")",
         )
         self.assert_roles({f"src/m{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
+
+    def test_a_quote_comment_or_spread_next_to_a_regex_hides_no_import(self):
+        lines = (
+            "if (/\"/.test(x)) /`/.test(s)", "if (x /* don't */) /`/.test(s)", "while (/'/.test(s)) /`/.test(s)",
+            "const re = /`//* why */", "const re = /`/// why", "const a = [...await /`/.exec(s)]",
+        )
+        self.assert_roles({f"src/q{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
+
+    def test_many_block_comments_stall_no_import_search(self):
+        # A comment pattern that can run past `*/` takes seconds here, and twice that for each comment more.
+        start = time.monotonic()
+        self.assert_roles({"src/a.ts": ("export " + "/* c */ " * 24 + "const a = 1\n", "product")})
+        self.assertLess(time.monotonic() - start, 2)
 
     def test_a_slash_earlier_on_the_line_hides_no_regex_literal(self):
         lines = (
