@@ -2793,15 +2793,7 @@ def _subcommand(words):
 def _xdist_capped(words, index, value):
     """Whether pytest-xdist holds the `-n` value `value` at MAX_WORKERS or fewer. `--maxprocesses` caps every count, and 0 means no cap
     (xdist/plugin.py). PYTEST_XDIST_AUTO_NUM_WORKERS, a prefix before the runner word, gives the count of `auto` and `logical`."""
-    after = words[index + 1:]
-    if "--" in after:  # pytest reads the words after it as paths
-        after = after[:after.index("--")]
-    caps = []
-    for position, word in enumerate(after):
-        if word == "--maxprocesses":
-            caps.append(after[position + 1] if position + 1 < len(after) else "")
-        elif word.startswith("--maxprocesses="):
-            caps.append(word.split("=", 1)[1])
+    caps = _option_values(words[index + 1:], "--maxprocesses", ())
     automatic = value in ("auto", "logical")
     if caps and all(_few_workers(cap) and cap.lstrip("0") for cap in caps):
         return automatic or re.fullmatch(r"[0-9]+", value) is not None

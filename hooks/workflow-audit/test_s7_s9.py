@@ -611,6 +611,11 @@ class S9RunnerTest(S9Case):
                          f"{self.CAP}=0 python3 -m pytest {form}", f"env {self.CAP}=1 py.test {form}"]
         self.assert_clean(self.with_bash_c(commands))
 
+    def test_one_good_cap_of_the_two_is_enough(self):
+        # xdist takes the lower of the two, and 0 for --maxprocesses is no cap
+        self.assert_clean([f"{self.CAP}=2 pytest -n auto --maxprocesses=8", f"{self.CAP}=2 pytest -n auto --maxprocesses=0",
+                           f"{self.CAP}=8 pytest -n auto --maxprocesses=2"])
+
     def test_maxprocesses_also_caps_a_number(self):
         self.assert_clean(self.with_bash_c(["pytest -n 8 --maxprocesses=2", "pytest --numprocesses=16 --maxprocesses 2"]))
 
