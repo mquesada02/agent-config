@@ -235,6 +235,26 @@ class BeforeTest(GradeSetupCase):
         self.assert_pass(before_text=self.BEFORE, expect={"set": {"limits.small_ms": 50}})
 
 
+BAD_KIND = '[[groups]]\nname = "a"\nlanguage = "rust"\nsize = "small"\ncommand = "c"\nkind = "x"\n'
+
+
+@NEEDS_TOMLLIB
+class InvalidSettingsTest(GradeSetupCase):
+    def test_a_new_file_with_an_invalid_setting_fails_intake(self):
+        self.repo.write(helper.doc(helper.block(replace={"groups": BAD_KIND})))
+        self.assertIn("groups.a.kind", self.assert_fail("intake"))
+
+    def test_an_entry_that_the_file_already_had_passes(self):
+        text = helper.doc(helper.block(replace={"groups": BAD_KIND}))
+        self.repo.write(text)
+        self.assert_pass(before_text=text)
+
+    def test_an_entry_that_the_file_did_not_have_fails_intake(self):
+        self.repo.write(helper.doc(helper.block(replace={"groups": BAD_KIND})))
+        before = helper.doc(helper.block(replace={"groups": BAD_KIND.replace('kind = "x"\n', "")}))
+        self.assertIn("groups.a.kind", self.assert_fail("intake", before_text=before))
+
+
 class UsageTest(GradeSetupCase):
     def test_a_missing_option_is_a_usage_error(self):
         done = subprocess.run([sys.executable, "-I", GRADER, "--repo", self.repo.root],

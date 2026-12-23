@@ -234,6 +234,69 @@ class RuleTextTest(unittest.TestCase):
                 self.assertIn(line[4:].strip(), catalogue)
 
 
+class InvalidSettingsTextTest(unittest.TestCase):
+    def test_each_mode_module_holds_the_note_line(self):
+        for path in (SETUP_MD, REVIEW_MD, WRITE_MD):
+            with self.subTest(os.path.basename(path)):
+                self.assertIn("`Invalid settings, ignored: <path> (<message>)[; ...].`", read(path))
+
+    def test_the_note_line_is_at_its_place_in_each_mode_module(self):
+        line = "Invalid settings, ignored:"
+        for path, before in ((REVIEW_MD, "- (d) The fallback line."), (WRITE_MD, "- The fallback line,")):
+            with self.subTest(os.path.basename(path)):
+                bullets = [text.strip() for text in read(path).splitlines() if text.strip().startswith("- ")]
+                first = next(index for index, text in enumerate(bullets) if text.startswith(before))
+                self.assertIn(line, bullets[first + 1])
+        report = read(SETUP_MD).split("\n## Step 7: Report\n")[1].split("\n## ")[0]
+        self.assertTrue(any(text.startswith("- ") and line in text for text in report.splitlines()))
+
+    def test_skill_md_states_the_base_and_the_bare_name_of_a_pattern(self):
+        text = read(SKILL_MD)
+        self.assertIn("the first recorded group of that kind with the language of the table; with no such group, "
+                      "from the language root", text)
+        self.assertIn("In a pattern of an added kind, `<ext>` is the extension of the default path of that kind", text)
+        self.assertIn("the Rust `e2e-browser` and `load` patterns", text)
+
+    def test_skill_md_states_the_whole_rule_of_each_short_sentence(self):
+        text = read(SKILL_MD)
+        for phrase in (
+                "is dropped from `rules.settings`: a broken `kind` also drops `root` and the service keys",
+                "`<ext>` is the extension of the product file",
+                "`<dir>` is the folder of the product file",
+                "is invalid unless a folder of the pattern is `test`, `tests` or `__tests__`",
+                "whose file name ends in `.rs`, also through `<ext>`",
+                "or is a glob that matches",
+                "A product file that imports another module of a browser tool stays a product file",
+                "A group command that names the document does not change its role",
+                "a path fits a pattern by its form only",
+                "`<stem>` and `<ext>` stand for a non-empty text without a slash",
+                "`<dir>`, `<subdir>` and `<package>` stand for any folder path, also none",
+                "No product file has to exist",
+                "The role from a command is read from the usual command forms",
+                "A recorded path pattern decides the role when a command is not read right",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, text)
+
+    def test_skill_md_names_the_new_output_keys_and_each_role(self):
+        text = read(SKILL_MD)
+        for word in ("invalid_settings", "roles", "support", "test", "product", "interface", "other"):
+            with self.subTest(word):
+                self.assertIn(f"`{word}`", text)
+
+
+class ScopeByRoleTextTest(unittest.TestCase):
+    def test_general_md_takes_the_files_in_scope_from_both_router_steps(self):
+        text = read(GENERAL_MD)
+        self.assertIn("The files in scope are the files that steps 1 and 2 of the review flow keep.", text)
+
+    def test_each_support_name_with_an_owning_tool_has_a_source_link(self):
+        line = next(line for line in read(SKILL_MD).splitlines() if line.startswith("1. `support`:"))
+        for name in ("conftest.py", "setup.py", "noxfile.py"):
+            with self.subTest(name):
+                self.assertRegex(line, rf"`{name}` \(\[\w+\]\(https:")
+
+
 class RouterFlowTest(unittest.TestCase):
     def test_skill_md_has_the_five_router_steps_in_order(self):
         steps = re.findall(r"^\d+\. (\w+)\.", "\n".join(section(read(SKILL_MD), "## Review flow")), re.MULTILINE)
@@ -448,7 +511,7 @@ class EvalCaseTest(unittest.TestCase):
                     self.assertIn(rule_id, with_text)
 
     def test_cases_without_a_fresh_report_have_no_result_line_grader(self):
-        for case in ("no-files-in-scope", "approve-1", "approve-invalid"):
+        for case in ("no-files-in-scope", "review-named-product", "approve-1", "approve-invalid"):
             with self.subTest(case):
                 self.assertFalse(os.path.exists(os.path.join(EVALS, case, "graders", "section-summary.md")))
 

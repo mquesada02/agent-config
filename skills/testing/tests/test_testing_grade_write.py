@@ -210,6 +210,18 @@ class ReportCheckTest(WriteGraderCase):
         self.assert_fail("notes", report(notes=SCOPE_NOTE + detected))
         self.assert_fail("notes", report(notes=SCOPE_NOTE + SCOPE_NOTE))
 
+    def test_the_invalid_settings_line_comes_directly_after_the_fallback_line(self):
+        invalid = "Invalid settings, ignored: groups.my e2e.kind (not one of the eight kinds); groups.2 (x).\n"
+        detected = "Detected for this run: groups. Run /testing setup to record them.\n"
+        self.assert_pass(report(notes=invalid + SCOPE_NOTE))
+        self.assert_pass(report(notes=detected + invalid + SCOPE_NOTE))
+        self.assert_fail("notes", report(notes=invalid + detected + SCOPE_NOTE))
+        self.assert_fail("notes", report(notes=SCOPE_NOTE + invalid))
+        self.assert_fail("notes", report(notes=invalid + invalid + SCOPE_NOTE))
+        self.assert_fail("notes", report(notes="Invalid settings, ignored: groups.a.kind.\n" + SCOPE_NOTE))
+        self.assert_fail("sections", report(file_section() + invalid))
+        self.assert_fail("notes", report(notes=SCOPE_NOTE).replace("**Result:", invalid + "\n**Result:"))
+
     def test_the_setup_command_is_named_only_in_the_fallback_line_and_once(self):
         self.assert_fail("notes", report(notes=SCOPE_NOTE.replace("derived path.", "derived path. Run /testing setup.")))
         twice = "Detected for this run: x. Run /testing setup. Run /testing setup.\n"

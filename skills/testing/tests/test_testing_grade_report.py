@@ -48,6 +48,28 @@ class GradeCase(unittest.TestCase):
         return result.stdout
 
 
+INVALID = "Invalid settings, ignored: layout.typescript.test_path_pattern (it gives the product file itself).\n"
+FALLBACK = "Detected for this run: groups. Run /testing setup to record them.\n"
+NOT_CHECKED = "Not checked: GRP-01 (no groups).\n"
+
+
+class InvalidSettingsLineTest(GradeCase):
+    def test_the_line_passes_between_the_fallback_and_the_not_checked_line(self):
+        self.assert_pass(report(notes=FALLBACK + INVALID + NOT_CHECKED))
+        self.assert_pass(report(notes=INVALID))
+
+    def test_the_line_is_refused_in_a_wrong_place_order_or_form(self):
+        self.assert_fail(report(notes=INVALID + FALLBACK), "notes")
+        self.assert_fail(report(notes=NOT_CHECKED + INVALID), "notes")
+        self.assert_fail(report(notes=INVALID + INVALID), "notes")
+        self.assert_fail(report(notes="Invalid settings, ignored: groups.a.kind.\n"), "notes")
+        self.assert_fail(report(tail="## Approve\n\n" + APPROVE + "\n\n" + INVALID), "notes")
+
+    def test_the_line_is_refused_between_the_title_and_the_result_line(self):
+        early = report().replace("**Result:", INVALID + "\n**Result:")
+        self.assert_fail(early, "notes")
+
+
 class ValidReportTest(GradeCase):
     def test_report_with_all_three_tables_passes(self):
         self.assert_pass(report())

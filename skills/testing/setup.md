@@ -18,9 +18,11 @@ python3 <skill folder>/scripts/intake.py <repo root>
 - Exit code 1 with no JSON on stdout: the command failed. Report the output and stop.
 - Exit code 1 with the JSON (`rules.error` is set): show the message and its line (leave out the line when it is null), write nothing and stop.
 
-Keep these keys of the output: `rules.found`, `rules.settings`, `rules.missing_sections`, `rules.unknown_ids`, `rules.disabled_without_reason`, `detected.languages` and `detected.facts`.
+Keep these keys of the output: `rules.found`, `rules.settings`, `rules.missing_sections`, `rules.unknown_ids`, `rules.disabled_without_reason`, `rules.invalid_settings`, `detected.languages` and `detected.facts`.
 
 `rules.found` false means a **new file**. `rules.found` true means a **re-run**.
+
+On a re-run, show each `rules.invalid_settings` entry (its `path` and `message`) before the interview. Setup does not repair a recorded key. The user repairs it by hand.
 
 **Re-run guard.** A re-run edits the file only when it holds a closed `toml` block and `rules.missing_sections` has no entry except `commands.<language>` entries. Otherwise show the entries (or say that the file has no `toml` block), write nothing and stop. The user repairs the file by hand, or moves it away and runs setup again.
 
@@ -110,8 +112,8 @@ A re-run cannot edit or remove a recorded group or a recorded disabled id. The u
 
 Run the intake script on the repo root again.
 
-- New file: exit code 0, `rules.found` true, no `unknown_ids`, no `disabled_without_reason`, and `missing_sections` empty. The one **expected gap** is allowed: a `commands.<language>` entry for a language whose test command detection could not find. It is reported, not fixed.
-- Re-run: exit code 0, no entry in `unknown_ids` or `disabled_without_reason` that the Step 1 output did not have, and no `missing_sections` entry beyond those of Step 1.
+- New file: exit code 0, `rules.found` true, no `unknown_ids`, no `disabled_without_reason`, no `invalid_settings`, and `missing_sections` empty. The one **expected gap** is allowed: a `commands.<language>` entry for a language whose test command detection could not find. It is reported, not fixed.
+- Re-run: exit code 0, no entry in `unknown_ids`, `disabled_without_reason` or `invalid_settings` that the Step 1 output did not have, and no `missing_sections` entry beyond those of Step 1.
 
 On a failure, fix the file with Edit and check again, at most 2 times. Then report the failure.
 
@@ -123,7 +125,8 @@ State what was written: the path, and "new file", or the number of changed value
 - each key that is not handled;
 - each unknown id;
 - each fact that detection could not find (name the language of the expected gap once);
-- when no language was detected, that no language was detected.
+- when no language was detected, that no language was detected;
+- when `rules.invalid_settings` of step 1 is not empty, the one line `Invalid settings, ignored: <path> (<message>)[; ...].`
 
 ## File layout
 

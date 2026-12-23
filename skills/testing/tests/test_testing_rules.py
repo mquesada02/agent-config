@@ -60,7 +60,7 @@ class RulesPartTest(unittest.TestCase):
     def test_absent_file(self):
         rules, detected, code = helper.run_json(self.repo.root)
         self.assertEqual(code, 0)
-        self.assertEqual(detected, {"languages": [], "entries": {}, "facts": {}})
+        self.assertEqual(detected, {"languages": [], "entries": {}, "roles": {}, "facts": {}})
         self.assertEqual(
             rules,
             {
@@ -69,6 +69,7 @@ class RulesPartTest(unittest.TestCase):
                 "missing_sections": SECTIONS,
                 "disabled_without_reason": [],
                 "unknown_ids": [],
+                "invalid_settings": [],
                 "error": None,
             },
         )
@@ -210,7 +211,7 @@ class RulesPartTest(unittest.TestCase):
     def test_unwritable_settings_are_an_output_error(self):
         rules, detected, code = self.check(doc(block(top="bad = nan\n")))
         self.assert_error(rules, code, None, NOT_READ)
-        self.assertEqual(detected, {"languages": [], "entries": {}, "facts": {}})
+        self.assertEqual(detected, {"languages": [], "entries": {}, "roles": {}, "facts": {}})
 
     def test_bom_and_crlf_are_read_as_normal(self):
         text = doc(helper.FULL_BLOCK)

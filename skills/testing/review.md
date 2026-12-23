@@ -4,14 +4,14 @@ Review existing tests against the rules of [general.md](general.md) and write a 
 
 ## Scope
 
-The files in scope are the files that step 1 of the review flow in [SKILL.md](SKILL.md) takes.
+The files in scope are the files that steps 1 and 2 of the review flow in [SKILL.md](SKILL.md) keep by their role.
 
-- A path that the user names must exist and be a test file by the name-only rule of that step, or be a directory. A directory means the test files below it (by the name-only rule) that git does not ignore. When a named path does not exist, is not a test file, or is a directory with no such file, the review stops before step 1 below: name each such path, and ask the user which files to review. This is the same outcome as for no file found.
+- A path that the user names must exist and be a file that the flow keeps, or be a directory. A directory means the files below it that git does not ignore and that the flow keeps. When a named path does not exist, is not kept, or is a directory with no kept file, the review stops after the intake run and before step 1 below: name each such path, and ask the user which files to review. This is the same outcome as for no file kept.
 - A product file holds no test file of its own. Inline Rust test modules (`#[cfg(test)] mod tests`) in a product file are not in scope, because a product file is never a file in scope.
 
 ## Steps
 
-1. Read the intake JSON that [SKILL.md](SKILL.md) made for the files in scope. Run no other shell command for the rules or the facts. The only commands that a review runs before the report are the timed run (see "Timed run") and a list command that a loaded language entry confirms.
+1. Read the intake JSON that [SKILL.md](SKILL.md) made for the candidate files. Run no other shell command for the rules or the facts. The only commands that a review runs before the report are the timed run (see "Timed run") and a list command that a loaded language entry confirms.
 2. Take each setting from the `rules.settings` object. A section that is missing (see `rules.missing_sections`) or an optional key that is absent falls back to the `detected.facts` of the language. When `rules.error` is set, `rules.settings` is empty and every setting falls back.
 3. Take the disabled ids from `rules.settings.rules.disabled`. This list is empty when the rules file is absent or `rules.error` is set, and a value that is not a list gives no id.
    - Skip each distinct disabled id that is in the catalogue and is not in `rules.disabled_without_reason`. Line (a) of the report lists them.
@@ -47,6 +47,7 @@ The report is your final message. It has these parts, in this order.
    - (b) `No reason line, checked anyway: <ids>.`
    - (c) `Unknown ids in rules.disabled, ignored: <ids>.`
    - (d) The fallback line. Write it only when the rules file is absent or `rules.missing_sections` is not empty. It is `Detected for this run: <names>. Run /testing setup to record them.` The names are the `rules.missing_sections` entries, comma separated, or `all settings (no rules file)` when the file is absent. When `rules.error` is set, it is `Rules file error: <message> (line <N>). Every setting is detected for this run. Run /testing setup.` Leave out ` (line <N>)` when `rules.error.line` is null.
+   - The invalid settings line, directly after line (d). Write it only when `rules.invalid_settings` is not empty. It is `Invalid settings, ignored: <path> (<message>)[; ...].` Each entry is one `path` and its `message`.
    - (e) The not-checked line. Write it only when some id was not checked. It is `Not checked: <entry>[; <entry>...].` Each entry is `<ids> (<reason>)`, with the ids comma separated. Write one entry for each distinct reason. This line states why an id was not checked. The entries:
      - No sizes: `GRP-01, RUN-03, RUN-04 (no groups in the rules file and none detected)`. `RUN-04` has no second entry. For a language with no group in a scope of several languages, write `<language>: ` before the reason.
      - An unreadable group: `GRP-01, RUN-03, RUN-04 (selector of group <name> unreadable)`, or `(list command of group <name> failed)`. One entry for each group. The ids are not checked only for the test cases that the group might select; `RUN-04` still runs for the others.

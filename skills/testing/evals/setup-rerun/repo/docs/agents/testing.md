@@ -22,6 +22,7 @@ module_format = "esm"
 [layout.typescript]
 test_paths = ["tests"]
 file_pattern = ["**/*.{test,spec}.?(c|m)[jt]s?(x)"]
+kind_path_patterns = { smoke = "tests/<stem>.<ext>" }
 
 [libraries.typescript]
 fakes = []

@@ -1,0 +1,14 @@
+{
+  "tests": [
+    "src/discount.test.js"
+  ],
+  "product": [
+    "src/discount.js",
+    "src/tax.e2e.js",
+    "src/schema.sql"
+  ],
+  "fallback": "none",
+  "result": {
+    "src/discount.test.js": "pass"
+  }
+}

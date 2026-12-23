@@ -16,7 +16,8 @@ temporary root that holds it.
 
 Checks, in this order: read (the grader reads the rules file itself, and a failed read is a FAIL
 whatever intake.py reported), intake (exit code 0, rules.found, rules.error null, no missing_sections
-outside allow_missing, no unknown_ids, no disabled_without_reason), set, unset, contains, absent,
+outside allow_missing, no unknown_ids, no disabled_without_reason, no invalid_settings entry that
+the --before file did not have), set, unset, contains, absent,
 and with --before: settings (every leaf of the before settings that is not a set path is equal in
 the new file; a list is a leaf) and prose (every non-blank line outside the first toml block of the
 before file is a line outside that block in the new file). Every check except absent runs only
@@ -122,7 +123,7 @@ def leaves(node, prefix=""):
 
 
 def before_state(path):
-    """(settings, prose lines) of the before file. Raises Usage when it cannot be used."""
+    """(settings, prose lines, invalid_settings) of the before file. Raises Usage when it cannot be used."""
     try:
         lines = read_lines(path)
     except (OSError, ValueError) as error:
@@ -136,7 +137,7 @@ def before_state(path):
         data, _, stderr = run_intake(root)
     if data is None or data["rules"]["error"] is not None or not data["rules"]["found"] or not closed:
         raise Usage(f"--before file is not a readable rules file: {stderr or 'rules.error set or no toml block'}")
-    return data["rules"]["settings"], prose
+    return data["rules"]["settings"], prose, data["rules"]["invalid_settings"]
 
 
 def grade(repo, expect, before):
@@ -167,6 +168,9 @@ def grade(repo, expect, before):
             problems.append(f"unknown ids: {', '.join(rules['unknown_ids'])}")
         if rules["disabled_without_reason"]:
             problems.append(f"disabled without a reason line: {', '.join(rules['disabled_without_reason'])}")
+        old = before[2] if before is not None else []
+        problems += [f"invalid setting: {entry['path']} ({entry['message']})"
+                     for entry in rules["invalid_settings"] if entry not in old]
     failures += [f"FAIL intake: {problem}" for problem in problems]
 
     for needle in expect.get("absent", []):
@@ -190,7 +194,7 @@ def grade(repo, expect, before):
         if line not in prose:
             failures.append(f"FAIL contains: no prose line {line!r}")
     if before is not None:
-        before_settings, before_prose = before
+        before_settings, before_prose, _ = before
         approved = list(expect.get("set", {}))
         for dotted, value in leaves(before_settings):
             if any(dotted == item or dotted.startswith(item + ".") for item in approved):

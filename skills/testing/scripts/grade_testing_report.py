@@ -27,14 +27,18 @@ APPROVE_HEADING = "## Approve"
 APPROVE_TEXT = "Reply with the findings to fix: `all`, `none`, a list such as `1,3,5`, or a range such as `1-12`."
 MARKS = ("⚑", "🔒")
 PLACE = re.compile(r"\S+:\d+(?:-\d+)?")
-# The note lines, in report order: (name, line prefix). The fallback line (d) has two forms.
+# The note lines, in report order: (name, line prefix). The fallback line (d) has two forms;
+# the invalid settings line comes directly after it.
 NOTES = [
     ("a", ("Disabled (reason recorded, not checked): ",)),
     ("b", ("No reason line, checked anyway: ",)),
     ("c", ("Unknown ids in rules.disabled, ignored: ",)),
     ("d", ("Detected for this run: ", "Rules file error: ")),
+    ("invalid settings", ("Invalid settings, ignored: ",)),
     ("e", ("Not checked: ",)),
 ]
+NOTE_ORDER = [name for name, _ in NOTES]
+INVALID_SETTINGS = re.compile(r"^Invalid settings, ignored: .+ \(.+\)\.$")
 ID_LIST_NOTES = ("a", "b", "c")
 
 
@@ -201,6 +205,8 @@ def grade(text, catalog):
     first_heading = headings[0][0] if headings else len(lines)
     start = (summary_at + 1) if summary_at is not None else 0
     note_lines = []
+    if any(line.strip().startswith("Invalid settings, ignored: ") for line in lines[:start]):
+        fail("notes", "the invalid settings line is before the Result line")
     for i in range(start, first_heading):
         stripped = lines[i].strip()
         for name, prefixes in NOTES:
@@ -216,8 +222,13 @@ def grade(text, catalog):
     for name in dict.fromkeys(names):
         if names.count(name) > 1:
             fail("notes", f"note line ({name}) appears more than once")
-    if names != sorted(names):
-        fail("notes", "the note lines are not in the order " + ", ".join(f"({name})" for name, _ in NOTES))
+    for name, _, stripped in note_lines:
+        if name == "invalid settings" and not INVALID_SETTINGS.match(stripped):
+            fail("notes", "the invalid settings line is not like Invalid settings, ignored: <path> (<message>).")
+    if names != sorted(names, key=NOTE_ORDER.index):
+        fail("notes", "the note lines are not in the order "
+             + ", ".join(f"({name})" for name in NOTE_ORDER if len(name) == 1)
+             + ", with the invalid settings line directly after (d)")
     placed = {}
     for name, prefix, stripped in note_lines:
         if name in ID_LIST_NOTES:

@@ -390,7 +390,7 @@ class TypeScriptFactsTest(DetectCase):
 class LanguagesAndRoutingTest(DetectCase):
     def test_no_manifest_and_no_rules(self):
         self.repo.put("a.txt", "")
-        self.assertEqual(self.detect("a.txt"), {"languages": [], "entries": {"a.txt": "general"}, "facts": {}})
+        self.assertEqual(self.detect("a.txt"), {"languages": [], "entries": {"a.txt": "general"}, "roles": {"a.txt": "other"}, "facts": {}})
 
     def test_mixed_repo_routes_each_file(self):
         self.repo.put("Cargo.toml", CARGO)
@@ -413,7 +413,7 @@ class LanguagesAndRoutingTest(DetectCase):
 
     def test_go_only_repo(self):
         self.repo.put("go.mod", "")
-        self.assertEqual(self.detect("main.go"), {"languages": [], "entries": {"main.go": "general"}, "facts": {}})
+        self.assertEqual(self.detect("main.go"), {"languages": [], "entries": {"main.go": "general"}, "roles": {"main.go": "other"}, "facts": {}})
 
     def test_node_modules_file_routes_by_its_manifest(self):
         self.repo.put("package.json", PKG_VITEST)

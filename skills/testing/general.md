@@ -37,7 +37,7 @@ The limits come from `rules.settings.limits`, else from `detected.facts.<languag
 
 ### Test cases and scope
 
-A test case is one test function or one case in a test file. The files in scope are the files that step 1 of the review flow takes. The in-scope test cases are the test cases of those files. Review checks the in-scope test cases. The size is per test case. The language root of a language is the `root` of its `[[languages]]` entry, else the root of its detected language. The language of a file is its `detected.entries` value. The value `general` has no group, so its test cases have no sizes.
+A test case is one test function or one case in a test file. The files in scope are the files that steps 1 and 2 of the review flow keep. The in-scope test cases are the test cases of those files. Review checks the in-scope test cases. The size is per test case. The language root of a language is the `root` of its `[[languages]]` entry, else the root of its detected language. The language of a file is its `detected.entries` value. The value `general` has no group, so its test cases have no sizes.
 
 ### Size and group of a test case
 
