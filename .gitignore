@@ -12,6 +12,8 @@
 !hooks/deny-recursive-delete/*.py
 !hooks/forked-skills/
 !hooks/forked-skills/*.py
+!hooks/subagent-model/
+!hooks/subagent-model/*.py
 !hooks/subagent-readonly/
 !hooks/subagent-readonly/*.py
 !hooks/setup-diff-prompt/

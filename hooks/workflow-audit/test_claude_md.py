@@ -460,6 +460,14 @@ class SectionSevenTest(RuleTextCase):
                        "If not, it sends the answer or a wake prompt to the terminal", "and checks again")
 
 
+class SectionNineTest(RuleTextCase):
+    def test_each_agent_call_names_sonnet_and_the_hook_denies_the_rest(self):
+        self.assert_in(section(read(ROOT_CLAUDE_MD), 9),
+                       'Each `Agent` call names `model: "sonnet"`. `subagent_type: "fork"` is not allowed, because a fork ignores `model`.',
+                       "The hook `~/.claude/hooks/subagent-model/check_subagent_model.py` denies every `Agent` call "
+                       "that does not follow these two rules.")
+
+
 class SectionsEightAndElevenTest(RuleTextCase):
     def test_every_task_in_a_git_repo_ends_with_a_pr(self):
         self.assert_in(section(read(ROOT_CLAUDE_MD), 8), "Every task in a git repo ends with a PR, opened with `gh pr create` after a passing audit",
