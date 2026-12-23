@@ -50,7 +50,9 @@ def filler(size, text="x"):
 class HookTestCase(unittest.TestCase):
     def setUp(self):
         # The in-process tests call the hook in this process: it must not read the variables of the session that runs them.
-        self.enterContext(unittest.mock.patch.dict(os.environ))
+        environment = unittest.mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
         for name in HOOK_VARIABLES:
             os.environ.pop(name, None)
         self.root = tempfile.mkdtemp()
