@@ -1792,6 +1792,11 @@ class SetupExpectTest(unittest.TestCase):
         for page in ("reference/reference.html", "pytest-xdist.readthedocs.io/en/stable/distribution.html"):
             self.assertIn(page, line)
 
+    def test_the_list_command_removes_both_forms_of_the_last_failed_flag(self):
+        line = next(line for line in self.python_entry().splitlines() if line.startswith("- List command, for"))
+        for flag in ("`--lf`", "`--last-failed`"):
+            self.assertIn(flag, line.split("and add")[0])
+
 
 if __name__ == "__main__":
     unittest.main()
