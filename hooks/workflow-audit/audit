@@ -146,6 +146,7 @@ EDIT_TOOLS = frozenset(("Edit", "Write", "NotebookEdit"))
 LAUNCH_FIELDS = {"Agent": ("description", "subagent_type", "model"), "Skill": ("skill",)}  # the input keys that the digest shows
 SIMPLIFY_SKILL = "simplify"
 SIMPLIFY_COMMAND = "<command-name>/simplify</command-name>"  # what Claude Code writes in the user row of a /simplify slash command
+COMMAND_ROW_STARTS = ("<command-message>", "<command-name>")  # the row of a slash command starts with one of these; a report or a prompt that quotes it starts with other text, so S11 needs no origin check
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 # S2 words of a step before the declared command: a quoted text with no expansion, `&`, `;`, `|`, `<`, `>` or newline in it, or a bare word.
 S2_WORD = re.compile(r"""'[^'&;|<>\n]*'|"[^"$`\\!&;|<>\n]*"|[A-Za-z0-9_./:@+,-]+""")
@@ -171,7 +172,9 @@ DOC_TESTS_PREFIX = "Doc tests:"  # a line of the test command section, outside t
 DOC_TESTS_VALUE = "yes"
 DECLARATION_FILES = (".claude/CLAUDE.md", "CLAUDE.md", "AGENTS.md")
 MAX_LINK_HOPS = 40  # the links S2 follows to reach a declaration file, as the kernel limits a path lookup
-# S7: a worker session is a session whose main transcript has a user text row that holds both phrases of the Orca dispatch preamble.
+# S5 and S7: a worker session is a session whose main transcript has a user text row that holds both phrases of the Orca dispatch preamble
+# and that has the origin human or no origin. A report of a subagent (peer) or a task notification can quote the phrases.
+# A row with no origin counts, so that the check fails closed. A queued prompt does not count: the first prompt of a worker is a user row.
 WORKER_MARKERS = ("You are a dispatched worker", "--dispatch-id")
 MODEL_LIMIT = 40
 # S9. A segment whose command word is one of these only names a word.
@@ -479,7 +482,7 @@ class Transcript:
         self.prompts = []    # texts of the user rows, never of a tool_result block or a compaction summary
         self.launches = []   # (Agent or Skill, the fields the digest shows) of the tool_use blocks; never read by an S item
         self.simplifies = []  # the times of the Skill calls of the simplify skill and of the /simplify slash commands; only S11 reads them
-        self.inputs = []     # dicts of the user rows and queued_command prompts that S5 reads: index, raw time, raw origin, field, texts
+        self.inputs = []     # dicts of the user rows and queued_command prompts that S5 and S7 read: index, raw time, raw origin, field, texts
         self.asks = {}       # AskUserQuestion tool_use id -> the question texts of the call; only S5 reads them
         self.answered = []   # dicts of the user rows with a tool_result block: index, raw time, tool_use ids, raw toolUseResult.answers; only S5 reads them
         self.cwds = set()
@@ -590,7 +593,7 @@ def _read_row(transcript, index, row):
                 transcript.prompts.extend(texts)
     else:
         raise Unavailable(f"unknown content shape in {where}")
-    if kind == "user" and not is_summary and any(SIMPLIFY_COMMAND in text for text in texts):
+    if kind == "user" and not is_summary and any(text.lstrip().startswith(COMMAND_ROW_STARTS) and SIMPLIFY_COMMAND in text for text in texts):
         transcript.simplifies.append(_instant(row.get("timestamp"), where))
     if kind == "user" and not is_summary:
         transcript.inputs.append({"index": index, "time": row.get("timestamp"), "origin": row.get("origin", ABSENT), "field": "origin", "texts": texts})
@@ -2191,7 +2194,14 @@ def check_s4(ledger, agents, problem):
 
 
 def _is_worker(transcripts):
-    return any(all(marker in text for marker in WORKER_MARKERS) for text in transcripts[0].prompts)
+    """See WORKER_MARKERS. Raises Unavailable for a malformed origin of a row that holds the markers."""
+    main = transcripts[0]
+    for entry in main.inputs:
+        if entry["field"] != "origin" or not any(all(marker in text for marker in WORKER_MARKERS) for text in entry["texts"]):
+            continue
+        if _origin_kind(entry["origin"], "origin", f"{main.name} row {entry['index'] + 1}") in (None, "human"):
+            return True
+    return False
 
 
 def _row_time(value):

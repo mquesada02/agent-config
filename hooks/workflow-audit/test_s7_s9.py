@@ -186,6 +186,23 @@ class S7SessionTest(SafetyCase):
             with self.subTest(content=type(content).__name__):
                 self.not_a_worker([user_row(content, 2, isCompactSummary=True)])
 
+    def test_the_marker_is_not_read_in_a_row_that_no_dispatch_wrote(self):
+        self.not_a_worker([user_row(content, 2, origin={"kind": kind}) for kind in ("peer", "task-notification")
+                           for content in (PREAMBLE, [{"type": "text", "text": PREAMBLE}])])
+
+    def test_a_dispatch_prompt_with_the_human_origin_marks_a_worker(self):
+        for content in (PREAMBLE, [{"type": "text", "text": PREAMBLE}]):
+            with self.subTest(content=type(content).__name__):
+                self.setUp()
+                rows = [user_row(content, origin={"kind": "human"}), text_row(OPUS, cwd=self.repo)]
+                self.assert_item(self.s7(rows), "fail", OPUS)
+
+    def test_a_marker_row_with_an_unreadable_origin_is_unavailable(self):
+        for origin in ("peer", None, {}, {"kind": 1}):
+            with self.subTest(origin=origin):
+                self.setUp()
+                self.assert_item(self.s7([self.edit(), user_row(PREAMBLE, 2, origin=origin)]), "fail", "malformed origin in s1.jsonl row")
+
     def test_a_worker_session_that_compacts_is_still_a_worker(self):
         item = self.s7(self.worker(OPUS, [user_row("Summary of the session.", 2, isCompactSummary=True)]))
         self.assert_item(item, "fail", OPUS)
