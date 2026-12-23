@@ -1237,24 +1237,25 @@ CONFIG_NAME = re.compile(r".\.config\.[^.]+$")
 TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]+)$")
 # One token each: a comment, a type-only statement, an import of a module that only tests use, or a
 # string literal. The first token at a place wins, so an import inside a string or a comment is no import.
-SCRIPT_COMMENT = r"""//[^\n]*|/\*.*?\*/"""
-# Spaces and comments between two words of a statement.
 BLOCK_COMMENT = r"""/\*(?:[^*]|\*(?!/))*\*/"""
-GAP = rf"""(?:\s|{BLOCK_COMMENT}|//[^\n]*\n)*"""
+SCRIPT_COMMENT = rf"""//[^\n]*|{BLOCK_COMMENT}"""
+# A comment between two words of a statement, and any run of spaces and such comments.
+COMMENT = rf"""{BLOCK_COMMENT}|//[^\n]*\n"""
+GAP = rf"""(?:\s|{COMMENT})*"""
+STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"""
 SCRIPT_REST = (
     # A type-only import or export loads no module:
     # https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-8.html
     rf"""|\b(?:import|export){GAP}\btype\b{GAP}"""
-    rf"""(?:\{{(?:{BLOCK_COMMENT}|//[^\n]*\n|[^{{}}/])*\}}|\*(?:{GAP}as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
+    rf"""(?:\{{(?:{COMMENT}|[^{{}}/])*\}}|\*(?:{GAP}as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
     rf"""{GAP}from{GAP}(?:'[^'\n]*'|"[^"\n]*")"""
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
-    r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""")
+    rf"""|{STRING}""")
 # A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain reading.
 # A second reading takes some slashes as a division or a JSX tag, by what stands around them, and each
 # other slash as the start of a regex literal (SLASH_TOKENS). It only adds to the plain reading.
 BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
-STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"""
 SLASH_TOKENS = (
     r"""|</|\}\s*/>"""
     r"""|\b(?:if|while|for|with)\s*\((?:[^()\n]|\([^()\n]*\))*\)"""
@@ -1457,15 +1458,9 @@ def names_source_files(arguments, names):
     if "vitest" not in names:
         return False
     # `related` is a subcommand: the first word that is no flag and no value of a flag.
-    value = False
-    for word in arguments:
-        if word.startswith("-"):
-            value = word in VALUE_FLAGS
-        elif value:
-            value = False
-        else:
-            return word == "related"
-    return False
+    pairs = zip([""] + arguments, arguments)
+    return next((word for before, word in pairs
+                 if not word.startswith("-") and before not in VALUE_FLAGS), None) == "related"
 
 
 def path_operands(command):
@@ -1498,12 +1493,12 @@ def path_operands(command):
                 pushed.append(folder)
             folder = posixpath.join(folder, words[1])
             continue
-        path, words = manager_folder(words)
+        manager_dir, words = manager_folder(words)
         names = [tool_name(word) for word in words]
         arguments = tool_arguments(words)
         if installs_packages(words) or names_source_files(arguments, names):
             continue
-        base = posixpath.join(folder, path)
+        base = posixpath.join(folder, manager_dir)
         value = many = False
         for word in arguments:
             flag, _, path = word.partition("=")

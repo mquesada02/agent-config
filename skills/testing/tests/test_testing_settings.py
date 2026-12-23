@@ -374,9 +374,7 @@ class RoleTest(Base):
             "./run-tests.sh web": [],
             "npm run service -- src/service": ["src/service"],
         }
-        for command, expected in operands.items():
-            with self.subTest(command=command):
-                self.assertEqual(intake.path_operands(command), expected)
+        self.assert_operands(operands)
 
     def test_a_string_that_holds_an_import_is_no_import(self):
         self.assert_roles({
@@ -389,20 +387,22 @@ class RoleTest(Base):
             "e2e/c.jsx": ("import http from 'k6/http'\n", "test"),
         })
 
+    # An import and a template string after the line under test.
+    IMPORT_AFTER = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
+
     def assert_operands(self, expected):
         for command, operands in expected.items():
             with self.subTest(command=command):
                 self.assertEqual(intake.path_operands(command), operands)
 
     def test_a_regex_literal_with_a_backtick_hides_no_import(self):
-        tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
         self.assert_roles({
-            "src/a.ts": ("const re = /`/" + tail, "test"),
-            "src/b.ts": ("f(/[/`]/g)" + tail, "test"),
-            "src/c.ts": ("const g = () => /\\/`/" + tail, "test"),
-            "src/d.ts": ("function f() { return /`/ }" + tail, "test"),
-            "src/e.ts": ("const q = a / b / c" + tail, "test"),
-            "src/f.ts": ("// a /` b\n/* /` */" + tail, "test"),
+            "src/a.ts": ("const re = /`/" + self.IMPORT_AFTER, "test"),
+            "src/b.ts": ("f(/[/`]/g)" + self.IMPORT_AFTER, "test"),
+            "src/c.ts": ("const g = () => /\\/`/" + self.IMPORT_AFTER, "test"),
+            "src/d.ts": ("function f() { return /`/ }" + self.IMPORT_AFTER, "test"),
+            "src/e.ts": ("const q = a / b / c" + self.IMPORT_AFTER, "test"),
+            "src/f.ts": ("// a /` b\n/* /` */" + self.IMPORT_AFTER, "test"),
             "src/g.ts": ("const q = a / b\nconst t = `\nimport http from 'k6/http'\n`\n", "product"),
         })
 
@@ -479,8 +479,7 @@ class RoleTest(Base):
             "else /`/.test(s)", "throw /`/", "yield /`/", "await /`/", "const r = x > /`/",
             "const r = x < /`/", "const r = /* c */ /`/", "const r = /\\'`/",
         )
-        tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
-        self.assert_roles({f"src/r{index}.ts": (line + tail, "test") for index, line in enumerate(lines)})
+        self.assert_roles({f"src/r{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
 
     def test_a_division_turns_no_string_into_an_import(self):
         lines = (
@@ -499,8 +498,7 @@ class RoleTest(Base):
             "s.replace(/x/g, '').replace(/`/g, '')", "/a/.test('b') || /`/.test(c)",
             "w / 2 + 'x'.length; const re = /`/", "if (x) /`/.test(s)", "const re = /[/*]/\n/* x */",
         )
-        tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
-        self.assert_roles({f"src/s{index}.ts": (line + tail, "test") for index, line in enumerate(lines)})
+        self.assert_roles({f"src/s{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
 
     def test_a_folder_named_like_an_install_word(self):
         self.assert_operands({
