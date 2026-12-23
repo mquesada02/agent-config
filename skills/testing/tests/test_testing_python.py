@@ -152,6 +152,33 @@ class PythonFactsTest(DetectCase):
         facts = self.python(("pyproject.toml", PYPROJECT), ("src/testcart.py", UNITTEST_FILE))
         self.assert_fact(facts["layout"]["test_paths"], ["src"], "detected")
 
+    def test_the_dependencies_of_setup_py_count(self):
+        forms = (
+            'from setuptools import setup\nsetup(tests_require=["pytest", "pytest-xdist"])\n',
+            'import setuptools\nDEPS = ["pytest", "pytest-xdist"]\nsetuptools.setup(extras_require={"t": DEPS})\n',
+        )
+        for content in forms:
+            with self.subTest(content):
+                self.setUp()
+                facts = self.python(("setup.py", content))
+                self.assert_fact(facts["commands"]["test"], "pytest", "detected")
+                self.assert_fact(facts["commands"]["worker_flag"], "-n", "default")
+
+    def test_a_computed_dependency_of_setup_py_gives_unknown_facts(self):
+        forms = (
+            "from setuptools import setup\nsetup(install_requires=read())\n",
+            'DEPS = []\nDEPS.append("pytest")\nsetup(install_requires=DEPS)\n',
+            "setup(**kwargs)\n",
+            "print 'python 2'\n",
+        )
+        for content in forms:
+            with self.subTest(content):
+                self.setUp()
+                facts = self.python(("setup.py", content))
+                why = "setup.py does not give its dependencies as literals"
+                self.assertEqual(facts["runner"]["name"]["source"], why)
+                self.assertEqual(facts["libraries"]["property"]["source"], why)
+
     def test_a_multi_line_import_of_test_case_gives_unittest(self):
         content = "from unittest import (\n    TestCase,\n)\n\n\nclass T(TestCase):\n    pass\n"
         facts = self.python(("pyproject.toml", PYPROJECT), ("tests/test_a.py", content))

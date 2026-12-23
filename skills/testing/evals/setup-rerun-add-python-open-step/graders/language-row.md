@@ -1,0 +1,1 @@
+---\ntype: regex\ntarget: trace\npattern: '\\|[ `]*languages\\.python[ `]*\\|'\n---\n

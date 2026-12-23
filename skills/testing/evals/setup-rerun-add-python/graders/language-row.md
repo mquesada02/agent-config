@@ -1,5 +1,1 @@
----
-type: regex
-target: trace
-pattern: '\\|[ `]*languages\\.python[ `]*\\|'
----
+---\ntype: regex\ntarget: trace\npattern: '\\|[ `]*languages\\.python[ `]*\\|'\n---\n

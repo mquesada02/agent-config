@@ -1,0 +1,1 @@
+from app.stats import mean\n\n\ndef test_mean():\n    assert mean([2, 4]) == 3\n

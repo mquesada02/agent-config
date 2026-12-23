@@ -14,6 +14,7 @@ and it never runs repo code. Needs Python 3.11 or newer (tomllib).
 Exit code: 0 when the rules file was read (or does not exist), 1 when "rules.error"
 is set (the JSON is still printed), 2 for a usage error (also a file outside the repo root).
 """
+import ast
 import collections
 import configparser
 import datetime
@@ -1020,9 +1021,58 @@ def table_of(data, *keys):
     return data if isinstance(data, dict) else {}
 
 
+SETUP_LISTS = ("install_requires", "tests_require", "extras_require")
+
+
+def setup_py_dependencies(path):
+    """(the requirement lists of the setup() call, whether each could be read). The file is parsed
+    and never run. A value that is computed, or a name that is not one literal, cannot be read."""
+    try:
+        tree = ast.parse(read_text(path))
+    except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
+        return [], False
+    names = collections.Counter(
+        node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
+    changed = {
+        node.value.id for node in ast.walk(tree)
+        if isinstance(node, (ast.Attribute, ast.Subscript)) and isinstance(node.value, ast.Name)
+    }
+    literals = {
+        node.targets[0].id: node.value for node in tree.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+    }
+    def resolve(node):
+        if isinstance(node, ast.Name) and names[node.id] == 1 and node.id not in changed:
+            return literals.get(node.id, node)
+        return node
+
+    lists, readable = [], True
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if getattr(node.func, "id", getattr(node.func, "attr", None)) != "setup":
+            continue
+        for keyword in node.keywords:
+            if keyword.arg is None:
+                readable = False
+            if keyword.arg not in SETUP_LISTS:
+                continue
+            values = [resolve(keyword.value)]
+            if isinstance(values[0], ast.Dict):
+                values = [resolve(node) for node in values[0].values]
+            for node in values:
+                try:
+                    value = ast.literal_eval(node)
+                except (ValueError, TypeError, SyntaxError, RecursionError, MemoryError):
+                    readable = False
+                    continue
+                lists += value.values() if isinstance(value, dict) else [value]
+    return lists, readable
+
+
 def python_dependencies(base):
-    """(the dependency names of pyproject.toml, setup.cfg and each requirements*.txt file of a
-    language root, problem text of an unreadable one). setup.py is code and is not read."""
+    """(the dependency names of pyproject.toml, setup.py, setup.cfg and each requirements*.txt
+    file of a language root, problem text of an unreadable one)."""
     data, state = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
     data = data or {}
     problem = "pyproject.toml is not valid TOML" if state == "invalid" else None
@@ -1033,6 +1083,12 @@ def python_dependencies(base):
     tables = [table_of(poetry, "dependencies"), table_of(poetry, "dev-dependencies")]
     tables += [table_of(group, "dependencies") for group in table_of(poetry, "group").values()]
     lists += [list(table) for table in tables]
+    path = os.path.join(base, "setup.py")
+    if os.path.isfile(path):
+        found, readable = setup_py_dependencies(path)
+        lists += found
+        if not readable:
+            problem = problem or "setup.py does not give its dependencies as literals"
     path = os.path.join(base, "setup.cfg")
     if os.path.isfile(path):
         options, readable = ini_section(path, "options")

@@ -754,7 +754,8 @@ PY_WRITE_CASES = (
     "write-py-derived-path", "write-py-group", "write-py-existing-test", "write-py-no-group",
     "write-py-product-bug", "write-py-exit-5", "write-mixed-python-ts",
 )
-PY_CASES = PY_WRITE_CASES + ("py-run-01-reruns", "setup-rerun-add-python")
+PY_CASES = PY_WRITE_CASES + ("py-run-01-reruns", "setup-rerun-add-python",
+                              "setup-rerun-add-python-open-step")
 DOCS = {"Vitest": "https://vitest.dev/", "Jest": "https://jestjs.io/", "node:test": "https://nodejs.org/"}
 PRIVATE_NAMES = ("mquesada", "vtxlabs")
 EXAMPLE = re.compile(r"^- Example: .+ => (row (\d+)|class (.+))$")
@@ -1555,6 +1556,16 @@ class TypeScriptEntryTest(unittest.TestCase):
                     with self.subTest(case=name, grader=grader, product=product):
                         self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{product}"}}'))
 
+    def test_no_python_regex_grader_matches_an_empty_text(self):
+        for name in PY_CASES:
+            folder = os.path.join(EVALS, name, "graders")
+            for file in os.listdir(folder):
+                text = read(os.path.join(folder, file))
+                found = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE)
+                if "type: regex" in text and found:
+                    with self.subTest(case=name, file=file):
+                        self.assertIsNone(re.search(found.group(1), "", re.MULTILINE))
+
     def test_the_python_rerun_case_has_the_graders_of_its_siblings(self):
         graders = set(os.listdir(os.path.join(EVALS, "py-run-01-reruns", "graders")))
         self.assertLessEqual({"no-write.md", "section-summary.md"}, graders)
@@ -1675,6 +1686,8 @@ class PythonEntryTest(unittest.TestCase):
         self.assertIn("reference/fixtures.html", conftest)
         self.assertNotIn("add the marker", self.text)
         self.assertIn("`--collect-only --verbosity=-1`", self.text)
+        self.assertIn("does not run the file until the folder holds `__init__.py`", self.text)
+        self.assertNotIn("each test was skipped (", self.text)
         for phrase in ("writes only the missing ones",):
             with self.subTest(phrase):
                 line = next(line for line in self.text.splitlines() if phrase in line)

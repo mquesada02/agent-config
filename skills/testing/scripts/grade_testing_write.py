@@ -812,6 +812,17 @@ def unittest_selects(words, path, repo):
     return any(operand in (path, module) for operand in operands)
 
 
+PYTHON_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg")
+
+
+def python_root(repo, path):
+    """The nearest folder of a Python manifest at or above a file, "" for the repo root."""
+    folder = posixpath.dirname(path)
+    while folder and not any(os.path.isfile(os.path.join(repo, folder, name)) for name in PYTHON_MANIFESTS):
+        folder = posixpath.dirname(folder)
+    return folder
+
+
 def selecting_groups(groups, path, repo="."):
     """Names of the recorded groups that select a file. A name filter or a project flag skips a group."""
     language = LANGUAGES.get(os.path.splitext(path)[1])
@@ -825,7 +836,9 @@ def selecting_groups(groups, path, repo="."):
             if rust_group_selects(group["command"], path):
                 names.append(group["name"])
             continue
-        selected = python_group_selects(group["command"], path, repo)
+        root = python_root(repo, path) if language == "python" else ""
+        inside = path[len(root) + 1:] if root else path
+        selected = python_group_selects(group["command"], inside, os.path.join(repo, root))
         for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
             if selected is not None:
                 break
