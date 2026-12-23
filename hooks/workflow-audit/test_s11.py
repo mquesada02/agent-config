@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from audit_support import HERE, AuditCase, call_row, edit_row, owner_row, phase_commit_event, round_event, stamp
+from audit_support import HERE, AuditCase, call_row, edit_row, owner_row, phase_commit_event, round_event, stamp, subagent_rows
 
 SHA = "a" * 40
 SLASH = "<command-message>simplify</command-message>\n<command-name>/simplify</command-name>"
@@ -29,8 +29,8 @@ def slash_row(seconds, content=SLASH):
 class S11Case(AuditCase):
     default_ledger = False
 
-    def s11(self, rows, events):
-        self.register_session("s1", [edit_row(os.path.join(self.repo, "a.txt"), "e1", 1), *rows])
+    def s11(self, rows, events, subagents=None):
+        self.register_session("s1", [edit_row(os.path.join(self.repo, "a.txt"), "e1", 1), *rows], subagents=subagents)
         tip = self.start_branch("feature", "feat: a")
         self.write_ledger("feature", events)
         self.assertIn(self.record().returncode, (0, 1))
@@ -47,6 +47,10 @@ class S11PassTest(S11Case):
 
     def test_a_slash_command_in_the_window_passes(self):
         self.assert_item(self.s11([slash_row(20)], final_loop()), "pass", "1 /simplify calls")
+
+    def test_a_slash_command_with_the_name_tag_first_passes(self):
+        self.assert_item(self.s11([slash_row(20, "<command-name>/simplify</command-name>\n<command-message>simplify</command-message>")], final_loop()),
+                         "pass", "1 /simplify calls")
 
     def test_a_ledger_with_no_section_6_final_round_passes(self):
         self.assert_item(self.s11([], [round_event(loop="plan-review-3")]), "pass", "no section 6 final round")
@@ -90,6 +94,21 @@ class S11FailTest(S11Case):
     def test_another_skill_and_another_command_do_not_count(self):
         rows = [skill_row(20, skill="smart-commits"), slash_row(21, "<command-name>/simplify-other</command-name>")]
         self.assert_item(self.s11(rows, final_loop()), "fail", "no /simplify call")
+
+    def test_a_text_that_only_quotes_the_command_does_not_count(self):
+        quote = f"The check looks for {SLASH} in a user row."
+        for name, row in (("peer report", {**slash_row(20, quote), "origin": {"kind": "peer"}}),
+                          ("text block", slash_row(20, [{"type": "text", "text": quote}])),
+                          ("typed text", {**slash_row(20, quote), "origin": {"kind": "human"}})):
+            with self.subTest(name):
+                self.setUp()
+                self.assert_item(self.s11([row], final_loop()), "fail", "no /simplify call after the phase-commit")
+
+    def test_a_quote_in_a_subagent_prompt_does_not_count(self):
+        sub = subagent_rows()
+        sub[0]["message"]["content"] = f"Check the use of {SLASH} here."
+        sub[0]["timestamp"] = stamp(20)
+        self.assert_item(self.s11([], final_loop(), subagents={"a1": sub}), "fail", "no /simplify call after the phase-commit")
 
     def test_a_final_round_with_no_phase_commit_fails(self):
         self.assert_item(self.s11([skill_row(20)], [round_event(), round_event(1, phase="final", time=at(30))]), "fail", "no phase-commit event")
