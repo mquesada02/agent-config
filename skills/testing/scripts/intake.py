@@ -1130,7 +1130,7 @@ def python_facts(repo, root):
             file_pattern = fact(PYTHON_FILE_PATTERNS[runner_name], "default",
                                 "default test file patterns of the runner")
     else:
-        why = "no pytest dependency, config or import and no unittest.TestCase"
+        why = unreadable or "no pytest dependency, config or import and no unittest.TestCase"
         runner = fact(None, "unknown", why)
         commands = {key: fact(None, "unknown", why) for key in ("test", "worker_flag", "changed")}
         file_pattern = fact(None, "unknown", why)

@@ -87,7 +87,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 - Product files with the same stem can share one test file. When the file exists, write adds its test cases to it.
 - This entry names no group path: state 4 of "Test location" in [write.md](../write.md) never applies to Python.
 - A test file imports the product module by its package name. `runner.pythonpath` or the installed project makes the import work. Use the import style of the neighbor files.
-- `conftest.py` holds shared fixtures. It is not a test file, and write adds no test case to it ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/exit-codes.html); the research marks this UNTESTED).
+- `conftest.py` holds the fixtures of its folder, which the tests share ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/fixtures.html)). It does not fit the default test file patterns ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html)), so write adds no test case to it.
 
 ## Libraries
 

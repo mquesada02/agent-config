@@ -119,6 +119,11 @@ class PythonFactsTest(DetectCase):
                 for key in ("property", "snapshot", "fakes", "async", "commit_snapshots"):
                     self.assert_fact(facts["libraries"][key], None, "unknown")
 
+    def test_a_broken_manifest_is_the_reason_of_an_unknown_runner(self):
+        facts = self.python(("pyproject.toml", '[project\ndependencies = ["pytest"]\n'))
+        for fact_ in (facts["runner"]["name"], facts["commands"]["test"]):
+            self.assertEqual(fact_["source"], "pyproject.toml is not valid TOML")
+
     def test_a_multi_line_import_of_test_case_gives_unittest(self):
         content = "from unittest import (\n    TestCase,\n)\n\n\nclass T(TestCase):\n    pass\n"
         facts = self.python(("pyproject.toml", PYPROJECT), ("tests/test_a.py", content))
