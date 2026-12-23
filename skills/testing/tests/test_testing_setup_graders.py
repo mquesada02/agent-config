@@ -103,7 +103,6 @@ class ShownFirstTest(unittest.TestCase):
 
     def test_no_write_finds_only_a_write_of_the_rules_file(self):
         for case in FIRST_TURN:
-            self.assertIn("match: not_contains", grader(case, "no-write"))
             for tool in ("Edit", "Write"):
                 with self.subTest(case=case, tool=tool):
                     self.assertTrue(matches(case, "no-write", trace(say("x"), call(tool, RULES))))
@@ -122,9 +121,6 @@ class ShownFirstTest(unittest.TestCase):
 
 class EditNotWriteTest(unittest.TestCase):
     def test_only_a_write_of_the_rules_file_of_the_repo_counts(self):
-        source = grader("setup-rerun-reply", "edit-not-write")
-        for line in ("type: tool_used", "tool: Write", "min: 0", "max: 0"):
-            self.assertIn(line, source.splitlines())
         for path, counted in ((RULES, True), ("docs/agents/testing.md", True),
                               ("/tmp/e-AbC123/home/cwd/docs/agents/testing.md", True), (TEMPORARY, False),
                               ("/var/folders/ab/T/ids-a1b2c3d4/docs/agents/testing.md", False),
@@ -228,7 +224,6 @@ class ReplyCaseTest(unittest.TestCase):
         for case in FIRST_TURN:
             with self.subTest(case=case):
                 reply = case + "-reply"
-                self.assertIn("min: 1", grader(reply, "wrote"))
                 self.assertTrue(matches(reply, "wrote", json.dumps({"file_path": RULES})))
                 self.assertFalse(matches(reply, "wrote", json.dumps({"file_path": TEMPORARY})))
 

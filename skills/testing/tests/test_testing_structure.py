@@ -336,12 +336,13 @@ class SetupModeTest(unittest.TestCase):
         self.assertIn("Otherwise turn 1 runs steps 1 to 5, shows the draft and ends. It never writes "
                       "the rules file, whatever the request says about approval.", text)
         self.assertIn("**Setup takes two turns** when it has something to write.", text)
-        detect = text.split("\n## Step 1: Detect\n")[1].split("\n## ")[0]
-        approve = text.split("\n## Step 5: Approve and write\n")[1].split("\n## ")[0]
+        detect = "\n".join(section(text, "## Step 1: Detect"))
+        approve = "\n".join(section(text, "## Step 5: Approve and write"))
         self.assertIn("Put the entries also in the message of step 5", detect)
         for sentence in ("**End your turn here.** Your final message of this turn holds the heading "
                          "`## Draft before writing`",
                          "Make no Write or Edit call of the rules file in this turn.",
+                         "It also lists the skipped questions, each unknown id and each id that is not disabled",
                          "The approval is only a reply that the user sends after this message.",
                          "Do this also when the request already gives the answers or the approval"):
             with self.subTest(sentence):
