@@ -1249,22 +1249,20 @@ SCRIPT_REST = (
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""")
-# A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain
-# reading. A `/` can also be a division, so two more readings only add to the plain one. The first takes
-# each literal that holds a quote. The second takes a `/` after a name, a number, `)` or `]` as a
-# division, and each other `/` as the start of a literal. A closing `/` before `/` or `*` starts a
-# comment, so it closes no literal.
-REGEX_CHAR = r"""(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])"""
-REGEX_LITERAL = (
-    rf"""|/(?![*/])(?={REGEX_CHAR}*?(?:\\?['"`]|\[[^\]\n]*?['"`]))""" rf"""{REGEX_CHAR}+/(?![*/])""")
-# The words after which a `/` starts a regex literal.
+\
+# A regex literal that holds a quote, a backtick or `/*` can hide a later import from the plain reading.
+# A second reading decides what each `/` is, by what stands before it, and only adds to the plain one.
+# After a name, a number, a string, `)`, `]`, `++`, `--` or `!` it divides. After `</`, before `/>` it
+# closes a JSX tag. Else it starts a regex literal, also after `if (...)` and after a word such as `return`.
 BEFORE_REGEX = "return|typeof|case|else|throw|yield|await|delete|void|new|in|of|do|instanceof"
-DIVISION_OR_REGEX = (
-    rf"""|(?:(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+|[)\]])\s*/(?![*/])"""
-    rf"""|/(?![*/]){REGEX_CHAR}+/(?![*/])""")
+STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"""
+SLASH_TOKENS = (
+    r"""|</|\}\s*/>"""
+    r"""|\b(?:if|while|for|with)\s*\((?:[^()\n]|\([^()\n]*\))*\)"""
+    rf"""|(?:(?<![\w$])(?!(?:{BEFORE_REGEX})(?![\w$]))[\w$]+!?|[)\]]!?|\+\+|--|{STRING})\s*/(?![*/])"""
+    r"""|/(?![*/])(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])+/""")
 SCRIPT_TOKENS = tuple(
-    re.compile(SCRIPT_COMMENT + regex + SCRIPT_REST, re.DOTALL | re.MULTILINE)
-    for regex in ("", REGEX_LITERAL, DIVISION_OR_REGEX))
+    re.compile(SCRIPT_COMMENT + slashes + SCRIPT_REST, re.DOTALL) for slashes in ("", SLASH_TOKENS))
 PYTHON_STRING_OR_COMMENT = re.compile(
     r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL)
 

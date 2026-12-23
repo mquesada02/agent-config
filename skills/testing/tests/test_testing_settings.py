@@ -482,6 +482,17 @@ class RoleTest(Base):
         tail = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
         self.assert_roles({f"src/r{index}.ts": (line + tail, "test") for index, line in enumerate(lines)})
 
+    def test_a_division_turns_no_string_into_an_import(self):
+        lines = (
+            "const n = total / 2 + label(\"ms/req from 'k6'\")",
+            "const n = a / 2; const msg = \"results/summary imported from 'k6'\"",
+            "<div><b>Run</b> {\"see docs/load from 'k6'\"}</div>",
+            "<p><br/> <Code text=\"a/b copied from 'cypress'\" /></p>",
+            "<a b={c} /> <d e=\"a/ from 'k6'\" />",
+            "const n = (a) / 2 + i++ / 2 + 'x' / 1 + f(\"a/ from 'k6'\")",
+        )
+        self.assert_roles({f"src/n{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
+
     def test_a_slash_earlier_on_the_line_hides_no_regex_literal(self):
         lines = (
             "const e = (s) => s.replace(/&/g, '&amp;').replace(/`/g, '&#96;')",
