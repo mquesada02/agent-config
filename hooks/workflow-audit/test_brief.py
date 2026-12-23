@@ -119,6 +119,20 @@ class BriefTextTest(unittest.TestCase):
         self.assertIn("A false statement in a document is a bug, so it is always Blocking.", l1)
         self.assertIn("For a Blocking code-review finding, judge that the quote and the reason together give the evidence above.", l1)
 
+    def test_l1_does_not_judge_the_evidence_of_a_rejected_blocking_finding(self):
+        for phrase in ("Do not judge the evidence of a rejected Blocking finding: its missing or incomplete evidence is no reason "
+                       "to fail L1.",
+                       "A Blocking finding counts as rejected when its latest `status` line is `rejected` and, in a code-review loop, "
+                       "the ledger also holds a `verdict` line with the result `rejected` for it.",
+                       "A plan-review loop has no verifier, so there the `status` line is enough.",
+                       "A code-review finding with the status `rejected` and no `rejected` verdict is judged as before."):
+            self.assertIn(phrase, self.l1_item())
+
+    def test_the_pre_dispatch_l1_does_not_judge_the_evidence_of_a_rejected_blocking_finding(self):
+        self.assertIn("Do not judge the evidence of a rejected Blocking finding, that is, one whose latest `status` line is "
+                      "`rejected` (a plan-review loop has no verifier, so the `status` line is enough): its missing or incomplete "
+                      "evidence is no reason to fail L1.", self.variant)
+
     def test_l1_quotes_the_section_6_evidence_rules(self):
         for phrase in ("section 6 of `~/.claude/CLAUDE.md`", "A spec mismatch needs the quoted spec line", "always Blocking",
                        "the quoted code and the section 0 rule", "an input or state and the wrong result", "A finding without its evidence is Minor"):

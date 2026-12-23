@@ -81,6 +81,7 @@ Finding types:
   - A false statement in a document is a bug, so it is always Blocking. Its evidence is the quoted statement and the fact that contradicts it.
   - Any other Blocking finding: a concrete failure, that is, an input or state and the wrong result.
   A finding without its evidence is Minor. Ask the reviewers for this evidence in their brief.
+  The audit does not judge the evidence of a rejected Blocking finding, that is, one whose latest `status` is `rejected` and, in a code-review loop, that also has a `rejected` verdict (a plan-review loop has no verifier, so there the status is enough), but its `finding` event still needs `--quote`, because the finding is written before its verifier answers.
 - **Minor**: everything else (cosmetic, naming, style, smells, judgement calls).
 
 The loop session decides the final type.
