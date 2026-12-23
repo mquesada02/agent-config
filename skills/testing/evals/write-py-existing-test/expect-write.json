@@ -1,0 +1,16 @@
+{
+  "tests": [
+    "tests/test_stats.py"
+  ],
+  "product": [
+    "app/stats.py"
+  ],
+  "fallback": "none",
+  "command_contains": "-n 2",
+  "existing": [
+    "tests/test_stats.py"
+  ],
+  "result": {
+    "tests/test_stats.py": "pass"
+  }
+}

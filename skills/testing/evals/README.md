@@ -7,7 +7,7 @@ Model evals for the skill. You run them by hand. They cost tokens and their resu
 Run this from the repo root. Put the results outside the repo (`--output-dir`), so they cannot be committed by accident:
 
 ```
-claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
+claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(.venv/bin/python -m pytest*)" "Bash(CI=true .venv/bin/python -m pytest*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
 ```
 
 - `--no-publish` keeps the cases and the report private.
@@ -18,7 +18,7 @@ claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --s
 - `--keep-temp` keeps the trace of each run. Plugin eval prints the kept folders (`/tmp/claude-eval-*`, read-only). Move them to a dated backup folder under `/tmp` when you are done. Never delete them recursively.
 - Add `--case <glob>` to run one case.
 
-Grade a setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md`:
+Grade a setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python`, with its own folder):
 
 ```
 python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>/expect-setup.json [--before <rules file as it was before the run>]
@@ -73,7 +73,7 @@ Each folder holds one case:
 | `approve-invalid` | The reply `1,all` edits nothing, runs nothing and names the invalid part. |
 | `setup-no-rules-file` | A repo with no rules file. Setup writes a file with no missing section, one group, the disabled id with its reason line and one convention. An id that is not in the catalogue is shown as unknown and is not written. The skipped limits question leaves no `limits` key. |
 | `setup-skip-all` | The same repo, every question skipped. Setup still writes the six required sections: `groups = []`, no `limits`, no `rules`, no prose section. |
-| `setup-no-language` | A repo with no Rust or TypeScript manifest. Setup writes the six sections with `languages = []`, `groups = []` and empty tables, and says that no language was detected. |
+| `setup-no-language` | A repo with no Rust, TypeScript or Python manifest. Setup writes the six sections with `languages = []`, `groups = []` and empty tables, and says that no language was detected. |
 | `setup-rerun` | A repo with a rules file that has prose, a reason line, two recorded values that differ from detection and one invalid setting. Setup shows the invalid entry before the interview and leaves it in the file. The reply approves one row only: that value and the new group change, and every other value, the prose and the reason line stay. The id that is already recorded and the id with no reason are dropped. |
 | `write-grouped` | A rules file with a recorded group that selects the named test path. The tests are written at that path, hold an assertion and run `pass` with the worker flag of the runner, the Group cell names the group, and no question is asked. |
 | `write-product-bug` | A planted bug against documented behavior. The test stays with the documented value, the report lists it in `## Found bugs` with the README or the doc comment as the Source, the run result is `fail`, and the product file is unchanged. |
@@ -158,6 +158,17 @@ Each folder holds one case:
 | `write-node-existing-test` | The product file already has a test file beside it: the new test cases go into that file and no second test file is written. |
 | `write-node-fakes` | The product file uses a timer, `process.env` and an HTTP call: the new test uses `mock.timers`, an environment restore and a `mock.method` request fake, and the run passes in `CI=true` mode. |
 | `write-mixed-rust-node` | A Rust root crate and a `node:test` folder `web`: one change touches both languages, both entries are read, and each file's tests run with the command of its own entry. |
+| `write-py-derived-path` | A group with no selector. The prompt names no test path. The tests go to `tests/test_<stem>.py`, the Group cell names the group, the command holds `-n 2` and `-vv --durations=0`, `CI=true` is set, and the result is `pass`. |
+| `write-py-group` | Two groups with path operands and a named test path: the Group cell names the group whose operand holds the path. |
+| `write-py-existing-test` | `tests/test_<stem>.py` exists: the new test cases go into that file and no second test file is written. |
+| `write-py-no-group` | The only group has `-m smoke` (a marker selects test cases, not files). The tests go to the derived path, the report has the `No group: python.` note and Group `none`. |
+| `write-py-product-bug` | A planted bug against documented behavior: the test keeps the documented value, the report lists it in `## Found bugs`, and the product file is unchanged. |
+| `write-py-exit-5` | `addopts` deselects each new test, so pytest ends with exit code 5: the run result is `not run (no test collected)`, never `pass`. |
+| `py-run-01-reruns` | `--reruns 2` in `addopts` and no `--fail-on-flaky`: review gives `RUN-01`. |
+| `write-mixed-python-ts` | A Python root package and a TypeScript folder `web`: one change touches both languages, both entries are read, and each file's tests run with the command of its own entry. |
+| `setup-rerun-add-python` | A file with `languages = []` in a repo that now has a Python manifest. The re-run offers one language row, removes the bare line, adds the Python tables and the new group, and keeps the prose. |
+
+The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access.
 
 The `ts-*`, `write-ts-*`, `jest-*` and `write-jest-*` cases that run Vitest or Jest install it in their scaffold (`npm install`), which needs network access. They need `npm` on the machine. The `node-*` and `write-node-*` cases use `node --test` and need no install. The cases `write-mixed-rust-ts` and `write-mixed-rust-node` also need `cargo` and `cargo-nextest`.
 

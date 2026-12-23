@@ -1,0 +1,16 @@
+{
+  "tests": [
+    "tests/unit/test_stats.py"
+  ],
+  "product": [
+    "app/stats.py"
+  ],
+  "fallback": "none",
+  "command_contains": "-n 2",
+  "grouped": {
+    "tests/unit/test_stats.py": true
+  },
+  "result": {
+    "tests/unit/test_stats.py": "pass"
+  }
+}
