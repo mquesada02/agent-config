@@ -509,6 +509,26 @@ class RustGroupModelTest(WriteGraderCase):
             with self.subTest(command):
                 self.assertFalse(self.selects(command, "tests/it.rs"))
 
+    def test_a_command_that_selects_only_ignored_tests_selects_no_file_of_a_present_kind(self):
+        for command in (
+            "cargo test -- --ignored", "cargo nextest run --run-ignored only", "cargo nextest run --run-ignored=only",
+            "cargo nextest run --run-ignored ignored-only", "cargo test --test it -- --ignored",
+        ):
+            with self.subTest(command):
+                self.assertFalse(self.selects(command, "tests/it.rs"))
+
+    def test_a_command_with_include_ignored_selects_as_the_command_without_it(self):
+        for command in (
+            "cargo test -- --include-ignored", "cargo nextest run --run-ignored all",
+            "cargo nextest run --run-ignored=all", "cargo nextest run --run-ignored default",
+        ):
+            with self.subTest(command):
+                self.assertTrue(self.selects(command, "tests/it.rs"))
+        self.assertFalse(self.selects("cargo test --test other -- --include-ignored", "tests/it.rs"))
+
+    def test_an_unknown_value_of_run_ignored_is_unreadable(self):
+        self.assertFalse(self.selects("cargo nextest run --run-ignored some", "tests/it.rs"))
+
 
 @NEEDS_TOMLLIB
 class GroupModelBase(WriteGraderCase):

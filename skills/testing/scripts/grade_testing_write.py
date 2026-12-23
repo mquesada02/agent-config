@@ -85,8 +85,10 @@ NAME_FLAGS = (
 )
 RUST_UNREADABLE = (
     "--lib", "--bin", "--bins", "--tests", "--example", "--examples", "--bench", "--benches", "--all-targets",
-    "-E", "--filterset", "--exclude", "--skip", "--exact", "--ignored", "--include-ignored", "--run-ignored",
+    "-E", "--filterset", "--exclude", "--skip", "--exact",
 )
+# What each value of --run-ignored means: whether the command still runs the tests that are not ignored.
+RUN_IGNORED = {"default": True, "all": True, "only": False, "ignored-only": False}
 RUST_VALUE_FLAGS = (
     "-j", "--test-threads", "-P", "--profile", "-F", "--features", "--retries", "--target", "--manifest-path",
     "--status-level", "--message-format", "--cargo-profile", "--flaky-result",
@@ -482,6 +484,15 @@ def rust_group_selects(command, path):
             index += 1
         elif token in ("-p", "--package", "--doc") or token in RUST_UNREADABLE:
             return False
+        elif token == "--ignored":
+            # It runs only ignored test cases, and write writes none of a present kind.
+            return False
+        elif token == "--include-ignored":
+            index += 1
+        elif token == "--run-ignored":
+            if not RUN_IGNORED.get(flat[index + 1] if index + 1 < len(flat) else ""):
+                return False
+            index += 2
         elif token == "--test":
             if index + 1 < len(flat):
                 targets.append(flat[index + 1])
