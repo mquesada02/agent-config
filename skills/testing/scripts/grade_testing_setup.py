@@ -5,7 +5,8 @@ Usage: grade_testing_setup.py --repo <folder> --expect <json file> [--before <ru
 
 --repo is the repo folder after the run. --expect is a JSON object, all keys optional:
   set            an object from a dotted path to the value that the new file must hold (a path
-                 splits at each ".", a key that holds a dot is not supported, a list is one value)
+                 splits at each ".", a key that holds a dot is not supported, a list is one value;
+                 groups.<name>.<key> is a key of the group with that name)
   unset          dotted paths that must be absent
   allow_missing  entries of rules.missing_sections that the intake check tolerates (the expected
                  gap: commands.<language> of a language whose test command cannot be detected)
@@ -19,7 +20,9 @@ whatever intake.py reported), intake (exit code 0, rules.found, rules.error null
 outside allow_missing, no unknown_ids, no disabled_without_reason, no invalid_settings entry that
 the --before file did not have), set, unset, contains, absent,
 and with --before: settings (every leaf of the before settings that is not a set path is equal in
-the new file; a list is a leaf, and an empty table only has to stay a table) and prose (every non-blank line outside the first toml block of the
+the new file; a list is a leaf, and an empty table only has to stay a table; when a set path is
+groups.<name>.<key>, the groups are compared by name: each recorded key stays, and only set paths add a key
+or a group) and prose (every non-blank line outside the first toml block of the
 before file is a line outside that block in the new file). Every check except absent runs only
 when the intake check has passed.
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
@@ -107,10 +110,40 @@ def lookup(settings, dotted):
     """(found, value) of a dotted path in nested dicts."""
     node = settings
     for part in dotted.split("."):
+        if isinstance(node, list):
+            node = by_name(node)
         if not isinstance(node, dict) or part not in node:
             return False, None
         node = node[part]
     return True, node
+
+
+def by_name(items):
+    """{name: table} of a list of tables, such as groups."""
+    return {item["name"]: item for item in items if isinstance(item, dict) and isinstance(item.get("name"), str)}
+
+
+def group_differences(before, after, approved):
+    """The problems of the groups when single keys of groups are approved. approved holds set paths."""
+    old, new = by_name(before), by_name(after)
+    problems = []
+    if len(new) != len(after):
+        problems.append("two groups have one name, or a group has no name")
+    keys = {tuple(item.split(".", 2)[1:]) for item in approved if item.startswith("groups.")}
+    named = {key[0] for key in keys}
+    for name in old.keys() - new.keys():
+        problems.append(f"the group {name} is gone")
+    for name in new.keys() - old.keys() - named:
+        problems.append(f"the group {name} is new")
+    for name in old.keys() & new.keys():
+        for key in old[name].keys() | new[name].keys():
+            if (name, key) in keys:
+                continue
+            if key not in old[name]:
+                problems.append(f"the group {name} has the new key {key}")
+            elif key not in new[name] or not same(new[name][key], old[name][key]):
+                problems.append(f"the recorded key {key} of the group {name} changed")
+    return sorted(problems)
 
 
 def leaves(node, prefix=""):
@@ -198,6 +231,10 @@ def grade(repo, expect, before):
         approved = list(expect.get("set", {}))
         for dotted, value in leaves(before_settings):
             if any(dotted == item or dotted.startswith(item + ".") for item in approved):
+                continue
+            if dotted == "groups" and any(item.startswith("groups.") for item in approved):
+                failures += [f"FAIL settings: {problem}"
+                             for problem in group_differences(value, settings.get("groups", []), approved)]
                 continue
             found, held = lookup(settings, dotted)
             # A table may go into an empty table: an added language does that.
