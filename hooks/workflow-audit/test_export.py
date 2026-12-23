@@ -60,6 +60,19 @@ class ExportCase(AuditCase):
         record.update(override)
         return record
 
+    def copy_hooks(self, *names):
+        """A copy of hook files inside the temporary folder. Returns (the hooks folder, a runner of the copied audit)."""
+        hooks = os.path.join(self.root, "hooks")
+        for name in ("workflow-audit/audit", *names):
+            os.makedirs(os.path.dirname(os.path.join(hooks, name)), exist_ok=True)
+            shutil.copy(os.path.join(HOOKS, name), os.path.join(hooks, name))
+
+        def run(*branches):
+            return subprocess.run([sys.executable, "-I", os.path.join(hooks, "workflow-audit", "audit"), "export", "--worktree", self.repo,
+                                   "--branch", *branches], env=self.env, capture_output=True, timeout=60)
+
+        return hooks, run
+
 
 class BranchTest(ExportCase):
     def test_a_branch_with_a_ledger_and_an_audit_record(self):
@@ -81,6 +94,20 @@ class BranchTest(ExportCase):
         self.record_file("pre-dispatch-s1.json", record)
         self.record_file("a" * 40 + ".json", self.stored_record())
         self.assertEqual(self.output()["branches"]["feature"]["records"], [record, self.stored_record()])  # in time order
+
+    def test_the_session_id_rule_of_a_record_name_is_the_rule_of_the_runtime_module(self):
+        hooks, run = self.copy_hooks("context-handoff/runtime_dir.py", "context-handoff/launch.py")
+        module = os.path.join(hooks, "context-handoff", "runtime_dir.py")
+        with open(module) as handle:
+            source = handle.read()
+        with open(module, "w") as handle:
+            handle.write(source.replace('r"[A-Za-z0-9_-]{1,128}"', 'r"[A-Za-z0-9_.-]{1,128}"'))
+        record = {"remote_url": self.origin, "branch": "feature", "time": "2026-10-15T11:00:00+00:00", "items": [], "result": "pass"}
+        self.record_file("pre-dispatch-a.b.json", record)
+        self.record_file("pre-dispatch-a b.json", record)  # not a session id: no record
+        result = run("feature")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["branches"]["feature"]["records"], [record])
 
     def test_a_record_of_another_branch_or_repo_is_left_out(self):
         self.record_file("a" * 40 + ".json", self.stored_record(branch="other"))
@@ -234,15 +261,11 @@ class ReadOnlyTest(ExportCase):
 
     def test_it_writes_no_file(self):
         # A copy of the hooks inside the temporary folder, so that a module cache file would show too.
-        hooks = os.path.join(self.root, "hooks")
-        for name in ("workflow-audit/audit", "context-handoff/runtime_dir.py", "context-handoff/launch.py"):
-            os.makedirs(os.path.dirname(os.path.join(hooks, name)), exist_ok=True)
-            shutil.copy(os.path.join(HOOKS, name), os.path.join(hooks, name))
+        _, run = self.copy_hooks("context-handoff/runtime_dir.py", "context-handoff/launch.py")
         self.write_ledger("feature", [round_event()])
         self.record_file("a" * 40 + ".json", self.stored_record())
         before = self.snapshot()
-        result = subprocess.run([sys.executable, "-I", os.path.join(hooks, "workflow-audit", "audit"), "export", "--worktree", self.repo,
-                                 "--branch", "feature", "gone"], env=self.env, capture_output=True, timeout=60)
+        result = run("feature", "gone")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.snapshot(), before)
 
@@ -278,12 +301,18 @@ class RefusalTest(ExportCase):
         os.chmod(self.runtime, 0o755)
         self.refused(self.export(), b"unsafe runtime folder")
 
+    def test_a_failure_that_no_rule_names(self):
+        _, run = self.copy_hooks("context-handoff/runtime_dir.py")  # the launcher is missing
+        self.refused(run("feature"), b"cannot export")
+
     def test_the_help_text_documents_the_output_form(self):
         result = self.audit("export", "--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         for key in ("declared_test_command", "declared_test_command_reason", "base_caps", "worker_markers", "successor_prompts",
                     "branches", "events", "records", "unreadable_records"):
             self.assertIn(key.encode(), result.stdout)
+        # A worker successor gets the markers in a later input, not in its first prompt (spec 6.10: "an input").
+        self.assertIn(b"one input of a worker session", result.stdout)
 
 
 if __name__ == "__main__":

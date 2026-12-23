@@ -137,7 +137,6 @@ ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 COMMAND_PREFIX_WORDS = frozenset(("!", "{", "if", "elif", "while", "until", "then", "do", "else", "time", "env", "command", "exec"))
 UNRESOLVABLE_PATH = re.compile(r"[$`*?\[]")
 RECORD_NAME = re.compile(r"[0-9a-f]{40}\.json")
-EXPORTED_RECORD_NAME = re.compile(RECORD_NAME.pattern + "|" + PRE_DISPATCH_NAME.replace(".", r"\.") % r"[A-Za-z0-9_-]{1,128}")
 REMOTE_DEFAULT = re.compile(r"ref: refs/heads/(\S+)\tHEAD")  # the first line of `git ls-remote --symref origin HEAD`
 
 # Claude Code versions the transcript reader is tested against; each needs a fixtures/session-<version>.jsonl.
@@ -5006,7 +5005,7 @@ The output is one JSON object with these keys:
   declared_test_command         the command of the `### Test command` section at HEAD, or null
   declared_test_command_reason  null, or why the command is null (also when the repo declares that it has no tests)
   base_caps                     {phase: rounds}: the caps of a review loop phase before any extension
-  worker_markers                the texts that the first prompt of a worker session all holds
+  worker_markers                the texts that one input of a worker session all holds
   successor_prompts             one list per successor prompt of the handoff launcher: its fixed parts. A prompt holds all parts
   branches                      {branch name: {"events": ..., "records": [...]}} for each --branch
     events                      the ledger events in file order ([] with no ledger), or a text: why the ledger cannot be used
@@ -5035,11 +5034,18 @@ def _export_arguments(argv):
     return args.worktree, args.branch
 
 
-def _exported_records(dir_fd):
+def _is_exported_record(runtime_dir, name):
+    """True for the file of an audit record: of a commit, or of a pre-dispatch audit of a session."""
+    prefix, suffix = PRE_DISPATCH_NAME.split("%s")
+    return bool(RECORD_NAME.fullmatch(name)) or (name.startswith(prefix) and name.endswith(suffix)
+                                                 and runtime_dir.valid_session_id(name[len(prefix):-len(suffix)]))
+
+
+def _exported_records(runtime_dir, dir_fd):
     """(the audit records of every repo in time order, the files that cannot be read as one)."""
     records, unreadable = [], []
     for name in sorted(os.listdir(dir_fd)):
-        if not EXPORTED_RECORD_NAME.fullmatch(name):
+        if not _is_exported_record(runtime_dir, name):
             continue
         try:
             data = _read_runtime_file(dir_fd, name, "record")
@@ -5097,7 +5103,7 @@ def _export(argv):
         if dir_fd is None:
             raise Refusal("unsafe runtime folder: the audit folder is not owned by you with mode 0700, or is a symlink")
         try:
-            records, unreadable = _exported_records(dir_fd)
+            records, unreadable = _exported_records(runtime_dir, dir_fd)
             for branch, entry in exported.items():
                 entry["events"] = _exported_events(dir_fd, branch, remote_url)
                 entry["records"] = [record for record in records if (record["remote_url"], record["branch"]) == (remote_url, branch)]
