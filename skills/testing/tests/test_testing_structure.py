@@ -538,6 +538,21 @@ class GeneralAddedKindsTest(unittest.TestCase):
             with self.subTest(heading):
                 self.assertIn(part, "\n".join(section(read(LARGE_MD), heading)))
 
+    def test_large_md_gives_the_unittest_commands(self):
+        for heading, parts in (
+                ("## The default command", ("Setup adds no `__init__.py` in the folder of a large test",
+                                            "When that folder already holds `__init__.py`",
+                                            "keep the command, and name the open step in the report")),
+                ("## Testcontainers", ("`python -m unittest discover -s tests/service`",)),
+                ("## Pact", ("`python -m unittest discover -s tests/contract`",))):
+            for part in parts:
+                with self.subTest(part):
+                    self.assertIn(part, "\n".join(section(read(LARGE_MD), heading)))
+
+    def test_the_setup_report_names_the_package_folder_of_a_large_test(self):
+        self.assertIn("or, in a `unittest` repo, a package folder that the default command still runs",
+                      read(SETUP_MD))
+
     def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
         self.assertIn("has no token of the class Only ignored when the test is of a present kind",
                       read(RUST_ENTRY))

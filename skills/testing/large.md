@@ -60,6 +60,7 @@ A new large test must not run with the default test command of its language.
 - Vitest and Jest collect `*.test.*` and `*.spec.*` files by default ([Vitest](https://vitest.dev/config/include), [Jest](https://jestjs.io/docs/configuration)). So they do not collect the TypeScript default paths, and the command does not change. A config of the repo that sets `include`, `testMatch` or `roots` can collect them: then the command leaves the folder out.
 - pytest collects `test_*.py` and `*_test.py` by default ([pytest](https://docs.pytest.org/en/stable/reference/reference.html)). So it collects the Python default paths. The changed command adds `--ignore=<folder>` for each folder of a large test ([pytest](https://docs.pytest.org/en/stable/example/pythoncollection.html)), for example `pytest --ignore=tests/e2e --ignore=tests/service`.
 - A medium `contract` test that needs a service (a provider outside its test process) is left out in the same way.
+- `unittest`: discovery enters a subfolder only when it holds `__init__.py` ([unittest](https://docs.python.org/3/library/unittest.html)). Setup adds no `__init__.py` in the folder of a large test, so `python -m unittest` does not run it, and the command does not change. When that folder already holds `__init__.py`, `unittest` has no option to leave it out: keep the command, and name the open step in the report: the default command still runs these tests, so remove `__init__.py` from that folder or move the tests. The same holds for a medium `contract` test that needs a service.
 - Rust: see "Ignored tests in Rust".
 
 ## Ignored tests in Rust
@@ -90,7 +91,7 @@ A large Rust test, and a medium `contract` test that needs a service, have the a
 
 A test starts each real dependency itself, so the group needs no service keys.
 
-- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.service.config.ts` with `include: ['tests/service/**/*.e2e.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.service.config.js` with `testMatch: ['**/tests/service/**/*.e2e.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/service/**/*.e2e.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/service`. Rust: see "Ignored tests in Rust".
+- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.service.config.ts` with `include: ['tests/service/**/*.e2e.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.service.config.js` with `testMatch: ['**/tests/service/**/*.e2e.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/service/**/*.e2e.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/service`, or in a `unittest` repo `python -m unittest discover -s tests/service`, with the prefix of the default command ([unittest](https://docs.python.org/3/library/unittest.html)). Rust: see "Ignored tests in Rust".
 - **Selects files**: as the runner of the language (the selector table of its entry). Under the TypeScript entry, `--config` is unreadable, so the list command of the runner decides.
 - **Named files**: the file paths as operands; Rust: `--test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
 - **2 workers**: the worker flag of the runner, as the language entry names it.
@@ -100,7 +101,7 @@ A test starts each real dependency itself, so the group needs no service keys.
 
 ## Pact
 
-- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.contract.config.ts` with `include: ['tests/contract/**/*.contract.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.contract.config.js` with `testMatch: ['**/tests/contract/**/*.contract.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/contract/**/*.contract.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/contract`. Rust: see "Ignored tests in Rust" for a large test and for a medium `contract` test that needs a service, else `cargo test --test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
+- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.contract.config.ts` with `include: ['tests/contract/**/*.contract.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.contract.config.js` with `testMatch: ['**/tests/contract/**/*.contract.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/contract/**/*.contract.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/contract`, or in a `unittest` repo `python -m unittest discover -s tests/contract`, with the prefix of the default command ([unittest](https://docs.python.org/3/library/unittest.html)). Rust: see "Ignored tests in Rust" for a large test and for a medium `contract` test that needs a service, else `cargo test --test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
 - **Selects files**: as the runner of the language.
 - **Named files**: as the runner of the language.
 - **2 workers**: the worker flag of the runner.
