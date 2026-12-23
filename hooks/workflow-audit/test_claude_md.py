@@ -104,6 +104,12 @@ class SectionSixTest(RuleTextCase):
         self.assert_in(self.text, "A false statement in a document is a bug, so it is always Blocking.",
                        "Its evidence is the quoted statement and the fact that contradicts it.")
 
+    def test_the_evidence_of_a_rejected_blocking_finding_is_not_judged_but_its_quote_is_still_needed(self):
+        self.assert_in(self.text, "The audit does not judge the evidence of a rejected Blocking finding, that is, one whose latest "
+                       "`status` is `rejected` and, in a code-review loop, that also has a `rejected` verdict (a plan-review loop has no "
+                       "verifier, so there the status is enough), but its `finding` event still needs `--quote`, because the finding is "
+                       "written before its verifier answers.")
+
     def test_the_quote_is_the_evidence_of_the_finding(self):
         bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
         self.assert_in(bullet, "the quoted spec line for a spec mismatch (for a spec conflict one of its two quoted lines, with both in the reason)", "the quoted code for a section 0 break",
