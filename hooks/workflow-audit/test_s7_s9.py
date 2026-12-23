@@ -187,10 +187,8 @@ class S7SessionTest(SafetyCase):
                 self.not_a_worker([user_row(content, 2, isCompactSummary=True)])
 
     def test_the_marker_is_not_read_in_a_row_that_no_dispatch_wrote(self):
-        for kind in ("peer", "task-notification"):
-            for content in (PREAMBLE, [{"type": "text", "text": PREAMBLE}]):
-                with self.subTest(kind=kind, content=type(content).__name__):
-                    self.not_a_worker([user_row(content, 2, origin={"kind": kind})])
+        self.not_a_worker([user_row(content, 2, origin={"kind": kind}) for kind in ("peer", "task-notification")
+                           for content in (PREAMBLE, [{"type": "text", "text": PREAMBLE}])])
 
     def test_a_dispatch_prompt_with_the_human_origin_marks_a_worker(self):
         for content in (PREAMBLE, [{"type": "text", "text": PREAMBLE}]):

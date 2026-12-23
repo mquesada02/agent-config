@@ -91,10 +91,7 @@ class SourceTest(ExtensionCase):
         self.fails([owner_row(PREAMBLE, 90, HUMAN), owner_row(QUOTE, 100, HUMAN)])
 
     def test_a_session_with_a_report_that_quotes_the_worker_markers_counts(self):
-        for name, origin in (("peer", PEER), ("task notification", NOTICE)):
-            with self.subTest(name):
-                self.setUp()
-                self.passes([owner_row(PREAMBLE, 90, origin), *ask_rows("ask1", {"Which?": QUOTE}, 100)])
+        self.passes([owner_row(PREAMBLE, 90, PEER), owner_row(PREAMBLE, 91, NOTICE), *ask_rows("ask1", {"Which?": QUOTE}, 100)])
 
     def test_a_subagent_transcript_does_not_count(self):
         sub = subagent_rows()

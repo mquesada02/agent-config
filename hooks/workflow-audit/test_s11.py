@@ -97,17 +97,12 @@ class S11FailTest(S11Case):
 
     def test_a_text_that_only_quotes_the_command_does_not_count(self):
         quote = f"The check looks for {SLASH} in a user row."
-        for name, row in (("peer report", {**slash_row(20, quote), "origin": {"kind": "peer"}}),
-                          ("text block", slash_row(20, [{"type": "text", "text": quote}])),
-                          ("typed text", {**slash_row(20, quote), "origin": {"kind": "human"}})):
-            with self.subTest(name):
-                self.setUp()
-                self.assert_item(self.s11([row], final_loop()), "fail", "no /simplify call after the phase-commit")
+        rows = [owner_row(quote, 20, {"kind": "peer"}), owner_row([{"type": "text", "text": quote}], 20), owner_row(quote, 20, {"kind": "human"})]
+        self.assert_item(self.s11(rows, final_loop()), "fail", "no /simplify call after the phase-commit")
 
     def test_a_quote_in_a_subagent_prompt_does_not_count(self):
-        sub = subagent_rows()
+        sub = subagent_rows(start=stamp(20))
         sub[0]["message"]["content"] = f"Check the use of {SLASH} here."
-        sub[0]["timestamp"] = stamp(20)
         self.assert_item(self.s11([], final_loop(), subagents={"a1": sub}), "fail", "no /simplify call after the phase-commit")
 
     def test_a_final_round_with_no_phase_commit_fails(self):
