@@ -86,6 +86,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 | 3 | The layout is co-located: `test_paths` holds neither `tests` nor `test`, and holds `.` or the first folder of `P` | `<dir>/test_<stem>.py` |
 | 4 | Every other state | `tests/test_<stem>.py` |
 
+- pytest collects the derived path only when the path fits its two settings `python_files` and `testpaths` (rules value, else detected). Apply them to rows 2 to 4. When `python_files` is set and `test_<stem>.py` fits no pattern, the file name is the first pattern with its `*` replaced by `<stem>`; a pattern with no `*` gives none (`no test location is known`). When `testpaths` is set, row 3 applies only when `<dir>` is below one of its folders, and row 4 uses `tests/` only when `tests` is one of them or is below one. Else row 4 uses its first folder that holds no wildcard.
 - Product files with the same stem can share one test file. When the file exists, write adds its test cases to it.
 - This entry names no group path: state 4 of "Test location" in [write.md](../write.md) never applies to Python.
 - A test file imports the product module by its package name. `runner.pythonpath` or the installed project makes the import work. Use the import style of the neighbor files.
