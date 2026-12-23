@@ -84,7 +84,22 @@ class SectionSixTest(RuleTextCase):
 
     def test_the_finding_bullet_names_quote_and_raised(self):
         bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
-        self.assert_in(bullet, "`--quote`", "`--raised`", "A Blocking finding of a plan-review loop needs `--quote`")
+        self.assert_in(bullet, "`--quote`", "`--raised`", "Every Blocking finding, in every loop, needs `--quote`")
+
+    def test_a_false_statement_in_a_document_is_blocking_with_its_evidence(self):
+        self.assert_in(self.text, "A false statement in a document is a bug, so it is always Blocking.",
+                       "Its evidence is the quoted statement and the fact that contradicts it.")
+
+    def test_the_quote_is_the_evidence_of_the_finding(self):
+        bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
+        self.assert_in(bullet, "the quoted spec line for a spec mismatch (for a spec conflict one of its two quoted lines, with both in the reason)", "the quoted code for a section 0 break",
+                       "the sentence of the reviewer that states the concrete failure",
+                       "the quoted statement for a false statement in a document",
+                       "In a plan-review loop it is the line that the finding rests on (section 7)")
+
+    def test_the_finding_amend_bullet_says_every_blocking_finding_needs_a_quote(self):
+        bullet = re.search(r"^- `finding-amend`:.*$", self.text, re.MULTILINE).group(0)
+        self.assert_in(bullet, "every Blocking finding needs `--quote`")
 
     def test_the_extension_bullet_follows_the_phase_commit_bullet(self):
         self.assertGreater(self.text.index("- `extension`:"), self.text.index("- `phase-commit`:"))
@@ -379,7 +394,7 @@ class SectionSevenTest(RuleTextCase):
         self.assert_in(self.text, "`plan-review-3`, `plan-review-4.1` or `plan-review-5.3`")
 
     def test_the_plan_review_loop_names_quote_and_raised(self):
-        self.assert_in(self.text, "`--quote` (required for a plan-review Blocking finding)", "`--raised`")
+        self.assert_in(self.text, "`--quote` (required for every Blocking finding)", "`--raised`")
 
     def test_the_plan_review_loop_names_finding_amend_as_the_repair_of_a_missing_quote(self):
         self.assert_in(self.text, "repairs a finding whose reason lacks its quote with `finding-amend`")

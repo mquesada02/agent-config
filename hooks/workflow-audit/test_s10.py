@@ -83,13 +83,13 @@ class S10PassTest(S10Case):
 
     def test_minor_and_code_review_findings_without_quotes_pass_and_read_no_transcript(self):
         os.remove(os.path.join(self.root, "projects", "default-session", "subagents", "agent-rev1.jsonl"))
-        self.put(round_event(loop=PLAN), round_event(loop="code-review"), fe("P1", kind="Minor"), fe("I1", loop="code-review"))
+        self.put(round_event(loop=PLAN), round_event(loop="code-review"), fe("P1", kind="Minor"), fe("I1", loop="code-review", kind="Minor"))
         self.assertEqual(self.passes(), "2 findings judged, 0 with a quote checked")
 
 
 class S10FailTest(S10Case):
-    def test_a_plan_review_blocking_finding_without_a_quote_fails_also_on_an_old_line(self):
-        for loop in ("plan-review-3", "plan-review-4.1", PLAN):
+    def test_a_blocking_finding_without_a_quote_fails_also_on_an_old_line(self):
+        for loop in ("code-review", "plan-review-3", "plan-review-4.1", PLAN):
             with self.subTest(loop):
                 self.put(round_event(loop=loop), fe("P1", loop=loop))
                 self.assertEqual(self.fails(), "P1: no quote")
