@@ -262,6 +262,8 @@ class InvalidSettingsTextTest(unittest.TestCase):
                 "`<stem>` and `<ext>` stand for a non-empty text without a slash",
                 "`<dir>`, `<subdir>` and `<package>` stand for any folder path, also none",
                 "No product file has to exist",
+                "The role from a command is read from the usual command forms",
+                "A recorded path pattern decides the role when a command is not read right",
         ):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)

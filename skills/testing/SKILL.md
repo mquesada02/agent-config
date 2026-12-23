@@ -84,6 +84,8 @@ The first role that applies wins:
 4. `interface`: a `.sql` file, or a YAML or JSON file with the top-level key `openapi` ([OpenAPI](https://spec.openapis.org/oas/latest.html)) or `swagger` ([Swagger 2.0](https://swagger.io/specification/v2/)). A group command that names the document does not change its role.
 5. `other`: every other file.
 
+The role from a command is read from the usual command forms of the known test tools. A recorded path pattern decides the role when a command is not read right.
+
 ## Modules
 
 - [general.md](general.md): the always-loaded general file. It holds the rule catalogue, the rule text of each checked rule id, and three sections of rule text without an id (kinds of tests, test points, design topics).
