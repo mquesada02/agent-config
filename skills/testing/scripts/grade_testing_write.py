@@ -742,8 +742,9 @@ def node_group_selects(command, path):
     return False
 
 
-PYTEST_FIXED_FLAGS = ("--lf", "--co", "-v", "-vv", "-q", "-x", "--strict-markers")
-PYTEST_FIXED_VALUE_FLAGS = ("-n", "--maxfail", "--tb", "-p", "--durations")
+PYTEST_FIXED_FLAGS = ("--lf", "--last-failed", "--co", "--collect-only", "-v", "-vv", "--verbose", "-q", "--quiet",
+                      "-x", "--exitfirst", "--strict-markers")
+PYTEST_FIXED_VALUE_FLAGS = ("-n", "--numprocesses", "--maxfail", "--tb", "-p", "--durations")
 UNITTEST_FIXED_FLAGS = ("-v", "-f", "-b")
 
 

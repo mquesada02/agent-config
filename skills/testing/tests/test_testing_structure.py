@@ -1697,6 +1697,9 @@ class PythonEntryTest(unittest.TestCase):
                 self.assertIn("](https://", line)
 
 
+SOURCE_LINK = re.compile(r"\]\((https://|\.\./\.\./\.\./docs/research/testing-python\.md)")
+
+
 class SetupExpectTest(unittest.TestCase):
     def test_an_allowed_missing_section_is_a_section_name_not_a_key(self):
         for path in glob.glob(os.path.join(helper.SKILL, "evals", "*", "expect-setup.json")):
@@ -1765,7 +1768,7 @@ class SetupExpectTest(unittest.TestCase):
                 "**Check details**: read the single-run", "**How to write**: add no `--reruns`",
                 "**Check details**: `--reruns`", "**How to write**: give a skip", "**How to write**: give each test"):
             line = next(line for line in lines if line.startswith(start))
-            self.assertIn("](", line, start)
+            self.assertRegex(line, SOURCE_LINK, start)
 
     def test_a_failed_import_under_a_name_filter_is_in_the_research(self):
         line = next(line for line in self.python_entry().splitlines() if "fails to import" in line)
@@ -1782,7 +1785,7 @@ class SetupExpectTest(unittest.TestCase):
             # The intake line names facts of this repo, not facts of a tool.
             if line.startswith(("#", "|", "Read these intake facts")) or not tool.search(line):
                 continue
-            self.assertIn("](", line)
+            self.assertRegex(line, SOURCE_LINK)
 
 
 if __name__ == "__main__":

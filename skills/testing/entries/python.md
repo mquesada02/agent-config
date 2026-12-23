@@ -36,7 +36,7 @@ Read a group command as tokens. Skip leading `NAME=value` assignments, the prefi
 | Node id | `<path>::<name>` | that one test, class or parametrized case | no file |
 | Name | `-k <name>`, with one plain name (no `and`, `or`, `not` or bracket) | the test cases whose names or markers hold the name, without regard to case | no file |
 | Marker | `-m <marker>`, with one plain marker | the test cases that carry `pytest.mark.<marker>`, also through `pytestmark` | no file |
-| Fixed | `-n <n>`, `--lf`, `--co`, `-v`, `-vv`, `-q`, `-x`, `--maxfail <n>`, `--tb <style>`, `-p <plugin>`, `--durations <n>`, `--strict-markers` | no selector | narrows nothing |
+| Fixed | `-n <n>` (`--numprocesses <n>`), `--lf` (`--last-failed`), `--co` (`--collect-only`), `-v` (`--verbose`), `-vv`, `-q` (`--quiet`), `-x` (`--exitfirst`), `--maxfail <n>`, `--tb <style>`, `-p <plugin>`, `--durations <n>`, `--strict-markers` | no selector | narrows nothing |
 | Unreadable | a boolean expression of `-k` or `-m`, `--ignore`, `--ignore-glob`, `--deselect`, and every other token | unreadable | no file |
 
 - Selection state for review. The first item that applies gives the state. (1) A token of the unreadable class: the group is unreadable for the general file, and the list command decides its membership. When that command fails, the group stays unreadable and the `Not checked:` line names it. (2) Otherwise path operands and node ids select the union, and a name or a marker narrows that selection (the intersection). (3) A group with Fixed tokens only, or no token, has no selector: it selects every test case of the language root.
@@ -148,7 +148,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 **How to write**: fake the slow I/O or time, shrink the work, or move the test to a group of a larger size.
 
-**Check details**: use the timed run of [review.md](../review.md) with `-vv --durations=0`. Match each `call` duration line to an in-scope test case by its node id. A test case with no such line has no duration.
+**Check details**: use the timed run of [review.md](../review.md) with `-vv --durations=0`. Match each `call` duration line to an in-scope test case by its node id. A test case with no such line has no duration ([research trial](../../../docs/research/testing-python.md)).
 
 ### RUN-05
 

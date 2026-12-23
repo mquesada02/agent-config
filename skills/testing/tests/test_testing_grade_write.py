@@ -875,6 +875,8 @@ class PythonReportTest(WriteGraderCase):
             "python -m unittest tests.test_price", "python -m unittest tests/test_price.py",
             "python -m unittest discover -s tests", "python -m unittest discover tests",
             "python -m unittest discover tests -v",
+            "pytest --numprocesses 2 tests", "pytest --numprocesses=2 --verbose --quiet tests",
+            "pytest --exitfirst --last-failed --collect-only tests",
         )
         for command in selects:
             with self.subTest(command):
