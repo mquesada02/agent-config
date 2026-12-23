@@ -553,6 +553,11 @@ class GeneralAddedKindsTest(unittest.TestCase):
         self.assertIn("or, in a `unittest` repo, a package folder that the default command still runs",
                       read(SETUP_MD))
 
+    def test_large_md_names_the_licence_of_each_pact_crate(self):
+        text = "\n".join(section(read(LARGE_MD), "## Cost and licence"))
+        self.assertIn("`pact_consumer` MIT and Apache-2.0", text)
+        self.assertIn("`pact_verifier` MIT ([crate](https://crates.io/crates/pact_verifier))", text)
+
     def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
         self.assertIn("has no token of the class Only ignored when the test is of a present kind",
                       read(RUST_ENTRY))
