@@ -9,6 +9,7 @@ from test_ledger import LedgerCase
 from test_ledger_checks import LedgerChecksCase
 
 FLAGS = ("--loop", "code-review", "--phase", "correctness", "--round", "1", "--loc", "a.py:3", "--reason", "it breaks")
+BLOCKING = ("--type", "Blocking", *FLAGS, "--quote", "it breaks", "--raised")
 
 
 class SupersededWriteTest(LedgerCase):
@@ -16,7 +17,7 @@ class SupersededWriteTest(LedgerCase):
         super().setUp()
         self.ok("round", "--loop", "code-review", "--phase", "correctness", "--round", "1", "--reviewer", "rev1")
         self.ok("finding", "--id", "A", "--type", "Minor", *FLAGS)
-        self.ok("finding", "--id", "B", "--type", "Blocking", *FLAGS)
+        self.ok("finding", "--id", "B", *BLOCKING)
 
     def supersede(self, finding="A", by="B", loop="code-review"):
         return ("--finding", finding, "--status", "superseded", "--by", by, "--loop", loop)
@@ -39,7 +40,7 @@ class SupersededWriteTest(LedgerCase):
         self.assertIn("not Blocking", self.refused("status", *self.supersede(by="M")))
 
     def test_a_blocking_finding_is_never_superseded_not_even_by_itself(self):
-        self.ok("finding", "--id", "C", "--type", "Blocking", *FLAGS)
+        self.ok("finding", "--id", "C", *BLOCKING)
         self.assertIn("not Minor", self.refused("status", *self.supersede(finding="B", by="C")))
         self.assertIn("not Minor", self.refused("status", *self.supersede(finding="B", by="B")))
 

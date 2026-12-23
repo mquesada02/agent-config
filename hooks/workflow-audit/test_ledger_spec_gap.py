@@ -16,6 +16,8 @@ WHY = "the note is about a style rule, not a spec line"
 
 
 def finding(loop, reason, *extra, finding_id="M1", kind="Minor"):
+    if kind == "Blocking":
+        extra += ("--quote", reason, "--raised")
     return ("--id", finding_id, "--loop", loop, "--phase", "correctness", "--round", "1", "--loc", "a.py:3", "--type", kind,
             "--reason", reason, *extra)
 
@@ -106,7 +108,7 @@ class AmendTest(SpecGapCase):
 
     def test_the_override_is_refused_on_an_amendment_of_a_blocking_finding(self):
         self.ok("finding", *finding("code-review", "it breaks", finding_id="B1", kind="Blocking"))
-        self.refused("finding-amend", "--id", "B1", "--reason", "it breaks", "--not-spec-gap", WHY)
+        self.refused("finding-amend", "--id", "B1", "--reason", "it breaks", "--quote", "it breaks", "--raised", "--not-spec-gap", WHY)
 
 
 class DocsTest(unittest.TestCase):

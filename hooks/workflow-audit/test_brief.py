@@ -98,6 +98,13 @@ class BriefTextTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertRegex(self.text, rf"\*\*{name}\.\*\* ")
 
+    def test_l1_judges_a_plan_review_finding_by_the_section_7_rule(self):
+        l1 = self.full.split("- **L1.**", 1)[1].split("- **L2.**", 1)[0]
+        self.assertIn("A Blocking finding of a plan-review loop is judged by the section 7 step 3 rule: its quote is the line it rests on, "
+                      "and the reason says what breaks.", l1)
+        self.assertIn("A false statement in a document is a bug, so it is always Blocking.", l1)
+        self.assertIn("For a Blocking code-review finding, judge that the quote and the reason together give the evidence above.", l1)
+
     def test_l1_quotes_the_section_6_evidence_rules(self):
         for phrase in ("section 6 of `~/.claude/CLAUDE.md`", "A spec mismatch needs the quoted spec line", "always Blocking",
                        "the quoted code and the section 0 rule", "an input or state and the wrong result", "A finding without its evidence is Minor"):

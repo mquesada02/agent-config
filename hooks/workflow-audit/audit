@@ -1622,7 +1622,7 @@ events and their flags (every flag is required for its event and refused for the
                 "not tested", "untested", "untestable", "cannot be tested", "does not assert", "does not check"; plan-review loops:
                 "no test", "untestable", "cannot be tested", "not testable"; both also: "missing test", "lacks a test", "without a test",
                 "no unit test", "does not test", "test does not cover", "not covered by a test", "not covered by tests"; --not-spec-gap is refused on a Blocking finding
-                --quote is required for a Blocking finding of a plan-review loop and for every raised finding; it must be at least 8
+                --quote is required for every Blocking finding, in every loop, and for every raised finding; it must be at least 8
                 characters after normalising and appear in --reason; unless the finding is raised, it must also appear in the report text
                 (assistant text and SubagentHandback messages, never tool results) of a reviewer named in the round event, which may be a
                 subagent of any registered session; a quote that cannot be proven is refused and nothing is written
@@ -1631,8 +1631,8 @@ events and their flags (every flag is required for its event and refused for the
   finding-amend --id --reason [--quote <1 to 500 characters>] [--raised] [--not-spec-gap <1 to 500 characters>]
                 the new reason of a Minor finding gets the same spec-gap check; the amendment states its own --not-spec-gap
                 repairs the reason of the existing finding --id (an unknown id is refused); the quote rule is the one of finding, with the
-                loop, phase, round and type of that finding; --quote is required when that finding is a Blocking finding of a plan-review
-                loop or the amendment is raised; --raised is refused on a Minor finding and is never inherited; the latest amendment is in
+                loop, phase, round and type of that finding; --quote is required when that finding is Blocking or the amendment is
+                raised; --raised is refused on a Minor finding and is never inherited; the latest amendment is in
                 force; type, loop, phase, round, location and status never change
   round-retire  --loop --phase --round <n> --by <m> (retires the out-of-order round n; m is a later round of the same loop phase;
                 both rounds must exist, m must be after n and n must not be retired already; XC then skips only the
@@ -1856,12 +1856,12 @@ def _reviewer_texts(dir_fd, reviewers):
     return texts
 
 
-def _quote_problem(loop, kind, reason, quote, raised, reviewer_texts):
+def _quote_problem(kind, reason, quote, raised, reviewer_texts):
     """The first cause (`no quote`, `quote too short`, `quote not in reason`, `quote not in reviewer text`, `evidence unavailable`) that
     makes the quote of a finding unacceptable, or None. `reviewer_texts` is called only when the reviewer text is checked, so that a
     finding that needs no match reads no transcript. This is the one quote rule; every check of a finding quote uses it."""
     if quote is None:
-        return "no quote" if raised or (kind == "Blocking" and loop in PLAN_REVIEW_LOOPS) else None
+        return "no quote" if raised or kind == "Blocking" else None
     normal = _normalise(quote)
     if len(normal) < MIN_QUOTE:
         return "quote too short"
@@ -1920,8 +1920,10 @@ def _check_finding_quote(dir_fd, name, event):
     reviewers = _round_reviewers(ledger, original)
     if reviewers is None:
         raise Refusal(f"malformed event: no round event for round {original['round']} of {original['loop']} {original['phase']}")
-    cause = _quote_problem(original["loop"], original["type"], event["reason"], event.get("quote"), "raised" in event,
+    cause = _quote_problem(original["type"], event["reason"], event.get("quote"), "raised" in event,
                            lambda: _reviewer_texts(dir_fd, reviewers))
+    if cause == "no quote":
+        cause += ": give --quote with the quoted line, or the concrete failure as the reviewer wrote it, and hold that text in --reason"
     if cause:
         raise Refusal(f"finding {event['id']}: {cause}")
 
@@ -2632,7 +2634,7 @@ def check_s10(dir_fd, ledger, remote_url):
                 continue
             values = source.in_force(finding_id)
             reviewers = _round_reviewers(source, finding)
-            cause = _quote_problem(finding["loop"], finding["type"], values["reason"], values["quote"], values["raised"],
+            cause = _quote_problem(finding["type"], values["reason"], values["quote"], values["raised"],
                                    lambda: reviewer_texts(reviewers))
             judged += 1
             checked += values["quote"] is not None

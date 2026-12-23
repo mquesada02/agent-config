@@ -16,14 +16,15 @@ from audit_support import (AUDIT, EARLY, AuditCase, extension_event, finding_eve
 SHA = "a" * 40
 ROUND = ("--loop", "code-review", "--phase", "correctness", "--round", "1", "--reviewer", "rev1")
 FINDING = ("--id", "I1", "--loop", "code-review", "--phase", "correctness", "--round", "1", "--loc", "a.py:3",
-           "--type", "Blocking", "--reason", "it breaks")
+           "--type", "Blocking", "--reason", "it breaks", "--quote", "it breaks", "--raised")
 VERDICT = ("--finding", "I1", "--verifier", "ver1", "--result", "confirmed")
 STATUS = ("--finding", "I1", "--status", "fixed", "--loop", "code-review")
 
 
 def finding_flags(finding_id, loop="code-review", number="1", kind="Blocking"):
+    evidence = () if kind == "Minor" else ("--quote", "a blocking reason", "--raised")
     return ("--id", finding_id, "--loop", loop, "--phase", "correctness", "--round", number, "--loc", "a.py:9",
-            "--type", kind, "--reason", "r")
+            "--type", kind, "--reason", "a blocking reason", *evidence)
 
 
 class LedgerCase(AuditCase):
@@ -82,7 +83,8 @@ class AppendTest(LedgerCase):
         self.assertEqual(events[0], {"kind": "round", "loop": "code-review", "phase": "correctness", "round": 1,
                                      "reviewers": ["rev1", "rev2"]})
         self.assertEqual(events[1], {"kind": "finding", "id": "I1", "loop": "code-review", "phase": "correctness", "round": 1,
-                                     "loc": "a.py:3", "type": "Blocking", "reason": "it breaks"})
+                                     "loc": "a.py:3", "type": "Blocking", "reason": "it breaks",
+                                     "quote": "it breaks", "raised": True})
         self.assertEqual(events[2], {"kind": "verdict", "finding": "I1", "verifier": "ver1", "result": "confirmed"})
         self.assertEqual(events[3], {"kind": "status", "finding": "I1", "status": "fixed", "loop": "code-review"})
         self.assertEqual(events[4], {"kind": "phase-commit", "sha": SHA})
@@ -175,11 +177,11 @@ class MalformedEventTest(LedgerCase):
     def test_a_line_over_4096_bytes_is_refused_and_one_just_under_is_accepted(self):
         self.ok("round", *ROUND)
         # "é" is escaped to 6 ASCII bytes. 200 in the loc and 500 in the reason is 4200 bytes of text.
-        flags = list(FINDING[:8]) + ["--loc", "é" * 200] + list(FINDING[10:12]) + ["--reason", "é" * 500]
+        flags = list(FINDING[:8]) + ["--loc", "é" * 200] + ["--type", "Minor", "--reason", "é" * 500]
         self.assertIn("event too long", self.refused("finding", *flags))
-        flags = list(FINDING[:8]) + ["--loc", "é" * 200] + list(FINDING[10:12]) + ["--reason", "é" * 453]
+        flags = list(FINDING[:8]) + ["--loc", "é" * 200] + ["--type", "Minor", "--reason", "é" * 453]
         self.ok("finding", *flags)
-        self.assertEqual(len(self.raw().splitlines()[-1].encode()) + 1, 4095)
+        self.assertEqual(len(self.raw().splitlines()[-1].encode()) + 1, 4092)
 
     def test_no_origin_a_detached_head_and_a_non_git_path_are_refused(self):
         self.refused("round", *ROUND, worktree=self.root)
@@ -226,8 +228,7 @@ class ReplayRuleTest(LedgerCase):
         self.ok("round", "--loop", "plan-review-3", "--phase", "correctness", "--round", "1", "--reviewer", "rev1")
         self.ok("finding", *finding_flags("I1", kind="Minor"))
         self.refused("verdict", *VERDICT)  # a Minor finding
-        # a plan-review Blocking finding needs a quote; a raised one skips the reviewer-text match
-        self.ok("finding", *finding_flags("P1", loop="plan-review-3")[:-1], "a long reason line", "--quote", "a long reason line", "--raised")
+        self.ok("finding", *finding_flags("P1", loop="plan-review-3"))
         self.refused("verdict", "--finding", "P1", "--verifier", "ver1", "--result", "confirmed")  # a plan-review finding
         self.ok("finding", *finding_flags("I2"))
         self.ok("verdict", "--finding", "I2", "--verifier", "ver1", "--result", "confirmed")
