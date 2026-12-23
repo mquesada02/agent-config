@@ -616,6 +616,20 @@ class S9RunnerTest(S9Case):
         self.assert_clean([f"{self.CAP}=2 pytest -n auto --maxprocesses=8", f"{self.CAP}=2 pytest -n auto --maxprocesses=0",
                            f"{self.CAP}=8 pytest -n auto --maxprocesses=2"])
 
+    def test_the_env_cap_counts_when_pytest_starts_on_the_same_machine(self):
+        launches = ("pytest", ".venv/bin/pytest", "python -m pytest", ".venv/bin/python3.12 -m pytest", "uv run pytest",
+                    "uv run python -m pytest", "timeout 600 pytest", "timeout 10m python3 -m pytest", "env A=1 pytest", "A='x y' pytest")
+        self.assert_clean([f"{self.CAP}=2 {launch} -n auto" for launch in launches] + [f"time {self.CAP}=2 pytest -n auto"])
+
+    def test_the_env_cap_does_not_count_behind_any_other_word(self):
+        launches = ("docker compose exec app pytest", f"docker compose exec -e {self.CAP}=2 app pytest", "docker run image pytest",
+                    "ssh host pytest", "kubectl exec pod -- pytest",
+                    "sudo pytest", "env -i pytest", "uv run --with x pytest", "python3 run.py pytest", "timeout -k 5 600 pytest")
+        self.assert_flagged(self.with_bash_c([f"{self.CAP}=2 {launch} -n auto" for launch in launches]))
+
+    def test_maxprocesses_counts_behind_any_launcher(self):
+        self.assert_clean(["docker compose exec app pytest -n auto --maxprocesses=2"])
+
     def test_maxprocesses_also_caps_a_number(self):
         self.assert_clean(self.with_bash_c(["pytest -n 8 --maxprocesses=2", "pytest --numprocesses=16 --maxprocesses 2"]))
 
