@@ -814,11 +814,22 @@ class NodeTestGroupModelTest(GroupModelBase):
 
 
 def load_grader():
-    spec = importlib.util.spec_from_file_location(
-        "grade_testing_write", os.path.join(os.path.dirname(__file__), "..", "scripts", "grade_testing_write.py"))
+    spec = importlib.util.spec_from_file_location("grade_testing_write", GRADER)
     grader = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(grader)
     return grader
+
+
+class SharedPatternTest(unittest.TestCase):
+    def test_the_grader_and_intake_strip_the_same_python_strings(self):
+        spec = importlib.util.spec_from_file_location("intake", os.path.join(helper.SKILL, "scripts", "intake.py"))
+        intake = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(intake)
+        grader = load_grader()
+        for name in ("pattern", "flags"):
+            with self.subTest(name):
+                self.assertEqual(getattr(grader.PYTHON_STRING_OR_COMMENT, name),
+                                 getattr(intake.PYTHON_STRING_OR_COMMENT, name))
 
 
 PY_NOTE = "No group: python. Tests are placed at the named or derived path.\n"

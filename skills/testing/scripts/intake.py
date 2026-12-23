@@ -821,6 +821,15 @@ def scan_typescript(base):
     return sorted(tops), imports, snapshots
 
 
+def lockfile_manager(lockfiles, base, repo):
+    """The package manager fact of the first lockfile in the language root or the repo root, or None."""
+    folders = unique((base, repo))
+    for lockfile, name in lockfiles:
+        if any(os.path.isfile(os.path.join(folder, lockfile)) for folder in folders):
+            return fact(name, "detected", lockfile)
+    return None
+
+
 def typescript_facts(repo, root):
     base = os.path.join(repo, root)
     pkg, state = load(os.path.join(base, "package.json"), json.loads)
@@ -838,12 +847,7 @@ def typescript_facts(repo, root):
     if manager_name in EXEC:
         manager = fact(manager_name, "detected", "package.json packageManager")
     else:
-        manager = None
-        folders = unique((base, repo))
-        for lockfile, name in LOCKFILES:
-            if any(os.path.isfile(os.path.join(folder, lockfile)) for folder in folders):
-                manager = fact(name, "detected", lockfile)
-                break
+        manager = lockfile_manager(LOCKFILES, base, repo)
         manager = manager or fact("npm", "default", "no supported packageManager field and no lockfile")
     pm = manager["value"]
     prefix = EXEC.get(pm, "npx")
@@ -1168,11 +1172,7 @@ def python_facts(repo, root):
     python_names, setup_files, pytest_import, test_case = scan_python(base, patterns)
     deps, unreadable = python_dependencies(base)
 
-    manager = None
-    for lockfile, name in PYTHON_LOCKFILES:
-        if any(os.path.isfile(os.path.join(folder, lockfile)) for folder in unique((base, repo))):
-            manager = fact(name, "detected", lockfile)
-            break
+    manager = lockfile_manager(PYTHON_LOCKFILES, base, repo)
     manager = manager or fact(None, "default", "no uv.lock and no poetry.lock")
     prefix = f"{manager['value']} run " if manager["value"] else ""
 
@@ -1185,11 +1185,15 @@ def python_facts(repo, root):
         runner = fact(runner_name, "detected", source)
         command = "pytest" if runner_name == "pytest" else "python -m unittest"
         xdist = runner_name == "pytest" and "pytest-xdist" in deps
+        if xdist:
+            worker_flag = fact("-n", "default", "flag of pytest-xdist")
+        elif unreadable:
+            worker_flag = fact(None, "unknown", unreadable)
+        else:
+            worker_flag = fact(None, "default", "no pytest-xdist dependency")
         commands = {
             "test": fact(prefix + command, "detected", source),
-            "worker_flag": fact("-n" if xdist else None, "default",
-                                "flag of pytest-xdist" if xdist else "no pytest-xdist dependency")
-            if xdist or not unreadable else fact(None, "unknown", unreadable),
+            "worker_flag": worker_flag,
             "changed": fact(None, "default", f"{runner_name} has no changed-files command"),
         }
         if runner_name == "pytest" and config_facts["python_files"]["status"] == "detected":
@@ -1205,19 +1209,17 @@ def python_facts(repo, root):
 
     test_paths = test_folders(python_names, PYTHON_FILE_PATTERNS["unittest"] if runner_name == "unittest" else patterns)
     source = "dependency lists"
-    snapshot = fact("syrupy" if "syrupy" in deps else None, "detected", source)
     library = {
         "property": fact("hypothesis" if "hypothesis" in deps else None, "detected", source),
-        "snapshot": snapshot,
+        "snapshot": fact("syrupy" if "syrupy" in deps else None, "detected", source),
         "fakes": fact(sorted({"freezegun", "time-machine"} & deps), "detected", source),
         "async": fact("pytest-asyncio" if "pytest-asyncio" in deps else None, "detected", source),
     }
     if unreadable:
         library = {key: fact(None, "unknown", unreadable) for key in library}
-        snapshot = library["snapshot"]
     library |= {
         "commit_regressions": fact(None, "default", "Hypothesis keeps its examples in a local folder"),
-        "commit_snapshots": commit_fact(snapshot, repo, root, ("__snapshots__", "*.ambr")),
+        "commit_snapshots": commit_fact(library["snapshot"], repo, root, ("__snapshots__", "*.ambr")),
     }
     layout = {
         "test_paths": fact(test_paths, "detected", "test files under the language root"),

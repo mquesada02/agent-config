@@ -32,6 +32,7 @@ grouped check of a Python file it also runs intake.py, which gives the language 
 """
 import argparse
 import fnmatch
+import functools
 import json
 import os
 import posixpath
@@ -757,7 +758,8 @@ def python_group_selects(command, path, repo):
     if tokens[:2] in (["uv", "run"], ["poetry", "run"]):
         tokens = tokens[2:]
     # A program can have a folder, as in .venv/bin/python.
-    tokens = [os.path.basename(tokens[0]), *tokens[1:]] if tokens else tokens
+    if tokens:
+        tokens[0] = os.path.basename(tokens[0])
     if tokens[:1] in (["python"], ["python3"]) and tokens[1:2] == ["-m"]:
         tokens = tokens[2:]
     if tokens[:1] not in (["pytest"], ["unittest"]):
@@ -819,11 +821,12 @@ def unittest_selects(words, path, repo):
     return any(operand in (path, module) for operand in operands)
 
 
+@functools.lru_cache(maxsize=None)
 def python_root(repo):
     """The language root of Python, "" for the repo root: a group with no root key runs there.
     intake.py decides it, so it is read through its command line."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
-    done = subprocess.run([sys.executable, script, repo], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-I", script, repo], capture_output=True, text=True, encoding="utf-8")
     try:
         languages = json.loads(done.stdout)["detected"]["languages"]
     except (ValueError, KeyError, TypeError):
@@ -845,11 +848,13 @@ def selecting_groups(groups, path, repo="."):
             if rust_group_selects(group["command"], path):
                 names.append(group["name"])
             continue
-        root = python_root(repo) if language == "python" else ""
-        if root and not path.startswith(root + "/"):
-            continue
-        inside = path[len(root) + 1:] if root else path
-        selected = python_group_selects(group["command"], inside, os.path.join(repo, root))
+        selected = None
+        if language == "python":
+            root = python_root(repo)
+            if root and not path.startswith(root + "/"):
+                continue
+            inside = path[len(root) + 1:] if root else path
+            selected = python_group_selects(group["command"], inside, os.path.join(repo, root))
         for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
             if selected is not None:
                 break
