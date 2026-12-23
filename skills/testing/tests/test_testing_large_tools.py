@@ -120,6 +120,13 @@ class EachToolTest(LargeToolsCase):
         self.repo.put("tests/b.rs", 'const A: &str = "/*";\nuse fantoccini::Client;\n')
         self.found(e2e_browser=["fantoccini"])
 
+    def test_an_import_in_a_raw_string_or_after_a_quote_character_is_read_right(self):
+        self.repo.put("tests/a.rs", 'const P: &str = r"C:\\";\nconst S: &str = "use fantoccini::Client";\n'
+                                    'const R: &str = r#"a " use pact_consumer::x; "#;\n')
+        self.repo.put("tests/b.rs", "const Q: char = '\"';\nuse thirtyfour::prelude::*;\n"
+                                    'const T: &str = "x";\n')
+        self.found(e2e_browser=["thirtyfour"])
+
     def test_two_tools_for_one_kind_are_in_alphabetical_order(self):
         self.repo.put("package.json", package(devDependencies={"cypress": "1", "@playwright/test": "1"}))
         self.found(e2e_browser=["cypress", "playwright"])

@@ -1,6 +1,6 @@
 {
   "set": {
-    "commands.python.test": "pytest --ignore=tests/contract",
+    "commands.python.test": "pytest -q --ignore=tests/contract",
     "groups.contract.kind": "contract",
     "groups.contract.start": "python -m app.server",
     "groups.contract.stop": "pkill -f app.server",

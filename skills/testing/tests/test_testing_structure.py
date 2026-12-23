@@ -447,6 +447,92 @@ COVERED_TOOLS = (
 TOOL_FACTS = ("Command", "Selects files", "Named files", "2 workers", "Free port", "Executed test", "Collects")
 
 
+class GeneralAddedKindsTest(unittest.TestCase):
+    """The added-kind lines of the general file, which the model reads and no script decides."""
+
+    def part(self, heading):
+        lines = read(GENERAL_MD).splitlines()
+        start = lines.index(heading)
+        level = heading.split(" ")[0]
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith("#") and len(lines[i].split(" ")[0]) <= len(level)), len(lines))
+        return "\n".join(lines[start:end])
+
+    def holds(self, heading, *sentences):
+        text = self.part(heading)
+        for sentence in sentences:
+            with self.subTest(sentence):
+                self.assertIn(sentence, text)
+
+    def test_the_added_kinds_and_their_sizes(self):
+        self.holds("## Added kinds", "The added kinds are `e2e-browser`, `e2e-service`, `contract` and `load`.")
+        self.holds("### Sizes of the added kinds",
+                   "An `e2e-browser`, `e2e-service` or `load` test is always large.",
+                   "A `contract` test is medium when both sides run locally, and large when it calls a remote service.")
+
+    def test_the_smoke_label_and_the_micro_benchmarks(self):
+        self.holds("### Smoke tests and micro benchmarks", "Smoke is a label, not a kind",
+                   "Criterion or Divan for Rust", "Vitest `bench` for TypeScript", "pytest-benchmark",
+                   "setup, write and review do not handle them.")
+
+    def test_the_default_path_table(self):
+        self.holds(
+            "### Default paths",
+            "| `e2e-browser` | `tests/e2e/<stem>.e2e.ts` | `tests/e2e/test_<stem>__e2e.py` "
+            "| `tests/<stem>.e2e.ts` in the folder `e2e` |",
+            "| `e2e-service` | `tests/service/<stem>.e2e.ts` | `tests/service/test_<stem>__service.py` "
+            "| `<package>/tests/<stem>__service.rs` |",
+            "| `contract` | `tests/contract/<stem>.contract.ts` | `tests/contract/test_<stem>__contract.py` "
+            "| `<package>/tests/<stem>__contract.rs` |",
+            "| `load` | `tests/load/<stem>.js` | same | same |")
+
+    def test_the_five_items_of_the_kind_of_a_file_and_the_two_forms_with_no_import(self):
+        self.holds("### Kind of a file", "1. A readable group with an added kind selects the file.",
+                   "2. The file fits the recorded pattern of an added kind.",
+                   "3. The file fits the default path of an added kind.",
+                   "4. The file imports a tool of an added kind", "5. Else the file has none of the added kinds",
+                   "a file named `*.cy.<ext>`",
+                   "a Python test that uses a fixture of pytest-playwright (`page`, `context` or `browser`)")
+
+    def test_when_a_group_needs_a_service_and_what_else_starts_it(self):
+        self.holds("### Services",
+                   "A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`",
+                   "An oasdiff group needs none.", "Something else starts the service when the tool config does")
+
+    def test_the_groups_of_an_added_kind_and_the_group_with_no_kind(self):
+        self.holds("### Groups and the present rules",
+                   "For a file with none of the added kinds, a group of an added kind does not count",
+                   "One exception: a group with no `kind` that selects the file counts as a group of the kind of that file.")
+
+    def test_a_command_with_no_selector(self):
+        self.assertIn("- no selector: it selects every test case that the runner collects in the language root, by "
+                      "its default file patterns and its config.", read(GENERAL_MD))
+
+    def test_large_md_gives_the_typescript_contract_command(self):
+        text = "\n".join(section(read(LARGE_MD), "## Pact"))
+        for part in ("`npx vitest run --config vitest.contract.config.ts`", "tests/contract/**/*.contract.ts",
+                     "`npx jest --config jest.contract.config.js`", "Python: `pytest tests/contract`"):
+            with self.subTest(part):
+                self.assertIn(part, text)
+
+    def test_large_md_gives_jest_a_glob_that_matches_absolute_paths(self):
+        for heading, glob in (("## Testcontainers", "**/tests/service/**/*.e2e.ts"),
+                              ("## Pact", "**/tests/contract/**/*.contract.ts")):
+            with self.subTest(heading):
+                text = "\n".join(section(read(LARGE_MD), heading))
+                self.assertIn(f"with `testMatch: ['{glob}']`", text)
+
+    def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
+        self.assertIn("has no token of the class Only ignored when the test is of a present kind",
+                      read(RUST_ENTRY))
+
+    def test_large_md_states_the_rule_for_k6_groups(self):
+        text = "\n".join(section(read(LARGE_MD), "## k6"))
+        self.assertIn("a group command with no script (`k6 run`, with or without flags) selects each file at the "
+                      "recorded `load` pattern, else at the default path `tests/load/<stem>.js`. With a script, it "
+                      "selects each script in the folder of that script and below.", text)
+
+
 class LargeModuleTest(unittest.TestCase):
     def test_skill_md_routes_large_md_in_the_three_flows(self):
         text = read(SKILL_MD)

@@ -6,7 +6,7 @@ name = "python"
 root = "."
 
 [commands.python]
-test = "pytest"
+test = "pytest -q"
 worker_flag = "-n"
 
 [[groups]]

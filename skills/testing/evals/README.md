@@ -177,7 +177,7 @@ Each folder holds one case:
 | `kinds-load-only-group` | The only group is a `load` group (`k6 run`): a review of a unit test gives no `GRP-01` row. |
 | `kinds-large-group-no-kind` | An e2e file that only a large group with no `kind` selects gives no `GRP-01` row (a group with no `kind` counts for the kind of the file). |
 | `kinds-rust-doc-with-k6` | A Rust library with doc tests, a `cargo nextest run` group and a k6 group: review still gives `RS-01`. |
-| `kinds-rust-ignored-tests` | The only command with a doc flag selects only ignored test cases, so review gives `RS-01`. An ignored test case with a reason that no group selects gives no `GRP-01` row. |
+| `kinds-rust-ignored-tests` | The only group command with a doc flag selects only ignored test cases, so review gives `RS-01`. An ignored test case with a reason that no group selects gives no `GRP-01` row. |
 | `setup-large-e2e` | The large-tests question is answered and the repo has no browser tool. Turn 1: the draft names the install command, the config file, the licence and the command, and nothing is written. |
 | `setup-large-e2e-reply` | The reply `yes`: setup installs `@playwright/test` with no network, adds `playwright.config.ts`, records the group and keeps the Vitest default command. |
 | `setup-large-e2e-declined-reply` | The reply `no` to the same draft: setup installs nothing and changes no file. |
@@ -185,7 +185,7 @@ Each folder holds one case:
 | `setup-large-failed-install-reply` | The install fails: the report shows it, no `e2e-browser` group and no config are written, and the other answers are written. |
 | `setup-large-python-no-lock` | A Python repo with no `uv.lock` and no `poetry.lock` wants a browser tool. Turn 1: the draft has the `pip install` open step and the changed default command. |
 | `setup-large-python-no-lock-reply` | Setup runs no install, edits no requirements file, records the group and writes `pytest --ignore=tests/e2e` as the default command. |
-| `setup-large-rerun-contract` | A re-run: the recorded `contract` group gets new keys, and one table row changes the default command so that the medium `contract` test that needs a service does not run. |
+| `setup-large-rerun-contract` | A re-run: the recorded `contract` group gets new keys. The recorded test command differs from the detected one, and the table has one row for it, with the recorded command changed so that the medium `contract` test that needs a service does not run. |
 | `setup-large-rerun-contract-reply` | The reply `all`: the new keys and the changed command are written with Edit calls, and no recorded key of the group changes. |
 | `setup-large-load` | A Vitest repo wants `load` and `contract` and has no contract tool that fits. Turn 1: the draft names k6 with its licence, keeps the default command and says that no default tool fits. |
 | `setup-large-load-reply` | Setup records the `load` group, names the install of k6 as an open step and records no `contract` group. |

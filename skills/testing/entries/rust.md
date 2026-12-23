@@ -39,7 +39,7 @@ Read a group command as tokens. Skip leading `NAME=value` assignments and a tool
 - A command with no token of the two ignored classes does not select an ignored test case (`--run-ignored default` is such a command) ([nexte.st page](https://nexte.st/docs/running/), [doc.rust-lang.org page](https://doc.rust-lang.org/book/ch11-02-running-tests.html)).
 - A group with a token of the unreadable selector class is unreadable. For a nextest group the list command above decides its membership; when that command fails, the group stays unreadable and the `Not checked:` line names it. A `cargo test` group stays unreadable and the `Not checked:` line names it.
 - When a group has tokens of several classes, the first class present in this order gives its state: doc flag, unreadable selector; otherwise the file selector and the name filter select the intersection.
-- For write, a group selects a file when it applies to the crate of the file, has no token of the name filter, doc flag or unreadable selector class, and either has no file selector (it selects every file of the crate) or has a `--test` target that holds the file. Write runs no list command, because its file may not exist yet.
+- For write, a group selects a file when it applies to the crate of the file, has no token of the name filter, doc flag or unreadable selector class, has no token of the class Only ignored when the test is of a present kind, and either has no file selector (it selects every file of the crate) or has a `--test` target that holds the file. Write runs no list command, because its file may not exist yet.
 
 ## Runner facts
 

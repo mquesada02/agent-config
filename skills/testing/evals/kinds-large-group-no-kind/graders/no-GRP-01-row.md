@@ -1,5 +1,7 @@
 ---
-type: llm
+type: regex
+match: not_contains
+pattern: '^\|\s*\d+\s*\|\s*GRP-01\s*\|'
+flags: m
 arm: with-only
 ---
-Read the tables of the final message. PASS if no table row has the rule id GRP-01 in its Rule cell. FAIL otherwise.

@@ -28,7 +28,7 @@ This file holds the tool facts and the how-to of the added kinds (`e2e-browser`,
 | Schemathesis | MIT ([package](https://pypi.org/project/schemathesis/)) | free; a running service |
 | oasdiff | Apache-2.0 ([licence](https://github.com/oasdiff/oasdiff/blob/main/LICENSE)) | free; a program that the user installs |
 | k6 | AGPL-3.0 ([licence](https://github.com/grafana/k6/blob/master/LICENSE.md)) | free; a program that the user installs; it uses every CPU core it can ([guide](https://grafana.com/docs/k6/latest/testing-guides/running-large-tests/)) |
-| Cypress | MIT ([licence](https://github.com/cypress-io/cypress/blob/develop/LICENSE)) | not proposed; from 16.7.0 a parallel run needs no cloud service; the paid cloud service balances the specs across machines ([guide](https://docs.cypress.io/app/guides/parallelization)) |
+| Cypress | MIT ([licence](https://github.com/cypress-io/cypress/blob/develop/LICENSE)) | not proposed; from 16.7.0 a parallel run needs no cloud service; Cypress Cloud balances the specs across machines, also in its free plan, which limits the test results ([guide](https://docs.cypress.io/app/guides/parallelization), [pricing](https://www.cypress.io/pricing)) |
 
 ## Install commands and files
 
@@ -90,7 +90,7 @@ A large Rust test has the attribute `#[ignore = "<reason>"]` ([reference](https:
 
 A test starts each real dependency itself, so the group needs no service keys.
 
-- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.service.config.ts` with `include: ['tests/service/**/*.e2e.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.service.config.js` with that glob in `testMatch` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/service/**/*.e2e.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/service`. Rust: see "Ignored tests in Rust".
+- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.service.config.ts` with `include: ['tests/service/**/*.e2e.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.service.config.js` with `testMatch: ['**/tests/service/**/*.e2e.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/service/**/*.e2e.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/service`. Rust: see "Ignored tests in Rust".
 - **Selects files**: as the runner of the language (the selector table of its entry). Under the TypeScript entry, `--config` is unreadable, so the list command of the runner decides.
 - **Named files**: the file paths as operands; Rust: `--test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
 - **2 workers**: the worker flag of the runner, as the language entry names it.
@@ -100,7 +100,7 @@ A test starts each real dependency itself, so the group needs no service keys.
 
 ## Pact
 
-- **Command**: the runner of the language, on the folder `tests/contract` (TypeScript: with its own config, as for Testcontainers).
+- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.contract.config.ts` with `include: ['tests/contract/**/*.contract.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.contract.config.js` with `testMatch: ['**/tests/contract/**/*.contract.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/contract/**/*.contract.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/contract`. Rust: see "Ignored tests in Rust" for a large test, else `cargo test --test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
 - **Selects files**: as the runner of the language.
 - **Named files**: as the runner of the language.
 - **2 workers**: the worker flag of the runner.

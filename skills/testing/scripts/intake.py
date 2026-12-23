@@ -1577,8 +1577,10 @@ SCRIPT_IMPORT = re.compile(
     r"""//[^\n]*|/\*.*?\*/"""
     r"""|(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])(?P<module>[^'"\n]*)\1"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.DOTALL)
-# One pass, so that a comment mark inside a string starts no comment.
-RUST_COMMENT_OR_STRING = re.compile(r'''//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"''', re.DOTALL)
+# One pass, so that a comment mark inside a string starts no comment. A raw string has no escapes, and the
+# quote in a character literal opens no string.
+RUST_COMMENT_OR_STRING = re.compile(
+    r'''//[^\n]*|/\*.*?\*/|\bb?r(#*)".*?"\1|'(?:\\.|[^'\\\n])'|"(?:\\.|[^"\\])*"''', re.DOTALL)
 PYTHON_TOOL_IMPORTS = tuple((python_import(module), tool) for module, tool in (
     ("pytest_playwright", "playwright"), ("testcontainers", "testcontainers"), ("pact", "pact"),
     ("schemathesis", "schemathesis"), ("locust", "locust"),
