@@ -92,7 +92,7 @@ class SectionSixTest(RuleTextCase):
 
     def test_the_quote_is_the_evidence_of_the_finding(self):
         bullet = re.search(r"^- `finding`:.*$", self.text, re.MULTILINE).group(0)
-        self.assert_in(bullet, "the quoted spec line for a spec mismatch", "the quoted code for a section 0 break",
+        self.assert_in(bullet, "the quoted spec line for a spec mismatch (for a spec conflict one of its two quoted lines, with both in the reason)", "the quoted code for a section 0 break",
                        "the sentence of the reviewer that states the concrete failure",
                        "the quoted statement for a false statement in a document",
                        "In a plan-review loop it is the line that the finding rests on (section 7)")
