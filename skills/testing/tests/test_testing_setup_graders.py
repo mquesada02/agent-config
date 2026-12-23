@@ -241,8 +241,8 @@ class ReplyCaseTest(unittest.TestCase):
                 asked = body.split(". PASS only if")[0]
                 self.assertEqual([key for key in (groups, limits, rules, conventions) if key in asked], list(keys))
                 self.assertIn("reports every one of them as skipped", body)
-                self.assertIn("FAIL if the message leaves out one of them, or reports one of them as written, "
-                              "added or left empty", body)
+                self.assertIn("FAIL if the message leaves out one of them, "
+                              "or says that setup wrote an answer for one of them", body)
 
     def test_intake_ran_needs_the_intake_script(self):
         for case in FIRST_TURN:
