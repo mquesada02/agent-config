@@ -1,5 +1,6 @@
 import ast
 import functools
+import glob
 import json
 import os
 import re
@@ -1694,6 +1695,20 @@ class PythonEntryTest(unittest.TestCase):
             with self.subTest(phrase):
                 line = next(line for line in self.text.splitlines() if phrase in line)
                 self.assertIn("](https://", line)
+
+
+class SetupExpectTest(unittest.TestCase):
+    def test_an_allowed_missing_section_is_a_section_name_not_a_key(self):
+        for path in glob.glob(os.path.join(helper.SKILL, "evals", "*", "expect-setup.json")):
+            with open(path) as f:
+                for entry in json.load(f).get("allow_missing", []):
+                    self.assertLessEqual(entry.count("."), 1, f"{path}: {entry}")
+
+    def test_the_python_location_reads_the_pytest_collection_settings(self):
+        with open(os.path.join(helper.SKILL, "entries", "python.md")) as f:
+            layout = f.read().split("## Layout")[1].split("## Libraries")[0]
+        for setting in ("python_files", "testpaths"):
+            self.assertIn(setting, layout)
 
 
 if __name__ == "__main__":

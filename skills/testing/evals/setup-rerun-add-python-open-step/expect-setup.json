@@ -11,7 +11,7 @@
     "commands.python.test"
   ],
   "allow_missing": [
-    "commands.python.test"
+    "commands.python"
   ],
   "contains": [
     "- Keep tests small."
