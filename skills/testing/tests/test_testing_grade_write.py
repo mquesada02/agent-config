@@ -873,7 +873,8 @@ class PythonReportTest(WriteGraderCase):
             "pytest", "pytest tests", "uv run pytest tests/test_price.py", "poetry run pytest -n 2 --lf tests",
             "CI=true python -m pytest -p no:randomly tests/", "python -m unittest",
             "python -m unittest tests.test_price", "python -m unittest tests/test_price.py",
-            "python -m unittest discover -s tests",
+            "python -m unittest discover -s tests", "python -m unittest discover tests",
+            "python -m unittest discover tests -v",
         )
         for command in selects:
             with self.subTest(command):
@@ -882,6 +883,7 @@ class PythonReportTest(WriteGraderCase):
             "pytest unit", "pytest -m slow", "pytest -k price", "pytest tests/test_price.py::test_a",
             "pytest --ignore=other", "pytest tests && echo done", "python -m unittest -k price",
             "python -m unittest tests.test_other", "python -m unittest discover -s tests -p price*.py",
+            "python -m unittest discover tests price*.py", "python -m unittest discover -s tests other",
         )
         for command in refused:
             with self.subTest(command):

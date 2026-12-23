@@ -789,10 +789,10 @@ def in_packages(repo, start, path):
 
 
 def unittest_selects(words, path, repo):
-    """The write reading of the words after `unittest`: file or module operands, or discover -s."""
+    """The write reading of the words after `unittest`: file or module operands, or discover with a start folder."""
     discover = words[:1] == ["discover"]
     flat = flat_tokens(words[1:] if discover else words)
-    operands, start = [], "."
+    operands, start = [], None
     index = 0
     while index < len(flat):
         token = flat[index]
@@ -801,12 +801,17 @@ def unittest_selects(words, path, repo):
         elif discover and token in ("-s", "--start-directory") and index + 1 < len(flat):
             start = flat[index + 1]
             index += 2
-        elif token.startswith("-") or discover:
+        elif token.startswith("-"):
             return False
         else:
             operands.append(token)
             index += 1
+    if discover:  # One operand is the start folder. A second one is a pattern, which write does not read.
+        if len(operands) > 1 or (operands and start):
+            return False
+        start = start or (operands[0] if operands else None)
     if discover or not operands:  # A command with no operand runs the default discovery.
+        start = start or "."
         return (fnmatch.fnmatch(os.path.basename(path), "test*.py") and path_below(start, path)
                 and in_packages(repo, start, path))
     module = path[:-len(".py")].replace("/", ".")

@@ -8,9 +8,9 @@ The runner of the language is `rules.settings.runner.python.name`, else `detecte
 
 Read these intake facts of the language `python` first: `detected.facts.python.runner.name`, `.commands.test`, `.commands.worker_flag`, `.layout.test_paths`, `.runner.addopts`, `.runner.testpaths`, `.runner.python_files`, `.runner.markers`, `.runner.pythonpath` and `.groups`. The rules file value wins over the detected fact (`rules.settings.commands.python`, `rules.settings.runner.python` and `rules.settings.groups`).
 
-- The single-run command is `pytest`, or `python -m unittest`. With a `uv.lock` it has the prefix `uv run`, and with a `poetry.lock` the prefix `poetry run`.
-- The pytest settings come from the first config file that applies. The source of each config fact names that file.
-- The worker flag is `-n`, and only with the dependency pytest-xdist. Else it is null.
+- The single-run command is `pytest`, or `python -m unittest`. With a `uv.lock` it has the prefix `uv run`, and with a `poetry.lock` the prefix `poetry run`. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html), [docs.python.org page](https://docs.python.org/3/library/unittest.html), [docs.astral.sh page](https://docs.astral.sh/uv/concepts/projects/layout/), [python-poetry.org page](https://python-poetry.org/docs/basic-usage/).
+- The pytest settings come from the first config file that applies. The source of each config fact names that file. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/customize.html).
+- The worker flag is `-n`, and only with the dependency pytest-xdist. Else it is null. Sources: [pytest-xdist.readthedocs.io page](https://pytest-xdist.readthedocs.io/en/stable/distribution.html).
 - Read `runner.addopts` before a run: it holds options that pytest adds to every command line.
 - Read the test files beside the product files and under `tests/` for the import style of a new test file.
 
@@ -18,13 +18,13 @@ Read these intake facts of the language `python` first: `detected.facts.python.r
 
 The product command that runs tests is `commands.python.test` (recorded, else detected), or the `command` of a group of the language.
 
-- Worker flag for 2 workers: `-n 2`. When the command or `addopts` holds `-n` or `--numprocesses`, set `-n 2` on the command line, also when the worker-flag fact is null. Else, with no worker flag, run without one.
+- Worker flag for 2 workers: `-n 2`. When the command or `addopts` holds `-n` or `--numprocesses`, set `-n 2` on the command line, also when the worker-flag fact is null. Else, with no worker flag, run without one. Sources: [pytest-xdist.readthedocs.io page](https://pytest-xdist.readthedocs.io/en/stable/distribution.html).
 - Narrowing a run: append the test file paths as operands. A file is run when it is named, also when it does not fit the `python_files` patterns ([research trial](../../../docs/research/testing-python.md)).
 - Reporter argument: `-vv --durations=0`. Without workers it prints one line per test case, `<path>::<name> PASSED`. With `-n` the result line is `[gw0] [ 50%] PASSED <path>::<name>`, after a line with the node id. Both runs print one duration line per phase, `0.50s call     <path>::<name>`. The duration of a test case is its `call` line ([research trial](../../../docs/research/testing-python.md)).
-- Update mode: `--snapshot-update` (syrupy), in the command or in `addopts`.
-- Watch command: pytest has none. This entry names no watch form.
-- Exit code 5 is an empty run: no test was collected or selected. Its result is `not run (no test collected)`, never `pass` and never `fail`.
-- List command, for the membership of a group: take the group command, remove the worker flag, the reporter options, each `-q`, `-v` and `-vv`, and `--lf`, and add `--collect-only --verbosity=-1` at the end. That flag sets the level whatever `addopts` holds. Each output line that names a test is a node id, `<path>::<name>`. A file is selected when a line starts with its path and `::`. Exit code 5 of this command means that the group selects nothing. Any other non-zero exit code means that the list command failed.
+- Update mode: `--snapshot-update` (syrupy), in the command or in `addopts`. Sources: [github.com page](https://github.com/syrupy-project/syrupy).
+- Watch command: pytest has none. This entry names no watch form. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html).
+- Exit code 5 is an empty run: no test was collected or selected. Its result is `not run (no test collected)`, never `pass` and never `fail`. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/exit-codes.html).
+- List command, for the membership of a group: take the group command, remove the worker flag, the reporter options, each `-q`, `-v` and `-vv`, and `--lf`, and add `--collect-only --verbosity=-1` at the end. That flag sets the level whatever `addopts` holds. Each output line that names a test is a node id, `<path>::<name>`. A file is selected when a line starts with its path and `::`. Exit code 5 of this command means that the group selects nothing. Any other non-zero exit code means that the list command failed. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/reference.html).
 
 ### Group selector table
 
@@ -46,13 +46,13 @@ Read a group command as tokens. Skip leading `NAME=value` assignments, the prefi
 
 The single-run form is `python -m unittest`. It has no config file, no marker and no parallel mode in the pages read, so there is no worker flag ([research trial](../../../docs/research/testing-python.md)).
 
-- File pattern: `test*.py`. Discovery starts in the current folder, or in the `-s` folder. It enters a subfolder only when the subfolder holds `__init__.py`.
-- Selection: a dotted module (`tests.test_price`), class or method name, or a file path, selects those tests. `discover -s <start> -p <pattern> -t <top>` selects the files below the start folder. `-k <pattern>` filters by name.
-- Narrowing a run: a command with no `discover` takes the test file paths as operands. `discover` reads operands as the start folder, the pattern and the top folder, so append no path to it. Add `-k <stem>.` for each test file instead, where `<stem>` is the file name without `.py` ([docs.python.org page](https://docs.python.org/3/library/unittest.html)). A file with the same name in another folder also runs, and so does a file that fails to import.
-- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files in packages below the start folder), file path or module operands, and `discover` with `-s` (and no `-p`). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
-- Exit codes: 0 is a pass, 1 is a failure or an error, and 5 means that no test ran and none was skipped (Python 3.12). A run with each test skipped exits 0. Exit code 5 is `not run (no test collected)`.
-- A test folder with no `__init__.py`, below the start folder, is not discovered. Write then names that folder in the Reason cell of each test case that it puts there: `python -m unittest` does not run the file until the folder holds `__init__.py`.
-- Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration.
+- File pattern: `test*.py`. Discovery starts in the current folder, or in the `-s` folder. It enters a subfolder only when the subfolder holds `__init__.py`. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
+- Selection: a dotted module (`tests.test_price`), class or method name, or a file path, selects those tests. `discover -s <start> -p <pattern> -t <top>` selects the files below the start folder. `-k <pattern>` filters by name. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
+- Narrowing a run: a command with no `discover` takes the test file paths as operands. `discover` reads operands as the start folder, the pattern and the top folder, so append no path to it. Add `-k <stem>.` for each test file instead, where `<stem>` is the file name without `.py` ([docs.python.org page](https://docs.python.org/3/library/unittest.html)). A file with the same name in another folder also runs, and so does a file that fails to import ([research trial](../../../docs/research/testing-python.md)).
+- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files in packages below the start folder), file path or module operands, and `discover` with `-s` or with a start folder as its one operand (and no pattern). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
+- Exit codes: 0 is a pass, 1 is a failure or an error, and 5 means that no test ran and none was skipped (Python 3.12). A run with each test skipped exits 0. Exit code 5 is `not run (no test collected)`. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
+- A test folder with no `__init__.py`, below the start folder, is not discovered. Write then names that folder in the Reason cell of each test case that it puts there: `python -m unittest` does not run the file until the folder holds `__init__.py`. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
+- Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 - List command: none.
 
 ## Runner facts
@@ -112,7 +112,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 **How to write**: end each test with a plain `assert`, `pytest.raises`, `pytest.warns` or a snapshot comparison ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/assert.html)). In `unittest`, use a `self.assert*` method ([docs.python.org page](https://docs.python.org/3/library/unittest.html)).
 
-**Check details**: a test function with no `assert`, `pytest.raises`, `pytest.warns`, `pytest.fail`, `self.assert*` or mock assertion method is a candidate. A test that only calls the code, or only prints, has no assertion. Read helper functions that assert.
+**Check details**: a test function with no `assert`, `pytest.raises`, `pytest.warns`, `pytest.fail`, `self.assert*` or mock assertion method is a candidate. A test that only calls the code, or only prints, has no assertion. Read helper functions that assert. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/assert.html), [docs.python.org page](https://docs.python.org/3/library/unittest.html), [docs.python.org page](https://docs.python.org/3/library/unittest.mock.html).
 
 ### ASSERT-02
 
@@ -124,13 +124,13 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 **How to write**: inject or fake the clock and the id source before a snapshot comparison, or replace the value. Write a stored snapshot by hand from the source of the expected value. Run with no `--snapshot-update`.
 
-**Check details**: read the single-run command and `addopts` for `--snapshot-update` and `--snapshot-update-new-only`. Read each `.ambr` file of an in-scope test for a time, a random id or an absolute path. A missing snapshot that fails the test is not a finding.
+**Check details**: read the single-run command and `addopts` for `--snapshot-update` and `--snapshot-update-new-only`. Read each `.ambr` file of an in-scope test for a time, a random id or an absolute path. A missing snapshot that fails the test is not a finding. Sources: [github.com page](https://github.com/syrupy-project/syrupy).
 
 ### RUN-01
 
-**How to write**: add no `--reruns` to a command or to `addopts`, and no `flaky` marker.
+**How to write**: add no `--reruns` to a command or to `addopts`, and no `flaky` marker. Sources: [pypi.org page](https://pypi.org/project/pytest-rerunfailures/).
 
-**Check details**: `--reruns` in the command or in `addopts` is a finding, unless `--fail-on-flaky` is set. The same holds for `@pytest.mark.flaky(reruns=<n>)`. A loop in test code that runs a check again until it passes is also a finding.
+**Check details**: `--reruns` in the command or in `addopts` is a finding, unless `--fail-on-flaky` is set. The same holds for `@pytest.mark.flaky(reruns=<n>)`. A loop in test code that runs a check again until it passes is also a finding. Sources: [pypi.org page](https://pypi.org/project/pytest-rerunfailures/).
 
 ### RUN-02
 
@@ -152,9 +152,9 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ### RUN-05
 
-**How to write**: give a skip a reason: `@pytest.mark.skip(reason=...)`, `@pytest.mark.skipif(<condition>, reason=...)`, `pytest.skip("<reason>")` or `unittest.skip("<reason>")`.
+**How to write**: give a skip a reason: `@pytest.mark.skip(reason=...)`, `@pytest.mark.skipif(<condition>, reason=...)`, `pytest.skip("<reason>")` or `unittest.skip("<reason>")`. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/skipping.html), [docs.python.org page](https://docs.python.org/3/library/unittest.html).
 
-**Check details**: look for a skip with no reason text and no comment on the line above, and for `skipif(True)` and `skipIf(True, ...)`. A skip under a platform or version condition with a reason is not a finding ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/skipping.html)).
+**Check details**: look for a skip with no reason text and no comment on the line above, and for `skipif(True)` and `skipIf(True, ...)` of `unittest` ([docs.python.org page](https://docs.python.org/3/library/unittest.html)). A skip under a platform or version condition with a reason is not a finding ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/skipping.html)).
 
 ### PAR-01
 
@@ -164,7 +164,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ### PAR-02
 
-**How to write**: give each test its own state: `tmp_path`, `monkeypatch.setenv`, `monkeypatch.chdir` and `monkeypatch.setattr`, which are undone after the test.
+**How to write**: give each test its own state: `tmp_path`, `monkeypatch.setenv`, `monkeypatch.chdir` and `monkeypatch.setattr`, which are undone after the test. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/tmp_path.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/monkeypatch.html).
 
 **Check details**: look for writes to `os.environ` with no restore, `os.chdir`, module globals or class attributes that a test changes, fixed paths, and a session or module fixture whose state tests change.
 

@@ -1755,6 +1755,24 @@ class SetupExpectTest(unittest.TestCase):
                 if json.load(f).get("allow_missing"):
                     self.assertIn(f"`{os.path.basename(os.path.dirname(path))}`", line)
 
+    def test_each_line_of_a_python_tool_fact_has_its_source(self):
+        lines = self.python_entry().splitlines()
+        for start in (
+                "- The single-run command is", "- The pytest settings come", "- The worker flag is",
+                "- Worker flag for 2 workers", "- Update mode:", "- Watch command:", "- Exit code 5 is",
+                "- List command, for", "- File pattern:", "- Selection: a dotted", "- Exit codes: 0",
+                "- A test folder with no", "- Reporter argument: `-v`", "**Check details**: a test function",
+                "**Check details**: read the single-run", "**How to write**: add no `--reruns`",
+                "**Check details**: `--reruns`", "**How to write**: give a skip", "**How to write**: give each test"):
+            line = next(line for line in lines if line.startswith(start))
+            self.assertIn("](", line, start)
+
+    def test_a_failed_import_under_a_name_filter_is_in_the_research(self):
+        line = next(line for line in self.python_entry().splitlines() if "fails to import" in line)
+        self.assertIn("docs/research/testing-python.md", line)
+        with open(os.path.join(helper.SKILL, "..", "..", "docs", "research", "testing-python.md")) as f:
+            self.assertIn("`discover -k test_price.` with a broken", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()
