@@ -176,8 +176,10 @@ TS_EXTENSIONS = (".ts", ".tsx", ".js", ".mjs", ".cjs")
 PRODUCT_EXTENSIONS = (".rs", *TS_EXTENSIONS, ".py")
 PLACEHOLDERS = ("stem", "ext", "dir", "subdir", "package")
 PLACEHOLDER = re.compile(r"<([^<>/]*)>")
-# The kinds whose Rust test file is no .rs file, with the extension that <ext> stands for.
+# The kinds whose Rust or Python test file has another extension than the language, with the
+# extension that <ext> stands for.
 RUST_OTHER_EXTENSION = {"e2e-browser": "ts", "load": "js"}
+OTHER_EXTENSION = {"rust": RUST_OTHER_EXTENSION, "python": {"load": "js"}}
 TEST_FOLDERS = ("test", "tests", "__tests__")
 
 
@@ -257,7 +259,7 @@ def gives_product_file(pattern, language, kind):
     if any(folder in TEST_FOLDERS for folder in folders):
         return False
     bare = [f"<stem>{extension}" for extension in PRODUCT_EXTENSIONS if extension_language("p" + extension) == language]
-    if not (language == "rust" and kind in RUST_OTHER_EXTENSION):
+    if kind not in OTHER_EXTENSION.get(language, {}):
         bare += ["<stem>.<ext>", "<stem><ext>"]
     # A folder placeholder that is empty is dropped, so it does not tell a test file from the product file.
     return re.sub(r"<(?:dir|subdir|package)>", "", name) in bare
@@ -1040,7 +1042,10 @@ def python_dependencies(base):
         texts = [(options or {}).get("install_requires", ""), (options or {}).get("tests_require", "")]
         lists += [text.splitlines() for text in [*texts, *(extras or {}).values()]]
     for path in sorted(glob.glob(os.path.join(glob.escape(base), "requirements*.txt"))):
-        lists.append((read_text(path) or "").splitlines())
+        text = read_text(path)
+        if text is None:
+            problem = problem or f"{os.path.basename(path)} is not a readable text file"
+        lists.append((text or "").splitlines())
     names = set()
     for items in lists:
         names |= requirement_names(items)
@@ -1121,7 +1126,8 @@ def python_facts(repo, root):
         commands = {
             "test": fact(prefix + command, "detected", source),
             "worker_flag": fact("-n" if xdist else None, "default",
-                                "flag of pytest-xdist" if xdist else "no pytest-xdist dependency"),
+                                "flag of pytest-xdist" if xdist else "no pytest-xdist dependency")
+            if xdist or not unreadable else fact(None, "unknown", unreadable),
             "changed": fact(None, "default", f"{runner_name} has no changed-files command"),
         }
         if runner_name == "pytest" and config_facts["python_files"]["status"] == "detected":
@@ -1187,7 +1193,8 @@ PYTEST_IMPORT = python_import("pytest")
 UNITTEST_IMPORT = python_import("unittest")
 TEST_CASE_USE = re.compile(
     r"\bunittest[ \t]*\.[ \t]*(?:IsolatedAsyncio)?TestCase\b"
-    r"|\bfrom[ \t]+unittest[ \t]+import\b(?:[ \t]*\([^)]*?|[^\n]*)\b(?:IsolatedAsyncio)?TestCase\b")
+    r"|\bfrom[ \t]+unittest[ \t]+import\b(?:[ \t]*\([^)]*?|[^\n]*)\b(?:IsolatedAsyncio)?TestCase\b"
+    r"|\bimport[ \t]+unittest[ \t]+as[ \t]+(\w+)\b[\s\S]*?\b\1[ \t]*\.[ \t]*(?:IsolatedAsyncio)?TestCase\b")
 OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
 # The test tools whose words after the tool name can name test files. Cargo selects by name, not by path.
 PATH_TOOLS = (
@@ -1398,8 +1405,8 @@ def recorded_tests(settings, languages):
         if "test_path_pattern" in table:
             patterns.append((base, table["test_path_pattern"]))
         for kind, pattern in table.get("kind_path_patterns", {}).items():
-            if language == "rust" and kind in RUST_OTHER_EXTENSION:
-                pattern = pattern.replace("<ext>", RUST_OTHER_EXTENSION[kind])
+            if kind in OTHER_EXTENSION.get(language, {}):
+                pattern = pattern.replace("<ext>", OTHER_EXTENSION[language][kind])
             patterns.append((kind_roots.get((language, kind), base), pattern))
     return patterns, operands
 

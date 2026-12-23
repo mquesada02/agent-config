@@ -20,7 +20,7 @@ The product command that runs tests is `commands.python.test` (recorded, else de
 
 - Worker flag for 2 workers: `-n 2`. When the command or `addopts` holds `-n` or `--numprocesses`, set `-n 2` on the command line, also when the worker-flag fact is null. Else, with no worker flag, run without one.
 - Narrowing a run: append the test file paths as operands. A file is run when it is named, also when it does not fit the `python_files` patterns ([research trial](../../../docs/research/testing-python.md)).
-- Reporter argument: `-vv --durations=0`. It prints one line per test case, `<path>::<name> PASSED`, and one duration line per phase, `0.50s call     <path>::<name>`. The duration of a test case is its `call` line ([research trial](../../../docs/research/testing-python.md)).
+- Reporter argument: `-vv --durations=0`. Without workers it prints one line per test case, `<path>::<name> PASSED`. With `-n` the result line is `[gw0] [ 50%] PASSED <path>::<name>`, after a line with the node id. Both runs print one duration line per phase, `0.50s call     <path>::<name>`. The duration of a test case is its `call` line ([research trial](../../../docs/research/testing-python.md)).
 - Update mode: `--snapshot-update` (syrupy), in the command or in `addopts`.
 - Watch command: pytest has none. This entry names no watch form.
 - Exit code 5 is an empty run: no test was collected or selected. Its result is `not run (no test collected)`, never `pass` and never `fail`.

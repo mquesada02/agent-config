@@ -1,3 +1,4 @@
+import os
 import unittest
 
 import helper_testing_rules as helper
@@ -123,6 +124,29 @@ class PythonFactsTest(DetectCase):
         facts = self.python(("pyproject.toml", '[project\ndependencies = ["pytest"]\n'))
         for fact_ in (facts["runner"]["name"], facts["commands"]["test"]):
             self.assertEqual(fact_["source"], "pyproject.toml is not valid TOML")
+
+    def test_an_unreadable_requirements_file_gives_unknown_facts(self):
+        self.repo.put("setup.py", "")
+        self.repo.put("tests/test_a.py", "import pytest\n")
+        with open(os.path.join(self.repo.root, "requirements.txt"), "wb") as handle:
+            handle.write("pytest\nhypothesis\n".encode("utf-16"))
+        facts = self.facts("python")
+        for fact_ in (facts["libraries"]["property"], facts["commands"]["worker_flag"]):
+            self.assert_fact(fact_, None, "unknown")
+            self.assertEqual(fact_["source"], "requirements.txt is not a readable text file")
+
+    def test_an_alias_of_unittest_gives_unittest(self):
+        content = "import unittest as ut\n\n\nclass T(ut.TestCase):\n    pass\n"
+        facts = self.python(("pyproject.toml", PYPROJECT), ("tests/test_a.py", content))
+        self.assert_fact(facts["runner"]["name"], "unittest", "detected")
+
+    def test_a_python_load_pattern_with_ext_is_valid(self):
+        self.repo.put("setup.py", "")
+        self.repo.write(helper.doc(helper.block(extra='\n[layout.python]\nkind_path_patterns = { load = "load/<stem>.<ext>" }\n')))
+        rules, _, _ = helper.run_json(self.repo.root)
+        self.assertEqual(rules["invalid_settings"], [])
+        self.assertEqual(self.detect("load/price.js", "load/price.py")["roles"],
+                         {"load/price.js": "test", "load/price.py": "product"})
 
     def test_a_multi_line_import_of_test_case_gives_unittest(self):
         content = "from unittest import (\n    TestCase,\n)\n\n\nclass T(TestCase):\n    pass\n"
