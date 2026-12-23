@@ -3,8 +3,8 @@ import functools
 import glob
 import json
 import os
-import subprocess
 import re
+import subprocess
 import sys
 import unittest
 
@@ -1592,6 +1592,35 @@ class TypeScriptEntryTest(unittest.TestCase):
                 with self.subTest(case=case, path=path):
                     self.assertTrue(os.path.isfile(os.path.join(base, "repo", path)))
 
+    def test_the_mixed_python_case_prompt_names_files_that_the_fixture_holds(self):
+        base = os.path.join(EVALS, "write-mixed-python-ts")
+        paths = re.findall(r"\b[\w./-]+\.(?:py|ts)\b", read(os.path.join(base, "prompt.md")))
+        self.assertTrue(paths)
+        for path in paths:
+            with self.subTest(path):
+                self.assertTrue(os.path.isfile(os.path.join(base, "repo", path)))
+
+    # S4-3
+    def test_each_python_eval_case_exists(self):
+        for name in PY_CASES:
+            with self.subTest(name):
+                self.assertTrue(os.path.isfile(os.path.join(EVALS, name, "prompt.md")))
+                self.assertTrue(os.listdir(os.path.join(EVALS, name, "graders")))
+
+    def test_the_evals_readme_allows_the_pytest_run_commands(self):
+        readme = read(os.path.join(EVALS, "README.md"))
+        self.assertIn("Bash(.venv/bin/python -m pytest*)", readme)
+        self.assertIn("Bash(CI=true .venv/bin/python -m pytest*)", readme)
+
+    def test_the_install_note_matches_the_scaffolds_of_the_python_cases(self):
+        self.assertIn("The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv`",
+                      read(os.path.join(EVALS, "README.md")))
+        for name in PY_CASES:
+            scaffold = os.path.join(EVALS, name, "scaffold.sh")
+            installs = os.path.isfile(scaffold) and ".venv" in read(scaffold)
+            with self.subTest(name):
+                self.assertEqual(installs, name.startswith("write-"))
+
     def test_the_typescript_and_python_eval_cases_hold_no_private_name(self):
         for name in TS_REVIEW_CASES + TS_WRITE_CASES + PY_CASES:
             base = os.path.join(EVALS, name)
@@ -1661,6 +1690,8 @@ class PythonEntryTest(unittest.TestCase):
                 body = subsection(rules, f"### {rule_id}")
                 for label in RUST_LABELS:
                     self.assertIn(label, body)
+                positions = [body.index(label) for label in RUST_LABELS]
+                self.assertEqual(positions, sorted(positions))
 
     def test_every_runner_fact_is_confirmed_with_a_link_or_unconfirmed_and_unused(self):
         facts = [line[2:] for line in section(self.text, "## Runner facts") if line.startswith("- ")]
@@ -1669,6 +1700,27 @@ class PythonEntryTest(unittest.TestCase):
             with self.subTest(body[:60]):
                 self.assertTrue((body.startswith("Confirmed:") and "](https://" in body)
                                 or body.startswith("Unconfirmed, not used:"))
+
+    # T17-S2
+    def test_an_unconfirmed_fact_is_not_used_outside_the_runner_facts_section(self):
+        outside = "\n".join(
+            line for heading in RUST_SECTIONS if heading != "## Runner facts" for line in section(self.text, heading)
+        )
+        self.assertNotIn("norecursedirs", outside)
+
+    # T17-S3
+    def test_the_fixed_row_holds_the_fixed_flags_of_the_grader(self):
+        row = next(line for line in section(self.text, "## Commands") if line.startswith("| Fixed |"))
+        listed = [token.split()[0] for token in re.findall(r"`([^`]+)`", row.split("|")[2])]
+        tree = ast.parse(read(os.path.join(helper.SKILL, "scripts", "grade_testing_write.py")))
+        grader = [
+            flag for node in tree.body
+            if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id in ("PYTEST_FIXED_FLAGS", "PYTEST_FIXED_VALUE_FLAGS")
+                for t in node.targets)
+            for flag in ast.literal_eval(node.value)
+        ]
+        self.assertEqual(sorted(listed), sorted(grader))
 
     def test_every_library_bullet_with_a_tool_fact_links_its_source(self):
         bullets = [line for line in section(self.text, "## Libraries") if line.startswith("- ")]

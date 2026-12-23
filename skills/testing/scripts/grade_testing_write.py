@@ -893,10 +893,12 @@ def check_repo(repo, before, expect, model):
             continue
         if path.endswith(".py"):
             found = PYTHON_ASSERTION.search(PYTHON_STRING_OR_COMMENT.sub('""', content))
+            forms = "assert, pytest.raises, pytest.warns, pytest.fail, self.assert* or mock assertion"
         else:
             found = ASSERTION.search(COMMENT.sub("", content))
+            forms = "assert, expect, should, t.Error or t.Fatal"
         if not found:
-            fail("tests", f"{path}: the file holds no assert, expect, should, t.Error or t.Fatal")
+            fail("tests", f"{path}: the file holds no {forms}")
     for path in expect.get("product", []):
         try:
             with open(os.path.join(repo, path), "rb") as now, open(os.path.join(before, path), "rb") as was:
