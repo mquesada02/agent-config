@@ -99,6 +99,31 @@ class PythonFactsTest(DetectCase):
         self.assert_fact(facts["runner"]["addopts"], None, "unknown")
         self.assert_fact(facts["runner"]["name"], "pytest", "detected")
 
+    def test_a_broken_pyproject_is_a_pytest_config_only_when_it_names_pytest(self):
+        files = (("tests/test_a.py", UNITTEST_FILE),)
+        facts = self.python(("pyproject.toml", "[project\n"), *files)
+        self.assert_fact(facts["runner"]["name"], "unittest", "detected")
+        self.setUp()
+        facts = self.python(("pyproject.toml", "[tool.pytest.ini_options\n"), *files)
+        self.assert_fact(facts["runner"]["name"], "pytest", "detected")
+        self.assert_fact(facts["runner"]["addopts"], None, "unknown")
+
+    def test_a_broken_dependency_list_gives_unknown_library_facts(self):
+        for name, content in (("pyproject.toml", '[project\ndependencies = ["hypothesis", "time-machine"]\n'),
+                              ("setup.cfg", "hypothesis\n")):
+            with self.subTest(name):
+                self.setUp()
+                self.repo.put("setup.py", "")
+                self.repo.put(name, content)
+                facts = self.facts("python")
+                for key in ("property", "snapshot", "fakes", "async", "commit_snapshots"):
+                    self.assert_fact(facts["libraries"][key], None, "unknown")
+
+    def test_a_multi_line_import_of_test_case_gives_unittest(self):
+        content = "from unittest import (\n    TestCase,\n)\n\n\nclass T(TestCase):\n    pass\n"
+        facts = self.python(("pyproject.toml", PYPROJECT), ("tests/test_a.py", content))
+        self.assert_fact(facts["runner"]["name"], "unittest", "detected")
+
     def test_package_manager_and_command(self):
         for lock, manager, command in (("uv.lock", "uv", "uv run pytest"),
                                        ("poetry.lock", "poetry", "poetry run pytest"), (None, None, "pytest")):

@@ -813,6 +813,14 @@ class NodeTestGroupModelTest(GroupModelBase):
         self.assertFalse(self.selects("node --test src tests/unit", "tests/a.test.ts"))
 
 
+def load_grader():
+    spec = importlib.util.spec_from_file_location(
+        "grade_testing_write", os.path.join(os.path.dirname(__file__), "..", "scripts", "grade_testing_write.py"))
+    grader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(grader)
+    return grader
+
+
 PY_NOTE = "No group: python. Tests are placed at the named or derived path.\n"
 
 
@@ -878,6 +886,14 @@ class PythonReportTest(WriteGraderCase):
             with self.subTest(command):
                 self.assertIn("FAIL grouped:", self.grade(content, command).stdout)
                 self.assertEqual(self.grade(content, command, group="none").returncode, 0, command)
+
+    def test_a_bare_unittest_group_selects_only_test_pattern_files(self):
+        grader = load_grader()
+        for command in ("python -m unittest", "python -m unittest -v"):
+            with self.subTest(command):
+                groups = [{"name": "u", "language": "python", "command": command}]
+                self.assertEqual(grader.selecting_groups(groups, "tests/price_test.py"), [])
+                self.assertEqual(grader.selecting_groups(groups, "tests/test_price.py"), ["u"])
 
     def test_a_python_report_names_python_in_the_no_group_line(self):
         done = self.grade("def test_a():\n    assert 1\n", group="none", language="typescript")

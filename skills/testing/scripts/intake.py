@@ -965,7 +965,8 @@ def pytest_config(base):
             table, readable = ini_section(path, "pytest")
             return name, table or {}, None if readable else f"{name} is not a readable ini file"
     data, state = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
-    if state == "invalid":
+    # A file that is not valid TOML counts only when it names a pytest table.
+    if state == "invalid" and "[tool.pytest" in (read_text(os.path.join(base, "pyproject.toml")) or ""):
         return "pyproject.toml", {}, "pyproject.toml is not valid TOML"
     tool = data.get("tool") if state == "ok" else None
     table = tool.get("pytest") if isinstance(tool, dict) else None
@@ -1018,10 +1019,11 @@ def table_of(data, *keys):
 
 
 def python_dependencies(base):
-    """The dependency names of pyproject.toml, setup.cfg and each requirements*.txt file of a
-    language root. setup.py is code and is not read."""
-    data, _ = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
+    """(the dependency names of pyproject.toml, setup.cfg and each requirements*.txt file of a
+    language root, problem text of an unreadable one). setup.py is code and is not read."""
+    data, state = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
     data = data or {}
+    problem = "pyproject.toml is not valid TOML" if state == "invalid" else None
     lists = [table_of(data, "project").get("dependencies"), table_of(data, "tool", "uv").get("dev-dependencies")]
     lists += table_of(data, "project", "optional-dependencies").values()
     lists += table_of(data, "dependency-groups").values()
@@ -1031,7 +1033,9 @@ def python_dependencies(base):
     lists += [list(table) for table in tables]
     path = os.path.join(base, "setup.cfg")
     if os.path.isfile(path):
-        options, _ = ini_section(path, "options")
+        options, readable = ini_section(path, "options")
+        if not readable:
+            problem = problem or "setup.cfg is not a readable ini file"
         extras, _ = ini_section(path, "options.extras_require")
         texts = [(options or {}).get("install_requires", ""), (options or {}).get("tests_require", "")]
         lists += [text.splitlines() for text in [*texts, *(extras or {}).values()]]
@@ -1040,7 +1044,7 @@ def python_dependencies(base):
     names = set()
     for items in lists:
         names |= requirement_names(items)
-    return names
+    return names, problem
 
 
 def fits_python_files(path, patterns):
@@ -1095,7 +1099,7 @@ def python_facts(repo, root):
             config_facts[key] = fact(None, "default", why)
     patterns = config_facts["python_files"]["value"] or PYTHON_FILE_PATTERNS["pytest"]
     test_paths, setup_files, pytest_import, test_case = scan_python(base, patterns)
-    deps = python_dependencies(base)
+    deps, unreadable = python_dependencies(base)
 
     manager = None
     for lockfile, name in PYTHON_LOCKFILES:
@@ -1138,6 +1142,11 @@ def python_facts(repo, root):
         "snapshot": snapshot,
         "fakes": fact(sorted({"freezegun", "time-machine"} & deps), "detected", source),
         "async": fact("pytest-asyncio" if "pytest-asyncio" in deps else None, "detected", source),
+    }
+    if unreadable:
+        library = {key: fact(None, "unknown", unreadable) for key in library}
+        snapshot = library["snapshot"]
+    library |= {
         "commit_regressions": fact(None, "default", "Hypothesis keeps its examples in a local folder"),
         "commit_snapshots": commit_fact(snapshot, repo, root, ("__snapshots__", "*.ambr")),
     }
@@ -1178,7 +1187,7 @@ PYTEST_IMPORT = python_import("pytest")
 UNITTEST_IMPORT = python_import("unittest")
 TEST_CASE_USE = re.compile(
     r"\bunittest[ \t]*\.[ \t]*(?:IsolatedAsyncio)?TestCase\b"
-    r"|\bfrom[ \t]+unittest[ \t]+import\b[^\n]*\b(?:IsolatedAsyncio)?TestCase\b")
+    r"|\bfrom[ \t]+unittest[ \t]+import\b(?:[ \t]*\([^)]*?|[^\n]*)\b(?:IsolatedAsyncio)?TestCase\b")
 OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
 # The test tools whose words after the tool name can name test files. Cargo selects by name, not by path.
 PATH_TOOLS = (

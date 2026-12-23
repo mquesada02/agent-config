@@ -48,7 +48,7 @@ The single-run form is `python -m unittest`. It has no config file, no marker an
 
 - File pattern: `test*.py`. Discovery starts in the current folder.
 - Selection: a dotted module (`tests.test_price`), class or method name, or a file path, selects those tests. `discover -s <start> -p <pattern> -t <top>` selects the files below the start folder. `-k <pattern>` filters by name.
-- Write can read two forms of a group: file path or module operands, and `discover` with `-s` (and no `-p`). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
+- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files), file path or module operands, and `discover` with `-s` (and no `-p`). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
 - Exit codes: 0 is a pass, 1 is a failure or an error, and 5 means that no test ran or each test was skipped (Python 3.12). Exit code 5 is `not run (no test collected)`.
 - Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration.
 - List command: none.
@@ -61,13 +61,14 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 - Confirmed: default test files are `test_*.py` and `*_test.py`, and `python_files` changes them; with the default import mode `prepend`, two test files with one base name need an `__init__.py` in their folders ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html))
 - Confirmed: config files: the first of `pytest.toml`, `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini` and `setup.cfg` that applies is used and the others are ignored; `addopts` adds options to each run, and `pythonpath` adds folders to the import path ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/customize.html))
 - Confirmed: selection by file, folder, node id, `-k` and `-m`, `python -m pytest`, `--durations`, and durations below 0.005 s shown only with `-vv` ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html))
+- Confirmed: core pytest has no watch mode: one command runs the tests once and exits ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html))
 - Confirmed: `--lf` runs only the tests that failed last ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/cache.html))
 - Confirmed: `--ignore`, `--ignore-glob` and `--deselect` leave tests out ([docs.pytest.org page](https://docs.pytest.org/en/stable/example/pythoncollection.html))
 - Confirmed: `--collect-only` (`--co`) lists the tests and runs none ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/reference.html))
 - Confirmed: `-n <n>` of pytest-xdist runs the tests in worker processes, and `-n 0` turns it off ([pytest-xdist page](https://pytest-xdist.readthedocs.io/en/stable/distribution.html)); a session fixture runs once in each worker ([pytest-xdist page](https://pytest-xdist.readthedocs.io/en/stable/how-to.html))
-- Confirmed: `--reruns` of pytest-rerunfailures counts a test that passes on a rerun as passed, and `--fail-on-flaky` fails such a run ([pypi.org page](https://pypi.org/project/pytest-rerunfailures/))
+- Confirmed: `--reruns` of pytest-rerunfailures counts a test that passes on a rerun as passed, and `--fail-on-flaky` fails such a run; `@pytest.mark.flaky(reruns=<n>)` reruns one test ([pypi.org page](https://pypi.org/project/pytest-rerunfailures/))
 - Confirmed: pytest-randomly shuffles the test order once it is installed ([github.com page](https://github.com/pytest-dev/pytest-randomly))
-- Confirmed: `unittest` discovery with the pattern `test*.py`, its `-s`, `-p`, `-t`, `-k`, `-v`, `-f` and `-b` options, and exit code 5 when no test ran or each test was skipped ([docs.python.org page](https://docs.python.org/3/library/unittest.html))
+- Confirmed: `unittest` discovery with the pattern `test*.py`, its `-s`, `-p`, `-t`, `-k`, `-v`, `-f` and `-b` options, selection by dotted module, class, method or file path, exit code 0 for a pass and 1 for a failure or an error, and exit code 5 when no test ran or each test was skipped ([docs.python.org page](https://docs.python.org/3/library/unittest.html))
 - Confirmed: `uv run <command>` runs in the environment of a project with a `uv.lock` ([docs.astral.sh page](https://docs.astral.sh/uv/concepts/projects/layout/))
 - Confirmed: `poetry run <command>` runs in the environment of a project with a `poetry.lock` ([python-poetry.org page](https://python-poetry.org/docs/basic-usage/))
 - Unconfirmed, not used: a `unittest` rerun or parallel mode, a `unittest` list command, and the default values of `testpaths` and `norecursedirs` ([research gaps](../../../docs/research/testing-python.md)).
@@ -86,12 +87,12 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 - Product files with the same stem can share one test file. When the file exists, write adds its test cases to it.
 - This entry names no group path: state 4 of "Test location" in [write.md](../write.md) never applies to Python.
 - A test file imports the product module by its package name. `runner.pythonpath` or the installed project makes the import work. Use the import style of the neighbor files.
-- `conftest.py` holds shared fixtures. It is not a test file, and write adds no test case to it.
+- `conftest.py` holds shared fixtures. It is not a test file, and write adds no test case to it ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/exit-codes.html); the research marks this UNTESTED).
 
 ## Libraries
 
 - Property: Hypothesis. A test takes values from `@given` strategies; `@example` pins a value; `derandomize=True` or the `ci` profile repeats the values ([hypothesis.readthedocs.io page](https://hypothesis.readthedocs.io/en/latest/reference/api.html)). Hypothesis stores failing examples in `.hypothesis/` ([hypothesis.readthedocs.io page](https://hypothesis.readthedocs.io/en/latest/reference/api.html)).
-- Snapshot: syrupy. `assert value == snapshot` compares with `__snapshots__/<test file name>.ambr` beside the test; a missing snapshot fails the test, and `--snapshot-update` writes it ([github.com page](https://github.com/syrupy-project/syrupy))
+- Snapshot: syrupy. `assert value == snapshot` compares with `__snapshots__/<test file name>.ambr` beside the test; a missing snapshot fails the test, and `--snapshot-update` writes it, and `--snapshot-update-new-only` writes only the missing ones ([github.com page](https://github.com/syrupy-project/syrupy))
 - Async: pytest-asyncio. In its default `strict` mode an async test needs `@pytest.mark.asyncio` ([pytest-asyncio page](https://pytest-asyncio.readthedocs.io/en/stable/reference/configuration.html)). `unittest` has `IsolatedAsyncioTestCase` ([docs.python.org page](https://docs.python.org/3/library/unittest.html))
 - Fake clock: time-machine, `time_machine.travel(<aware datetime>, tick=False)`; its traveller has `shift()` and `move_to()`. Its list of replaced functions holds `time.time` and not `time.sleep` or `time.monotonic` ([time-machine page](https://time-machine.readthedocs.io/en/latest/usage.html)). Or freezegun, `@freeze_time(...)`, which replaces the `datetime` calls, `time.time()` and `time.monotonic()` ([github.com page](https://github.com/spulec/freezegun))
 - Patch: the pytest fixture `monkeypatch` has `setattr`, `delattr`, `setitem`, `delitem`, `setenv`, `delenv`, `syspath_prepend` and `chdir`, and undoes each change after the test ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/monkeypatch.html))

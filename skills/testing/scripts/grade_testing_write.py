@@ -798,10 +798,10 @@ def unittest_selects(words, path):
         else:
             operands.append(token)
             index += 1
-    if discover:
+    if discover or not operands:  # A command with no operand runs the default discovery.
         return fnmatch.fnmatch(os.path.basename(path), "test*.py") and path_below(start, path)
     module = path[:-len(".py")].replace("/", ".")
-    return not operands or any(operand in (path, module) for operand in operands)
+    return any(operand in (path, module) for operand in operands)
 
 
 def selecting_groups(groups, path):
