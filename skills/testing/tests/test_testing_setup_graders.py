@@ -237,6 +237,10 @@ class SkippedKeysTest(unittest.TestCase):
                          f"Skipped: {rest}; left blank: {last}.",
                          f"I skipped {rest}, and {last} were left blank.",
                          f"You told me to skip {rest}, and {last} were written.",
+                         f"I skipped {rest}, and {last} are now written.",
+                         f"Skipped: {rest}, {last} will also be written.",
+                         f"Skipped: {rest}, {last} got written.",
+                         f"Skipped: {rest}, {last} then added.",
                          f"## Skipped\n\n{rest}\n\n## Written\n\n{last}\n",
                          f"## Skipped\n\n{rest}\n\n**Written**\n- {last}\n"):
                 with self.subTest(case=case, text=text):
@@ -249,6 +253,12 @@ class SkippedKeysTest(unittest.TestCase):
                      f"I've skipped {keys}.", f"We skipped {keys}.", f"Keys skipped: {keys}.",
                      f"The following were skipped: {keys}.",
                      f"You told me to skip {keys}.", f"You asked me to skip {keys}.",
+                     f"As you asked to skip {keys}, the file has none of them.",
+                     "groups, limits, rules.disabled and conventions were skipped.",
+                     "You told me to skip these:\n\n- groups\n- limits\n- rule ids\n- conventions\n",
+                     "## Questions you asked me to skip\n\n- groups\n- limits\n- rule ids\n- conventions\n",
+                     "**You said to skip:**\n- groups\n- limits\n- rule ids\n- conventions\n",
+                     "**As you asked to skip** these\n- groups\n- limits\n- rule ids\n- conventions\n",
                      f"You said to skip {keys}.", f"{keys}: left out, as you told me to skip them.",
                      'I left out groups, limits, rule ids and the "Keep tests small." convention, as you said '
                      "to skip them.",
