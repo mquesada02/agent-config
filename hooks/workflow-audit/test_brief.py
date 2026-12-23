@@ -65,9 +65,16 @@ class BriefTextTest(unittest.TestCase):
 
     def test_l1_judges_the_reason_in_force_and_s10_results_are_s_results(self):
         l1 = self.l1_item()
-        for phrase in ("reason in force", "latest amendment", "A raised finding (`\"raised\":true`) is judged as before","its quote"):
+        for phrase in ("reason in force", "latest amendment",
+                       "A raised finding (`\"raised\":true`) is a Blocking finding that the loop session raised itself: no reviewer of the "
+                       "round reported it as Blocking with that quote.",
+                       "Its quote is not matched against reviewer text.",
+                       "For a raise of section 7 step 3 (c) and for a section 6 spec mismatch, the quote comes from the map or the spec.",
+                       "For any other Blocking finding that the loop session found in a code-review loop, the quote is the evidence that "
+                       "section 6 names for its type: the quoted code, the quoted statement, or the sentence that states the concrete failure."):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, l1)
+        self.assertNotIn("as before this change", self.text)
         self.assertIn("S10 results are S results, which you never write", self.full)
         self.assertIn("reason in force", self.variant.split("**L1, pre-dispatch.**", 1)[1])
 
@@ -100,6 +107,10 @@ class BriefTextTest(unittest.TestCase):
         for name in ("L1", "L2", "L3", "L4", "L5", "L6"):
             with self.subTest(name):
                 self.assertRegex(self.text, rf"\*\*{name}\.\*\* ")
+
+    def test_l1_names_the_evidence_of_a_spec_conflict(self):
+        self.assertIn("A spec conflict (a spec decision that conflicts with a written rule of `CLAUDE.md`, an ADR or a repo doc) is "
+                      "Blocking. Its evidence is both quoted lines in the reason. The `--quote` value is one of the two.", self.l1_item())
 
     def test_l1_judges_a_plan_review_finding_by_the_section_7_rule(self):
         l1 = self.l1_item()
