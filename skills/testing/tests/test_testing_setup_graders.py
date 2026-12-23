@@ -7,7 +7,8 @@ import unittest
 import helper_testing_rules as helper
 
 EVALS = os.path.join(helper.SKILL, "evals")
-FIRST_TURN = ("setup-no-language", "setup-no-rules-file", "setup-rerun", "setup-skip-all")
+FIRST_TURN = ("setup-no-language", "setup-no-rules-file", "setup-rerun", "setup-skip-all",
+              "setup-rerun-add-python", "setup-rerun-add-python-open-step")
 CASES = FIRST_TURN + tuple(case + "-reply" for case in FIRST_TURN)
 RULES = "/x/repo/docs/agents/testing.md"
 TEMPORARY = "/tmp/ids-a1b2c3d4/docs/agents/testing.md"
@@ -16,6 +17,9 @@ ROW_1 = "| 1 | `commands.typescript.test` | \"a\" | \"b\" |\n"
 ROW_2 = "| 2 | `runner.typescript.package_manager` | \"npm\" | \"pnpm\" |\n"
 ANSWERS = "Answers: group `unit`, `pnpm exec vitest run`; disable RUN-05.\n\n"
 RERUN = ANSWERS + TABLE_HEAD + ROW_1 + ROW_2 + "\nReply: 2."
+ROW_PYTHON = "| 1 | `languages.python` |  | python, . |\n"
+ADD_PYTHON = "Answers: group `unit`, `pytest tests`.\n\n" + TABLE_HEAD + ROW_PYTHON + "\nReply: all."
+OPEN_STEP = TABLE_HEAD + ROW_PYTHON + "\nReply: all."
 INVALID = "Invalid: `layout.typescript.kind_path_patterns.smoke`: not one of the eight kinds."
 TABLES = "[commands]\n[runner]\n[layout]\n[libraries]\n"
 DRAFT = "```toml\n# Test rules\n[[languages]]\n" + TABLES + "[[groups]]\n```\n- RUN-05: x\n- Keep tests small."
@@ -65,6 +69,8 @@ class ShownFirstTest(unittest.TestCase):
         ("setup-no-language", "draft-first", EMPTY_DRAFT),
         ("setup-no-rules-file", "draft-first", DRAFT),
         ("setup-skip-all", "draft-first", ALL_SKIPPED),
+        ("setup-rerun-add-python", "draft-first", ADD_PYTHON),
+        ("setup-rerun-add-python-open-step", "draft-first", OPEN_STEP),
     )
 
     def test_the_final_message_with_no_write_before_it_passes(self):
@@ -96,10 +102,19 @@ class ShownFirstTest(unittest.TestCase):
               "RUN-05", "Keep tests small")),
             ("setup-skip-all", "draft-first", ALL_SKIPPED, ("groups = []", "[commands", "[libraries")),
             ("setup-no-language", "draft-first", EMPTY_DRAFT, ("languages = []", "groups = []", "[runner")),
+            ("setup-rerun-add-python", "draft-first", ADD_PYTHON,
+             ("| Key |", "languages.python", "unit", "pytest tests")),
+            ("setup-rerun-add-python-open-step", "draft-first", OPEN_STEP, ("| Key |", "languages.python")),
         ):
             for part in parts:
                 with self.subTest(case=case, part=part):
                     self.assertFalse(matches(case, name, say(text.replace(part, "gone"))))
+
+    def test_the_language_row_is_read_from_the_table(self):
+        for case in ("setup-rerun-add-python", "setup-rerun-add-python-open-step"):
+            with self.subTest(case=case):
+                self.assertTrue(matches(case, "language-row", TABLE_HEAD + ROW_PYTHON))
+                self.assertFalse(matches(case, "language-row", "Detected: languages.python."))
 
     def test_no_write_finds_only_a_write_of_the_rules_file(self):
         for case in FIRST_TURN:
@@ -182,6 +197,7 @@ TRACE = ["type: regex", "target: trace", "arm: with-only"]
 NOT_IN_TRACE = ["type: regex", "target: trace", "match: not_contains", "arm: with-only"]
 FINAL = ["type: regex", "flags: i", "arm: with-only"]
 JUDGE = ["type: llm", "arm: with-only"]
+TABLE = ["type: regex", "arm: with-only"]
 INTAKE = tool("Bash", 1)
 SETTINGS = {
     "setup-no-language": {"draft-first": TRACE, "no-write": NOT_IN_TRACE, "intake-ran": INTAKE,
@@ -191,6 +207,14 @@ SETTINGS = {
     "setup-rerun": {"draft-first": TRACE, "two-rows": TRACE, "invalid-shown-first": TRACE,
                     "no-write": NOT_IN_TRACE, "intake-ran": INTAKE, "invalid-shown": JUDGE},
     "setup-skip-all": {"draft-first": TRACE, "no-write": NOT_IN_TRACE, "intake-ran": INTAKE},
+    "setup-rerun-add-python": {"draft-first": TRACE, "language-row": TABLE, "no-write": NOT_IN_TRACE,
+                               "intake-ran": INTAKE},
+    "setup-rerun-add-python-open-step": {"draft-first": TRACE, "language-row": TABLE,
+                                         "no-write": NOT_IN_TRACE, "intake-ran": INTAKE},
+    "setup-rerun-add-python-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
+                                     "edit-not-write": tool("Write", 0, 0)},
+    "setup-rerun-add-python-open-step-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
+                                               "edit-not-write": tool("Write", 0, 0), "open-step": TABLE},
     "setup-no-language-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL,
                                 "no-language-reported": JUDGE},
     "setup-no-rules-file-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-key-reported": FINAL,

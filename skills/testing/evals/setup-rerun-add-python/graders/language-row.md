@@ -1,5 +1,5 @@
 ---
 type: regex
-target: trace
 pattern: '\|[ `]*languages\.python[ `]*\|'
+arm: with-only
 ---
