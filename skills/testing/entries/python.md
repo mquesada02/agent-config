@@ -28,7 +28,7 @@ The product command that runs tests is `commands.python.test` (recorded, else de
 
 ### Group selector table
 
-Read a group command as tokens. Skip leading `NAME=value` assignments, the prefix `uv run` or `poetry run`, and `python -m` before `pytest`. A flag with a value reads the same in the forms `--flag value` and `--flag=value`. Each token after `pytest` belongs to one class. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html).
+Read a group command as tokens. Skip leading `NAME=value` assignments, the prefix `uv run` or `poetry run`, and `python -m` before `pytest`. A flag with a value reads the same in the forms `--flag value` and `--flag=value`. Each token after `pytest` belongs to one class. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/reference.html), [pytest-xdist.readthedocs.io page](https://pytest-xdist.readthedocs.io/en/stable/distribution.html).
 
 | Class | Tokens | Review reads it as | Write: can the group select a file |
 |---|---|---|---|

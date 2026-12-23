@@ -1787,6 +1787,11 @@ class SetupExpectTest(unittest.TestCase):
                 continue
             self.assertRegex(line, SOURCE_LINK)
 
+    def test_the_selector_table_links_the_pages_of_the_long_flags(self):
+        line = next(line for line in self.python_entry().splitlines() if line.startswith("Read a group command"))
+        for page in ("reference/reference.html", "pytest-xdist.readthedocs.io/en/stable/distribution.html"):
+            self.assertIn(page, line)
+
 
 if __name__ == "__main__":
     unittest.main()
