@@ -912,6 +912,18 @@ class PythonReportTest(WriteGraderCase):
                     groups = [{"name": "u", "language": "python", "command": command}]
                     self.assertEqual(grader.selecting_groups(groups, "backend/tests/test_price.py", repo), ["u"])
 
+    def test_nested_python_roots_read_a_group_from_the_language_root(self):
+        grader = load_grader()
+        with tempfile.TemporaryDirectory() as repo:
+            os.makedirs(os.path.join(repo, "backend", "tests"))
+            for name in ("pyproject.toml", "backend/pyproject.toml"):
+                open(os.path.join(repo, name), "w").close()
+            for command, selected in (("pytest backend/tests", ["u"]), ("pytest backend", ["u"]), ("pytest tests", [])):
+                with self.subTest(command):
+                    groups = [{"name": "u", "language": "python", "command": command}]
+                    self.assertEqual(
+                        grader.selecting_groups(groups, "backend/tests/test_price.py", repo), selected)
+
     def test_a_python_report_names_python_in_the_no_group_line(self):
         done = self.grade("def test_a():\n    assert 1\n", group="none", language="typescript")
         self.assertEqual(done.returncode, 0, done.stdout)

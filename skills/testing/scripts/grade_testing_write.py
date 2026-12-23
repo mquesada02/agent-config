@@ -27,8 +27,8 @@ is required. The other keys are optional, and an absent key means no check:
   command_contains a string that every Command line must hold
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
 Exit code: 0 pass, 1 fail, 2 usage error or unreadable input.
-The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). It never
-calls intake.py.
+The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). For a
+grouped check of a Python file it also runs intake.py, which gives the language root of Python.
 """
 import argparse
 import fnmatch
@@ -37,6 +37,7 @@ import os
 import posixpath
 import re
 import shlex
+import subprocess
 import sys
 
 TITLE = re.compile(r"^# testing write: (\S.*)$")
@@ -812,15 +813,17 @@ def unittest_selects(words, path, repo):
     return any(operand in (path, module) for operand in operands)
 
 
-PYTHON_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg")
-
-
-def python_root(repo, path):
-    """The nearest folder of a Python manifest at or above a file, "" for the repo root."""
-    folder = posixpath.dirname(path)
-    while folder and not any(os.path.isfile(os.path.join(repo, folder, name)) for name in PYTHON_MANIFESTS):
-        folder = posixpath.dirname(folder)
-    return folder
+def python_root(repo):
+    """The language root of Python, "" for the repo root: a group with no root key runs there.
+    intake.py decides it, so it is read through its command line."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
+    done = subprocess.run([sys.executable, script, repo], capture_output=True, text=True)
+    try:
+        languages = json.loads(done.stdout)["detected"]["languages"]
+    except (ValueError, KeyError, TypeError):
+        raise Usage(f"intake.py gave no languages: {done.stderr.strip()}")
+    roots = [language["root"] for language in languages if language["name"] == "python"]
+    return roots[0] if roots and roots[0] != "." else ""
 
 
 def selecting_groups(groups, path, repo="."):
@@ -836,7 +839,9 @@ def selecting_groups(groups, path, repo="."):
             if rust_group_selects(group["command"], path):
                 names.append(group["name"])
             continue
-        root = python_root(repo, path) if language == "python" else ""
+        root = python_root(repo) if language == "python" else ""
+        if root and not path.startswith(root + "/"):
+            continue
         inside = path[len(root) + 1:] if root else path
         selected = python_group_selects(group["command"], inside, os.path.join(repo, root))
         for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
