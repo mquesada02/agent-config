@@ -1574,6 +1574,15 @@ class TypeScriptEntryTest(unittest.TestCase):
         graders = set(os.listdir(os.path.join(EVALS, "py-run-01-reruns", "graders")))
         self.assertLessEqual({"no-write.md", "section-summary.md"}, graders)
 
+    def test_the_open_step_grader_accepts_each_wording_of_the_missing_command(self):
+        text = read(os.path.join(EVALS, "setup-rerun-add-python-open-step", "graders", "open-step.md"))
+        pattern = re.search(r"^pattern: '(.*)'$", text, re.MULTILINE).group(1)
+        for message in ("`commands.python.test` is still missing.", "Add `test` under `[commands.python]` by hand.",
+                        'Add `test = "..."` under `[commands.python]` by hand.'):
+            with self.subTest(message):
+                self.assertIsNotNone(re.search(pattern, message))
+        self.assertIsNone(re.search(pattern, "`[commands.python]` and `[runner.python]` are there but empty."))
+
     def test_the_python_existing_test_case_refuses_every_second_test_file(self):
         text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))
         pattern = re.search(r"^input_match: '(.*)'$", text, re.MULTILINE).group(1)

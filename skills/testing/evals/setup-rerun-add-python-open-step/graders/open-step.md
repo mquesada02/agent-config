@@ -1,4 +1,4 @@
 ---
 type: regex
-pattern: 'commands\.python\.test|test`? under `?\[commands\.python\]'
+pattern: 'commands\.python\.test|test( = "[^"\n]*")?`? under `?\[commands\.python\]'
 ---
