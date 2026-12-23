@@ -64,7 +64,7 @@ A new large test must not run with the default test command of its language.
 
 ## Ignored tests in Rust
 
-A large Rust test has the attribute `#[ignore = "<reason>"]` ([reference](https://doc.rust-lang.org/reference/attributes/testing.html)). A command with no ignored flag does not run it, so the default command of a Rust repo does not change. The group command has a flag: `cargo nextest run --run-ignored only` ([nextest](https://nexte.st/docs/running/)) or `cargo test -- --ignored` ([book](https://doc.rust-lang.org/book/ch11-02-running-tests.html)). `--include-ignored` and `--run-ignored all` run the ignored and the other tests.
+A large Rust test, and a medium `contract` test that needs a service, have the attribute `#[ignore = "<reason>"]` ([reference](https://doc.rust-lang.org/reference/attributes/testing.html)). A command with no ignored flag does not run it, so the default command of a Rust repo does not change. The group command has a flag: `cargo nextest run --run-ignored only` ([nextest](https://nexte.st/docs/running/)) or `cargo test -- --ignored` ([book](https://doc.rust-lang.org/book/ch11-02-running-tests.html)). `--include-ignored` and `--run-ignored all` run the ignored and the other tests.
 
 ## Playwright
 
@@ -100,7 +100,7 @@ A test starts each real dependency itself, so the group needs no service keys.
 
 ## Pact
 
-- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.contract.config.ts` with `include: ['tests/contract/**/*.contract.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.contract.config.js` with `testMatch: ['**/tests/contract/**/*.contract.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/contract/**/*.contract.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/contract`. Rust: see "Ignored tests in Rust" for a large test, else `cargo test --test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
+- **Command**: the runner of the language. TypeScript: `npx vitest run --config vitest.contract.config.ts` with `include: ['tests/contract/**/*.contract.ts']` ([config](https://vitest.dev/config/include)), `npx jest --config jest.contract.config.js` with `testMatch: ['**/tests/contract/**/*.contract.ts']` ([Jest](https://jestjs.io/docs/cli)), or `node --test "tests/contract/**/*.contract.ts"` ([node](https://nodejs.org/api/test.html)). Python: `pytest tests/contract`. Rust: see "Ignored tests in Rust" for a large test and for a medium `contract` test that needs a service, else `cargo test --test <target>` ([cargo](https://doc.rust-lang.org/cargo/commands/cargo-test.html)).
 - **Selects files**: as the runner of the language.
 - **Named files**: as the runner of the language.
 - **2 workers**: the worker flag of the runner.

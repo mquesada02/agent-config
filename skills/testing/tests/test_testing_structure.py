@@ -522,6 +522,22 @@ class GeneralAddedKindsTest(unittest.TestCase):
                 text = "\n".join(section(read(LARGE_MD), heading))
                 self.assertIn(f"with `testMatch: ['{glob}']`", text)
 
+    def test_the_entries_leave_groups_of_an_added_kind_out_of_rs01_and_ts01(self):
+        self.assertIn("and every group command of the language, without the groups of an added kind.", read(TS_ENTRY))
+        self.assertIn("A group of an added kind is no Rust group for this check, and its command is not read.",
+                      read(RUST_ENTRY))
+
+    def test_the_python_write_selection_needs_pytest_to_collect_the_path(self):
+        self.assertIn("or when it has no path operand and pytest collects that path in the language root",
+                      read(PYTHON_ENTRY))
+
+    def test_large_md_ignores_a_medium_rust_contract_test_that_needs_a_service(self):
+        for heading, part in (
+                ("## Ignored tests in Rust", "and a medium `contract` test that needs a service, have the attribute"),
+                ("## Pact", "for a large test and for a medium `contract` test that needs a service, else")):
+            with self.subTest(heading):
+                self.assertIn(part, "\n".join(section(read(LARGE_MD), heading)))
+
     def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
         self.assertIn("has no token of the class Only ignored when the test is of a present kind",
                       read(RUST_ENTRY))
