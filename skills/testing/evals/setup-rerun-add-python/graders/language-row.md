@@ -1,1 +1,5 @@
----\ntype: regex\ntarget: trace\npattern: '\\|[ `]*languages\\.python[ `]*\\|'\n---\n
+---
+type: regex
+target: trace
+pattern: '\|[ `]*languages\.python[ `]*\|'
+---

@@ -1,1 +1,4 @@
----\ntype: regex\npattern: 'commands\\.python\\.test'\n---\n
+---
+type: regex
+pattern: 'commands\.python\.test'
+---

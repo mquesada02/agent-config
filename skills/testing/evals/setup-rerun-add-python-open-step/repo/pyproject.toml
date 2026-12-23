@@ -1,1 +1,3 @@
-[project]\nname = "fixture"\nversion = "0.1.0"\n
+[project]
+name = "fixture"
+version = "0.1.0"
