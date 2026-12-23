@@ -231,6 +231,12 @@ class SkippedKeysTest(unittest.TestCase):
                          f"Skipped: {rest}; left empty: {last}.",
                          f"I skipped {rest}, and {last} were left empty.",
                          f"Skipped: {rest}, {last} was written.",
+                         f"Skipped: {rest}, {last} also written.",
+                         f"Skipped: {rest}, {last} is also written.",
+                         f"Skipped: {rest}, {last} gets written.",
+                         f"Skipped: {rest}; left blank: {last}.",
+                         f"I skipped {rest}, and {last} were left blank.",
+                         f"You told me to skip {rest}, and {last} were written.",
                          f"## Skipped\n\n{rest}\n\n## Written\n\n{last}\n",
                          f"## Skipped\n\n{rest}\n\n**Written**\n- {last}\n"):
                 with self.subTest(case=case, text=text):
@@ -242,6 +248,12 @@ class SkippedKeysTest(unittest.TestCase):
                      "I skipped these:\n\n- groups\n- limits\n- rule ids to disable\n- conventions\n",
                      f"I've skipped {keys}.", f"We skipped {keys}.", f"Keys skipped: {keys}.",
                      f"The following were skipped: {keys}.",
+                     f"You told me to skip {keys}.", f"You asked me to skip {keys}.",
+                     f"You said to skip {keys}.", f"{keys}: left out, as you told me to skip them.",
+                     'I left out groups, limits, rule ids and the "Keep tests small." convention, as you said '
+                     "to skip them.",
+                     "| Groups | you told me to skip it |\n| Limits | you asked me to skip it |\n| Disabled "
+                     "rule ids | you said to skip it |\n| Conventions | you told me to skip it |",
                      "I skipped limits, rules.disabled, groups and conventions.",
                      "Skipped: groups (no group written), limits (no `limits` key), rule ids, conventions.",
                      "## Skipped\n\n**groups**, **limits**, **rule ids to disable**, **conventions**\n",
