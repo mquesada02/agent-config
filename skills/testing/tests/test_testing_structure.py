@@ -1562,7 +1562,8 @@ class TypeScriptEntryTest(unittest.TestCase):
     def test_the_python_existing_test_case_refuses_every_second_test_file(self):
         text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))
         pattern = re.search(r"^input_match: '(.*)'$", text, re.MULTILINE).group(1)
-        for second in ("tests/unit/test_stats.py", "test_stats.py", "tests/test_stats2.py", "app/stats_test.py"):
+        for second in ("tests/unit/test_stats.py", "test_stats.py", "tests/test_stats2.py", "app/stats_test.py", "app/tests/test_stats.py",
+                       "tests/unit/tests/test_stats.py"):
             with self.subTest(second):
                 self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{second}"}}'))
         written = '{"file_path": "/work/tests/test_stats.py", "content": "def test_stats_of_one():"}'
@@ -1670,7 +1671,9 @@ class PythonEntryTest(unittest.TestCase):
         for phrase in ("no watch mode", "flaky(reruns", "exit code 0 for a pass", "selection by dotted module"):
             with self.subTest(phrase):
                 self.assertIn(phrase, facts)
-        for phrase in ("`conftest.py` holds shared fixtures", "writes only the missing ones"):
+        conftest = next(line for line in self.text.splitlines() if "`conftest.py` holds the fixtures" in line)
+        self.assertIn("reference/fixtures.html", conftest)
+        for phrase in ("writes only the missing ones",):
             with self.subTest(phrase):
                 line = next(line for line in self.text.splitlines() if phrase in line)
                 self.assertIn("](https://", line)
