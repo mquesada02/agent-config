@@ -1246,8 +1246,9 @@ SCRIPT_REST = (
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
     r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""")
-# A regex literal that holds a quote or a backtick: only such a literal can hide a later import. A `/`
-# can also be a division, so this reading only adds to the plain one. A closing `/` before `/` or `*`
+# A regex literal that holds a quote or a backtick can open a string in the plain reading and hide a
+# later import. This reading covers that form only: a literal that holds `//` or `/*` can still hide
+# one. A `/` can also be a division, so this reading only adds to the plain one. A closing `/` before `/` or `*`
 # starts a comment, so it closes no literal.
 REGEX_CHAR = r"""(?:\\[^\n]|\[(?:\\[^\n]|[^\]\\\n])*\]|[^/\\\n\[])"""
 REGEX_LITERAL = (
@@ -1471,6 +1472,9 @@ def path_operands(command):
         if not words:
             continue
         # https://www.gnu.org/software/bash/manual/html_node/Directory-Stack-Builtins.html
+        # The words hold the number of a redirect such as `2>`, which is no argument of the command.
+        if words[0] in ("pushd", "popd") and words[-1] in ("1", "2"):
+            words = words[:-1]
         if words == ["popd"]:
             folder = pushed.pop() if pushed else folder
             continue

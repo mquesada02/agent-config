@@ -449,6 +449,7 @@ class RoleTest(Base):
             "pushd web && popd && npx vitest run src": ["src"],
             "npm --prefix web test -- a && npx vitest run b": ["web/a", "b"],
             "npx vitest run --dir web src": ["src"],
+            "pushd web 2>/dev/null && npx vitest run src; popd 2>&1; npx vitest run t": ["web/src", "t"],
         })
 
     def test_a_type_only_import_gives_no_role(self):
