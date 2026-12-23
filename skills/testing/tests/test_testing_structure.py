@@ -1718,7 +1718,7 @@ class SetupExpectTest(unittest.TestCase):
 
     def test_the_python_location_reads_the_folders_and_pattern_of_the_command(self):
         layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
-        for part in ("path operands of `commands.python.test`", "`-s` folder", "`-p` pattern",
+        for part in ("path operands of `commands.python.test`", "the `-s` value, else the first operand", "the `-p` value, else the second operand",
                      "names only files", "With no such folder, row 4 gives none"):
             self.assertIn(part, layout)
 
@@ -1736,6 +1736,24 @@ class SetupExpectTest(unittest.TestCase):
             self.assertIn(part, flags)
         for page in ("docs.python.org/3/library/socket.html", "docs.python.org/3/library/socketserver.html"):
             self.assertIn(page, self.python_entry().split("### PAR-01")[1].split("### PAR-02")[0])
+
+    def test_no_path_is_appended_to_a_unittest_discover_command(self):
+        section = self.python_entry().split("### unittest")[1].split("## Runner facts")[0]
+        line = next(line for line in section.splitlines() if line.startswith("- Narrowing a run"))
+        for part in ("append no path", "`-k <stem>.`"):
+            self.assertIn(part, line)
+
+    def test_the_exit_code_of_a_collection_error_names_the_trial(self):
+        line = next(line for line in self.python_entry().splitlines() if "a collection error" in line)
+        self.assertIn("docs/research/testing-python.md", line)
+
+    def test_the_eval_readme_names_the_setup_case_with_the_gap(self):
+        with open(os.path.join(helper.SKILL, "evals", "README.md")) as f:
+            line = next(line for line in f if "allow_missing" in line)
+        for path in glob.glob(os.path.join(helper.SKILL, "evals", "*", "expect-setup.json")):
+            with open(path) as f:
+                if json.load(f).get("allow_missing"):
+                    self.assertIn(f"`{os.path.basename(os.path.dirname(path))}`", line)
 
 
 if __name__ == "__main__":

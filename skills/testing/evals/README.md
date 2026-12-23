@@ -24,7 +24,7 @@ Grade a setup case on the kept workspace (the folder that the run used as the re
 python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>/expect-setup.json [--before <rules file as it was before the run>]
 ```
 
-The first acceptance criterion of the setup ticket ("no missing section") means "no missing section except the expected gap": a `commands.<language>` entry for a language whose test command detection cannot find. The setup fixtures all have a detected test command, so no case hits the gap. Pass the gap to the grader with `allow_missing` when you add such a case.
+The first acceptance criterion of the setup ticket ("no missing section") means "no missing section except the expected gap": a `commands.<language>` entry for a language whose test command detection cannot find. Pass the gap to the grader with `allow_missing` in `expect-setup.json`. One setup case hits the gap: `setup-rerun-add-python-open-step`. The other setup fixtures have a detected test command.
 
 Grade a write case on its kept workspace and its saved final message. The report is the file that holds the final message. `--before` is the fixture repo as it was before the run:
 
