@@ -217,6 +217,8 @@ class PythonFactsTest(DetectCase):
             ("pyproject.toml", '[tool.poetry.dev-dependencies]\npytest = "^8"\n'),
             ("setup.cfg", "[options.extras_require]\ntest =\n    pytest\n"),
             ("requirements-dev.txt", "# tools\npytest==8.0\n"),
+            ("test-requirements.txt", "pytest\n"),
+            ("requirements/test.txt", "pytest\n"),
         )
         for name, content in lists:
             with self.subTest(content):

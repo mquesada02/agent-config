@@ -1071,8 +1071,8 @@ def setup_py_dependencies(path):
 
 
 def python_dependencies(base):
-    """(the dependency names of pyproject.toml, setup.py, setup.cfg and each requirements*.txt
-    file of a language root, problem text of an unreadable one)."""
+    """(the dependency names of pyproject.toml, setup.py, setup.cfg and each requirements file
+    of a language root (*requirements*.txt and requirements/*.txt), problem text of an unreadable one)."""
     data, state = load(os.path.join(base, "pyproject.toml"), tomllib.loads)
     data = data or {}
     problem = "pyproject.toml is not valid TOML" if state == "invalid" else None
@@ -1097,10 +1097,13 @@ def python_dependencies(base):
         extras, _ = ini_section(path, "options.extras_require")
         texts = [(options or {}).get("install_requires", ""), (options or {}).get("tests_require", "")]
         lists += [text.splitlines() for text in [*texts, *(extras or {}).values()]]
-    for path in sorted(glob.glob(os.path.join(glob.escape(base), "requirements*.txt"))):
+    escaped = glob.escape(base)
+    files = [path for pattern in ("*requirements*.txt", "requirements/*.txt")
+             for path in glob.glob(os.path.join(escaped, pattern))]
+    for path in sorted(files):
         text = read_text(path)
         if text is None:
-            problem = problem or f"{os.path.basename(path)} is not a readable text file"
+            problem = problem or f"{os.path.relpath(path, base)} is not a readable text file"
         lists.append((text or "").splitlines())
     names = set()
     for items in lists:
