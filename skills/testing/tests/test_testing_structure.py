@@ -1709,6 +1709,8 @@ class SetupExpectTest(unittest.TestCase):
             layout = f.read().split("## Layout")[1].split("## Libraries")[0]
         for setting in ("python_files", "testpaths"):
             self.assertIn(setting, layout)
+        existing = next(line for line in layout.splitlines() if line.startswith("| 2 |"))
+        self.assertIn("that the runner collects", existing)
 
 
 if __name__ == "__main__":
