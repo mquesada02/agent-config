@@ -3,6 +3,7 @@ import functools
 import glob
 import json
 import os
+import subprocess
 import re
 import sys
 import unittest
@@ -1805,6 +1806,18 @@ class SetupExpectTest(unittest.TestCase):
         for part in ('`-o addopts="<the other options of addopts>"`', "`--ff`", "`--nf`", "`--deselect`",
                      "how-to/cache.html", "docs/research/testing-python.md"):
             self.assertIn(part, kept)
+
+    def test_the_eval_readme_says_which_setup_fixtures_have_a_test_command(self):
+        with open(os.path.join(helper.SKILL, "evals", "README.md")) as f:
+            line = next(line for line in f if "allow_missing" in line)
+        self.assertIn("Every other setup fixture with a language has a detected test command", line)
+        for case in glob.glob(os.path.join(helper.SKILL, "evals", "setup-*")):
+            done = subprocess.run(
+                [sys.executable, os.path.join(helper.SKILL, "scripts", "intake.py"), os.path.join(case, "repo")],
+                capture_output=True, text=True, check=True)
+            facts = json.loads(done.stdout)["detected"]["facts"]
+            missing = [name for name, values in facts.items() if not values["commands"]["test"]["value"]]
+            self.assertEqual(bool(missing), f"`{os.path.basename(case)}`" in line, case)
 
 
 if __name__ == "__main__":
