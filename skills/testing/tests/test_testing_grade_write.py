@@ -813,5 +813,136 @@ class NodeTestGroupModelTest(GroupModelBase):
         self.assertFalse(self.selects("node --test src tests/unit", "tests/a.test.ts"))
 
 
+def load_grader():
+    spec = importlib.util.spec_from_file_location("grade_testing_write", GRADER)
+    grader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(grader)
+    return grader
+
+
+class SharedPatternTest(unittest.TestCase):
+    def test_the_grader_and_intake_strip_the_same_python_strings(self):
+        spec = importlib.util.spec_from_file_location("intake", os.path.join(helper.SKILL, "scripts", "intake.py"))
+        intake = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(intake)
+        grader = load_grader()
+        for name in ("pattern", "flags"):
+            with self.subTest(name):
+                self.assertEqual(getattr(grader.PYTHON_STRING_OR_COMMENT, name),
+                                 getattr(intake.PYTHON_STRING_OR_COMMENT, name))
+
+
+PY_NOTE = "No group: python. Tests are placed at the named or derived path.\n"
+
+
+@NEEDS_TOMLLIB
+class PythonReportTest(WriteGraderCase):
+    """A Python report and Python test files (grade_testing_write.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = os.path.join(self._scratch.name, "repo")
+
+    def put(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def grade(self, content, command="pytest tests", group="g", language="python"):
+        path = "tests/test_price.py"
+        self.put(path, content)
+        self.put("docs/agents/testing.md",
+                 f"```toml\n[[groups]]\nname = \"g\"\nlanguage = \"{language}\"\nsize = \"small\"\n"
+                 f"command = {json.dumps(command)}\n```\n")
+        text = report(file_section(path=path, group=group, command="pytest -n 2 tests/test_price.py"),
+                      scope="price.py", notes="" if group != "none" else PY_NOTE)
+        expect = {"tests": [path], "grouped": {path: group != "none"}}
+        return self.run_grader(text, ["--repo", self.repo, "--expect",
+                                      self.scratch_file(json.dumps(expect), "expect.json")])
+
+    def test_each_python_assertion_form_passes(self):
+        forms = (
+            "def test_a():\n    assert total([1]) == 1\n",
+            "def test_a():\n    with pytest.raises(ValueError):\n        total(None)\n",
+            "class T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(total([1]), 1)\n",
+            "def test_a(send):\n    send.assert_called_once_with(1)\n",
+        )
+        for content in forms:
+            with self.subTest(content):
+                done = self.grade(content)
+                self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_an_assert_in_a_comment_or_a_string_does_not_count(self):
+        done = self.grade('def test_a():\n    """\n    assert x\n    """\n    # assert x\n    total([1])\n')
+        self.assertIn("FAIL tests:", done.stdout)
+
+    def test_a_python_group_selects_for_write(self):
+        content = "def test_a():\n    assert 1\n"
+        self.put("tests/__init__.py", "")
+        selects = (
+            "pytest", "pytest tests", "uv run pytest tests/test_price.py", "poetry run pytest -n 2 --lf tests",
+            "CI=true python -m pytest -p no:randomly tests/", "python -m unittest",
+            "python -m unittest tests.test_price", "python -m unittest tests/test_price.py",
+            "python -m unittest discover -s tests", "python -m unittest discover tests",
+            "python -m unittest discover tests -v",
+            "pytest --numprocesses 2 tests", "pytest --numprocesses=2 --verbose --quiet tests",
+            "pytest --exitfirst --last-failed --collect-only tests",
+        )
+        for command in selects:
+            with self.subTest(command):
+                self.assertEqual(self.grade(content, command).returncode, 0, command)
+        refused = (
+            "pytest unit", "pytest -m slow", "pytest -k price", "pytest tests/test_price.py::test_a",
+            "pytest --ignore=other", "pytest tests && echo done", "python -m unittest -k price",
+            "python -m unittest tests.test_other", "python -m unittest discover -s tests -p price*.py",
+            "python -m unittest discover tests price*.py", "python -m unittest discover -s tests other",
+        )
+        for command in refused:
+            with self.subTest(command):
+                self.assertIn("FAIL grouped:", self.grade(content, command).stdout)
+                self.assertEqual(self.grade(content, command, group="none").returncode, 0, command)
+
+    def test_a_bare_unittest_group_selects_only_test_pattern_files(self):
+        grader = load_grader()
+        for command in ("python -m unittest", "python -m unittest -v"):
+            with self.subTest(command):
+                groups = [{"name": "u", "language": "python", "command": command}]
+                with tempfile.TemporaryDirectory() as repo:
+                    os.mkdir(os.path.join(repo, "tests"))
+                    self.assertEqual(grader.selecting_groups(groups, "tests/test_price.py", repo), [])
+                    open(os.path.join(repo, "tests", "__init__.py"), "w").close()
+                    self.assertEqual(grader.selecting_groups(groups, "tests/price_test.py", repo), [])
+                    self.assertEqual(grader.selecting_groups(groups, "tests/test_price.py", repo), ["u"])
+
+    def test_a_python_group_is_read_from_its_language_root(self):
+        grader = load_grader()
+        with tempfile.TemporaryDirectory() as repo:
+            os.makedirs(os.path.join(repo, "backend", "tests"))
+            for name in ("backend/setup.py", "backend/tests/__init__.py"):
+                open(os.path.join(repo, name), "w").close()
+            for command in ("python -m unittest", "python -m unittest discover -s tests",
+                            "python -m unittest tests.test_price", "pytest tests"):
+                with self.subTest(command):
+                    groups = [{"name": "u", "language": "python", "command": command}]
+                    self.assertEqual(grader.selecting_groups(groups, "backend/tests/test_price.py", repo), ["u"])
+
+    def test_nested_python_roots_read_a_group_from_the_language_root(self):
+        grader = load_grader()
+        with tempfile.TemporaryDirectory() as repo:
+            os.makedirs(os.path.join(repo, "backend", "tests"))
+            for name in ("pyproject.toml", "backend/pyproject.toml"):
+                open(os.path.join(repo, name), "w").close()
+            for command, selected in (("pytest backend/tests", ["u"]), ("pytest backend", ["u"]), ("pytest tests", [])):
+                with self.subTest(command):
+                    groups = [{"name": "u", "language": "python", "command": command}]
+                    self.assertEqual(
+                        grader.selecting_groups(groups, "backend/tests/test_price.py", repo), selected)
+
+    def test_a_python_report_names_python_in_the_no_group_line(self):
+        done = self.grade("def test_a():\n    assert 1\n", group="none", language="typescript")
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

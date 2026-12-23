@@ -59,11 +59,11 @@ Write the report as your final message, as "Report contract" says.
 Every run state maps to one result. The result of a test file is the first of these that applies:
 
 1. `not run (<reason>)`: no command is known, or the command cannot start, is a watch command (a watch flag, a watch subcommand, or a form that a loaded entry names as a watch form: for Vitest, the bare form, the `related` form without `--run` and every watch marker of its `TS-01` table; for Jest, `--watch` and `--watchAll`; for `node:test`, `--watch` and `--watch-path`), has an update mode, or runs more than 10 minutes.
-2. `fail (<names>)`: a test case of the file failed. A failure that names no test case is named by the path of the test file that holds it. Also `fail`: the run has a failure or a non-zero exit that no reported file holds. Then every file of the language gets `fail (<name or exit code>)`.
+2. `fail (<names>)`: a test case of the file failed. A failure that names no test case is named by the path of the test file that holds it. Also `fail`: the run has a failure or a non-zero exit that no reported file holds. Then every file of the language gets `fail (<name or exit code>)`. An exit code that a loaded entry names as an empty run (pytest and `unittest`: 5) is no failure: it gives result 3.
 3. `not run (no test collected)`: the run completed with no failure for the file, but a new test case of the file is not shown as executed.
 4. `pass`.
 
-A test case is shown as executed when the output names it, or when the output gives an executed count (for its file, else for the whole run) that is at least the number of new test cases. Write adds no reporter flag, except the reporter argument that a loaded entry names (Vitest: `--reporter=verbose`, Jest: `--json`, `node:test`: `--test-reporter=spec`), which shows each test case as run.
+A test case is shown as executed when the output names it, or when the output gives an executed count (for its file, else for the whole run) that is at least the number of new test cases. Write adds no reporter flag, except the reporter argument that a loaded entry names (Vitest: `--reporter=verbose`, Jest: `--json`, `node:test`: `--test-reporter=spec`, pytest: `-vv --durations=0`, `unittest`: `-v`), which shows each test case as run.
 
 ## Group and size
 
@@ -116,7 +116,7 @@ The report is your final message. It has these parts, in this order.
 3. The note lines, each at most once, in this order. The empty-scope report has only the line `No product file in scope. Name the files to test.` The failed-intake report has only the line `Intake failed: <message>.` Neither has a file section or another note. Otherwise:
    - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`.
    - The line `Invalid settings, ignored: <path> (<message>)[; ...].` Write it only when `rules.invalid_settings` is not empty. Each entry is one `path` and its `message`.
-   - The line `No group: <languages>. Tests are placed at the named or derived path.` The languages are each entry value (`rust`, `typescript` or `general`) that has a test case with Group `none`.
+   - The line `No group: <languages>. Tests are placed at the named or derived path.` The languages are each entry value (`rust`, `typescript`, `python` or `general`) that has a test case with Group `none`.
    - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files. A report whose every product file is not written has no file section and a Result line of zeros.
 4. One section per test file, `## File: <path>`, in the order of the files. It holds the table with the header `| Test | Point | Kind | Size | Group | Reason |`, then the line `Command: ...`, then the line `Run result: ...`.
    - One table row for each new test case. `Kind` is `unit`, `integration`, `property` or `snapshot`. `Size` is `small`, `medium` or `large`. `Group` is a group name or `none`.

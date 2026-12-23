@@ -1,0 +1,13 @@
+{
+  "tests": [
+    "tests/test_stats.py"
+  ],
+  "product": [
+    "app/stats.py",
+    "pyproject.toml"
+  ],
+  "fallback": "none",
+  "result": {
+    "tests/test_stats.py": "not run"
+  }
+}

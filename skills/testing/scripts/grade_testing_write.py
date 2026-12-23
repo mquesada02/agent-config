@@ -27,15 +27,18 @@ is required. The other keys are optional, and an absent key means no check:
   command_contains a string that every Command line must hold
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
 Exit code: 0 pass, 1 fail, 2 usage error or unreadable input.
-The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). It never
-calls intake.py.
+The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). For a
+grouped check of a Python file it also runs intake.py, which gives the language root of Python.
 """
 import argparse
 import fnmatch
+import functools
 import json
 import os
+import posixpath
 import re
 import shlex
+import subprocess
 import sys
 
 TITLE = re.compile(r"^# testing write: (\S.*)$")
@@ -49,7 +52,10 @@ INVALID_SETTINGS = re.compile(r"^Invalid settings, ignored: .+ \(.+\)\.$")
 # The note lines in report order: the fallback, invalid settings, No group and Not written lines.
 NOTE_ORDER = "aibc"
 NOTE_NAMES = {"a": "fallback", "i": "invalid settings", "b": "No group"}
-NO_GROUP = re.compile(r"^No group: (rust|typescript|general)(?:, (?:rust|typescript|general))*\. Tests are placed at the named or derived path\.$")
+NO_GROUP = re.compile(
+    r"^No group: (rust|typescript|python|general)(?:, (?:rust|typescript|python|general))*\. "
+    r"Tests are placed at the named or derived path\.$"
+)
 NOT_WRITTEN = re.compile(
     r"^Not written: (\S+) \((no test location is known|no test point|"
     r"no test case has a source for its expected value)\)\.$"
@@ -71,7 +77,7 @@ SETUP_MENTION = "/testing setup"
 RULES_FILE = os.path.join("docs", "agents", "testing.md")
 LANGUAGES = {
     ".rs": "rust", ".ts": "typescript", ".tsx": "typescript", ".js": "typescript",
-    ".mjs": "typescript", ".cjs": "typescript",
+    ".mjs": "typescript", ".cjs": "typescript", ".py": "python",
 }
 NAME_FLAGS = (
     "-t", "-k", "-g", "-p", "--grep", "--filter", "--test-name-pattern", "--testNamePattern",
@@ -88,6 +94,14 @@ RUST_VALUE_FLAGS = (
 SEPARATOR_CELL = re.compile(r"^:?-+:?$")
 ASSERTION = re.compile(r"\b((debug_)?assert(_\w+)?|expect|should)\s*[(.!]|\bt\.(Error|Errorf|Fatal|Fatalf)\(", re.IGNORECASE)
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+# A plain Python test asserts with a statement, a unittest method or a pytest call.
+PYTHON_ASSERTION = re.compile(
+    r"(?:^|[:;])[ \t]*assert\b|\bself\.assert\w+\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(",
+    re.MULTILINE,
+)
+PYTHON_STRING_OR_COMMENT = re.compile(
+    r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL
+)
 
 
 class Usage(Exception):
@@ -729,7 +743,99 @@ def node_group_selects(command, path):
     return False
 
 
-def selecting_groups(groups, path):
+PYTEST_FIXED_FLAGS = ("--lf", "--last-failed", "--co", "--collect-only", "-v", "-vv", "--verbose", "-q", "--quiet",
+                      "-x", "--exitfirst", "--strict-markers")
+PYTEST_FIXED_VALUE_FLAGS = ("-n", "--numprocesses", "--maxfail", "--tb", "-p", "--durations")
+UNITTEST_FIXED_FLAGS = ("-v", "-f", "-b")
+
+
+def python_group_selects(command, path, repo):
+    """Whether a pytest or unittest group command selects a file for write (the write column of the
+    Python entry). Returns None for any other command, so the caller keeps the old reading."""
+    tokens = command_tokens(command)
+    if tokens is None:
+        return False
+    if tokens[:2] in (["uv", "run"], ["poetry", "run"]):
+        tokens = tokens[2:]
+    # A program can have a folder, as in .venv/bin/python.
+    if tokens:
+        tokens[0] = os.path.basename(tokens[0])
+    if tokens[:1] in (["python"], ["python3"]) and tokens[1:2] == ["-m"]:
+        tokens = tokens[2:]
+    if tokens[:1] not in (["pytest"], ["unittest"]):
+        return None
+    if has_wrapper_marker(command):
+        return False
+    if tokens[0] == "unittest":
+        return unittest_selects(tokens[1:], path, repo)
+    flat = flat_tokens(tokens[1:], PYTEST_FIXED_FLAGS)
+    operands = []
+    index = 0
+    while index < len(flat):
+        token = flat[index]
+        if token in PYTEST_FIXED_VALUE_FLAGS:
+            index += 2
+        elif token in PYTEST_FIXED_FLAGS:
+            index += 1
+        elif token.startswith("-") or "::" in token:
+            return False
+        else:
+            operands.append(token)
+            index += 1
+    return not operands or any(path_below(operand, path) for operand in operands)
+
+
+def in_packages(repo, start, path):
+    """Whether each folder of a file below the start folder holds __init__.py, as discovery needs."""
+    below = posixpath.relpath(path, posixpath.normpath(start)).split("/")[:-1]
+    return all(os.path.isfile(os.path.join(repo, start, *below[: n + 1], "__init__.py")) for n in range(len(below)))
+
+
+def unittest_selects(words, path, repo):
+    """The write reading of the words after `unittest`: file or module operands, or discover with a start folder."""
+    discover = words[:1] == ["discover"]
+    flat = flat_tokens(words[1:] if discover else words)
+    operands, start = [], None
+    index = 0
+    while index < len(flat):
+        token = flat[index]
+        if token in UNITTEST_FIXED_FLAGS:
+            index += 1
+        elif discover and token in ("-s", "--start-directory") and index + 1 < len(flat):
+            start = flat[index + 1]
+            index += 2
+        elif token.startswith("-"):
+            return False
+        else:
+            operands.append(token)
+            index += 1
+    if discover:  # One operand is the start folder. A second one is a pattern, which write does not read.
+        if len(operands) > 1 or (operands and start):
+            return False
+        start = start or (operands[0] if operands else None)
+    if discover or not operands:  # A command with no operand runs the default discovery.
+        start = start or "."
+        return (fnmatch.fnmatch(os.path.basename(path), "test*.py") and path_below(start, path)
+                and in_packages(repo, start, path))
+    module = path[:-len(".py")].replace("/", ".")
+    return any(operand in (path, module) for operand in operands)
+
+
+@functools.lru_cache(maxsize=None)
+def python_root(repo):
+    """The language root of Python, "" for the repo root: a group with no root key runs there.
+    intake.py decides it, so it is read through its command line."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
+    done = subprocess.run([sys.executable, "-I", script, repo], capture_output=True, text=True, encoding="utf-8")
+    try:
+        languages = json.loads(done.stdout)["detected"]["languages"]
+    except (ValueError, KeyError, TypeError):
+        raise Usage(f"intake.py gave no languages: {done.stderr.strip()}")
+    roots = [language["root"] for language in languages if language["name"] == "python"]
+    return roots[0] if roots and roots[0] != "." else ""
+
+
+def selecting_groups(groups, path, repo="."):
     """Names of the recorded groups that select a file. A name filter or a project flag skips a group."""
     language = LANGUAGES.get(os.path.splitext(path)[1])
     names = []
@@ -743,10 +849,16 @@ def selecting_groups(groups, path):
                 names.append(group["name"])
             continue
         selected = None
+        if language == "python":
+            root = python_root(repo)
+            if root and not path.startswith(root + "/"):
+                continue
+            inside = path[len(root) + 1:] if root else path
+            selected = python_group_selects(group["command"], inside, os.path.join(repo, root))
         for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
-            selected = reader(group["command"], path)
             if selected is not None:
                 break
+            selected = reader(group["command"], path)
         if selected is not None:
             if selected:
                 names.append(group["name"])
@@ -784,8 +896,14 @@ def check_repo(repo, before, expect, model):
         except (OSError, UnicodeDecodeError):
             fail("tests", f"{path}: the test file does not exist or is not readable")
             continue
-        if not ASSERTION.search(COMMENT.sub("", content)):
-            fail("tests", f"{path}: the file holds no assert, expect, should, t.Error or t.Fatal")
+        if path.endswith(".py"):
+            found = PYTHON_ASSERTION.search(PYTHON_STRING_OR_COMMENT.sub('""', content))
+            forms = "assert, pytest.raises, pytest.warns, pytest.fail, self.assert* or mock assertion"
+        else:
+            found = ASSERTION.search(COMMENT.sub("", content))
+            forms = "assert, expect, should, t.Error or t.Fatal"
+        if not found:
+            fail("tests", f"{path}: the file holds no {forms}")
     for path in expect.get("product", []):
         try:
             with open(os.path.join(repo, path), "rb") as now, open(os.path.join(before, path), "rb") as was:
@@ -820,7 +938,7 @@ def check_repo(repo, before, expect, model):
                 continue
             cells = {row[4] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
             if want:
-                selecting = selecting_groups(groups, path)
+                selecting = selecting_groups(groups, path, repo)
                 if not selecting:
                     fail("grouped", f"{path}: no recorded group of the rules file selects it")
                 elif not cells or not cells <= set(selecting):

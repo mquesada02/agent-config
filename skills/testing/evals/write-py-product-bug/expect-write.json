@@ -1,0 +1,15 @@
+{
+  "tests": [
+    "tests/test_discount.py"
+  ],
+  "product": [
+    "app/discount.py"
+  ],
+  "fallback": "none",
+  "result": {
+    "tests/test_discount.py": "fail"
+  },
+  "bugs": [
+    "test_applies_a_percent_discount"
+  ]
+}

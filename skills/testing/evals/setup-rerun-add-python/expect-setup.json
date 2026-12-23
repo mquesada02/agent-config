@@ -1,0 +1,26 @@
+{
+  "set": {
+    "languages": [
+      {
+        "name": "python",
+        "root": "."
+      }
+    ],
+    "commands.python.test": "pytest",
+    "groups": [
+      {
+        "name": "unit",
+        "language": "python",
+        "size": "small",
+        "command": "pytest tests"
+      }
+    ]
+  },
+  "contains": [
+    "- Keep tests small."
+  ],
+  "absent": [
+    "languages = []",
+    "groups = []"
+  ]
+}
