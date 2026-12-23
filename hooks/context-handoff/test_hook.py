@@ -20,6 +20,7 @@ import runtime_dir  # noqa: E402
 
 hook.runtime_dir = runtime_dir
 HOOK = os.path.join(HERE, "hook.py")
+HOOK_VARIABLES = ("CLAUDE_CODE_SESSION_ATTENDED", "CONTEXT_HANDOFF_SUCCESSOR", "ORCA_TERMINAL_HANDLE")  # the variables that the hook reads
 SESSION = "11111111-2222-3333-4444-555555555555"
 LAUNCHER = os.path.join(os.path.realpath(HERE), "launch.py")
 NO_RESULT = "launcher gave no result; check Orca for a successor terminal before you start one"
@@ -48,6 +49,12 @@ def filler(size, text="x"):
 
 class HookTestCase(unittest.TestCase):
     def setUp(self):
+        # The in-process tests call the hook in this process: it must not read the variables of the session that runs them.
+        environment = unittest.mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        for name in HOOK_VARIABLES:
+            os.environ.pop(name, None)
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         self.tmp = os.path.join(self.root, "tmp")
@@ -122,6 +129,24 @@ class HookTestCase(unittest.TestCase):
     def seed_over_threshold(self):
         self.seed_window()
         self.write_transcript([assistant(90000)])
+
+
+class EnvironmentControlTest(unittest.TestCase):
+    def test_the_hook_does_not_see_the_variables_of_the_test_run(self):
+        class Probe(HookTestCase):
+            def runTest(self):
+                self.assertEqual([name for name in HOOK_VARIABLES if name in os.environ], [])
+                self.seed_over_threshold()
+                dir_fd = os.open(self.folder, os.O_RDONLY)
+                self.addCleanup(os.close, dir_fd)
+                with unittest.mock.patch.dict(os.environ, {"TMPDIR": self.tmp}):
+                    self.assert_block(hook.check_threshold(dir_fd, self.hook_input(), SESSION, {}, True))
+
+        outside = dict.fromkeys(HOOK_VARIABLES, "0")
+        with unittest.mock.patch.dict(os.environ, outside):
+            result = Probe().run()
+            self.assertEqual({name: os.environ.get(name) for name in HOOK_VARIABLES}, outside)
+        self.assertEqual((result.testsRun, result.errors + result.failures), (1, []))
 
 
 # Runs a script as __main__ with a folder holding a shadow `runtime_dir` module first on the search path. The driver never imports the module itself.
@@ -1214,10 +1239,9 @@ class NoTestSwitchTest(unittest.TestCase):
     def test_the_hook_reads_only_the_documented_environment(self):
         with open(HOOK) as handle:
             source = handle.read()
-        self.assertEqual(source.count("os.environ"), 3)  # CLAUDE_CODE_SESSION_ATTENDED, CONTEXT_HANDOFF_SUCCESSOR and ORCA_TERMINAL_HANDLE; TMPDIR is read in runtime_dir
-        self.assertIn('"CLAUDE_CODE_SESSION_ATTENDED"', source)
-        self.assertIn('"CONTEXT_HANDOFF_SUCCESSOR"', source)
-        self.assertIn('"ORCA_TERMINAL_HANDLE"', source)
+        self.assertEqual(source.count("os.environ"), len(HOOK_VARIABLES))  # TMPDIR is read in runtime_dir
+        for name in HOOK_VARIABLES:
+            self.assertIn(f'"{name}"', source)
 
 
 if __name__ == "__main__":
