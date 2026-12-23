@@ -508,6 +508,8 @@ class RoleTest(Base):
             "if (s === \")\") log(\"moved from 'k6'\")",
             "x = {a:1} / 2 //* from 'k6'", "if (/'/.test(s) && t === \")\") log(\"moved from 'k6'\")",
             "if (x /* don't */ && t === \")\") log(\"moved from 'k6'\")",
+            "x = {a:1} / 2 //**/ from 'k6'", "if (a  / 2 && t === \"/)\") log(\"moved from 'k6'\")",
+            "if (a! / 2 && t === \"/)\") log(\"moved from 'k6'\")",
         )
         self.assert_roles({f"src/m{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
 
@@ -515,13 +517,20 @@ class RoleTest(Base):
         lines = (
             "if (/\"/.test(x)) /`/.test(s)", "if (x /* don't */) /`/.test(s)", "while (/'/.test(s)) /`/.test(s)",
             "const re = /`//* why */", "const re = /`/// why", "const a = [...await /`/.exec(s)]",
+            "if (n! / 2 > 1) /`/.test(t)", "if (i++ / 2 > 1) /`/.test(t)", "if (\"9\" / 2 > 1) /`/.test(t)",
+            "if (a /* c */ / 2 > 1) /`/.test(t)", "if (a  / 2 > 1) /`/.test(t)", "if (f(a) / 2) /`/.test(t)",
+            "if (await /'/.test(s)) /`/.test(t)", "if (typeof /'/ === 'object') /`/.test(t)",
+            "if (k in /'/) /`/.test(t)",
         )
         self.assert_roles({f"src/q{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
 
-    def test_many_block_comments_stall_no_import_search(self):
-        # A comment pattern that can run past `*/` takes seconds here, and twice that for each comment more.
+    def test_a_long_run_of_one_form_stalls_no_import_search(self):
+        # A pattern that reads one text in two ways takes seconds here, and twice that for each repeat more.
         start = time.monotonic()
-        self.assert_roles({"src/a.ts": ("export " + "/* c */ " * 24 + "const a = 1\n", "product")})
+        self.assert_roles({
+            "src/a.ts": ("export " + "/* c */ " * 24 + "const a = 1\n", "product"),
+            "src/b.ts": ("if (" + ".a" * 24 + "\n", "product"),
+        })
         self.assertLess(time.monotonic() - start, 2)
 
     def test_a_slash_earlier_on_the_line_hides_no_regex_literal(self):
