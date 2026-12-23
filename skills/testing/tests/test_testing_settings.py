@@ -278,7 +278,7 @@ class RoleTest(Base):
         })
 
     def test_an_openapi_document_that_a_group_command_names_stays_interface(self):
-        text = group(kind="contract", size="medium", command="schemathesis run web/openapi.yaml")
+        text = group(kind="contract", size="medium", command="schemathesis run openapi.yaml")
         self.assert_roles({"web/openapi.yaml": ("openapi: 3.1.0\n", "interface")}, replace={"groups": text})
 
     def test_an_import_of_a_module_that_only_tests_use(self):
