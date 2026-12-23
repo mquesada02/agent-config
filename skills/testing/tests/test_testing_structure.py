@@ -331,9 +331,26 @@ class SetupModeTest(unittest.TestCase):
         headings = [line for line in read(SETUP_MD).splitlines() if line.startswith("## Step ")]
         self.assertEqual(tuple(headings), SETUP_STEPS)
 
+    def test_setup_takes_two_turns_and_the_first_writes_nothing(self):
+        text = read(SETUP_MD)
+        self.assertIn("Otherwise turn 1 runs steps 1 to 5, shows the draft and ends. It never writes "
+                      "the rules file, whatever the request says about approval.", text)
+        self.assertIn("**Setup takes two turns** when it has something to write.", text)
+        detect = text.split("\n## Step 1: Detect\n")[1].split("\n## ")[0]
+        approve = text.split("\n## Step 5: Approve and write\n")[1].split("\n## ")[0]
+        self.assertIn("Put the entries also in the message of step 5", detect)
+        for sentence in ("**End your turn here.** Your final message of this turn holds the heading "
+                         "`## Draft before writing`",
+                         "Make no Write or Edit call of the rules file in this turn.",
+                         "The approval is only a reply that the user sends after this message.",
+                         "Do this also when the request already gives the answers or the approval"):
+            with self.subTest(sentence):
+                self.assertIn(sentence, approve)
+        self.assertIn("The first turn never writes the rules file", read(SKILL_MD))
+
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
-        cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and os.path.isdir(os.path.join(EVALS, n))]
-        self.assertTrue(cases)
+        cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
+        self.assertEqual(len(cases), 4)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -485,7 +502,9 @@ class EvalCaseTest(unittest.TestCase):
         cases = self.cases()
         self.assertTrue(cases)
         for case in cases:
-            for entry in CASE_ENTRIES:
+            # A setup reply case has no repo: its scaffold copies the repo of the first-turn case.
+            shared = case.startswith("setup-") and case.endswith("-reply")
+            for entry in (e for e in CASE_ENTRIES if not (shared and e == "repo")):
                 with self.subTest(case=case, entry=entry):
                     self.assertTrue(os.path.exists(os.path.join(EVALS, case, entry)))
 

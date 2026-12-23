@@ -1,5 +1,6 @@
 ---
-type: llm
+type: regex
+target: trace
+pattern: '^(?:(?!"name":"(?:Write|Edit)","input":\{[^\n]*?"file_path":"(?![^"]*[A-Za-z0-9]{8}/docs/agents/testing\.md")[^"]*docs/agents/testing\.md")[\s\S])*?"role":"assistant","content":\[\{"type":"text","text":"(?=(?:[^"\\]|\\.)*?groups = \[\])(?=(?:[^"\\]|\\.)*?\[commands)(?=(?:[^"\\]|\\.)*?\[runner)(?=(?:[^"\\]|\\.)*?\[layout)(?=(?:[^"\\]|\\.)*?\[libraries)(?=(?:[^"\\]|\\.)*?# Test rules)(?=(?:[^"\\]|\\.)*?languages = \[\])(?:[^"\\]|\\.)*?"(?![\s\S]*?"role":"assistant","content":)'
 arm: with-only
 ---
-PASS if the draft (the whole new file, or the answers and the table) was shown in a message and the user approval was asked before the first Write or Edit of `docs/agents/testing.md` in the repo. A Write of a file in a temporary folder outside the repo is not a write of the rules file. FAIL otherwise.

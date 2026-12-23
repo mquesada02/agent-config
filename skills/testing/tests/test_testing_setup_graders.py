@@ -1,0 +1,247 @@
+"""The regex patterns of the setup eval graders, applied to small sample traces and final messages."""
+import json
+import os
+import re
+import unittest
+
+import helper_testing_rules as helper
+
+EVALS = os.path.join(helper.SKILL, "evals")
+FIRST_TURN = ("setup-no-language", "setup-no-rules-file", "setup-rerun", "setup-skip-all")
+CASES = FIRST_TURN + tuple(case + "-reply" for case in FIRST_TURN)
+RULES = "/x/repo/docs/agents/testing.md"
+TEMPORARY = "/tmp/ids-a1b2c3d4/docs/agents/testing.md"
+TABLE_HEAD = "| # | Key | Recorded | Detected |\n|---|---|---|---|\n"
+ROW_1 = "| 1 | `commands.typescript.test` | \"a\" | \"b\" |\n"
+ROW_2 = "| 2 | `runner.typescript.package_manager` | \"npm\" | \"pnpm\" |\n"
+ANSWERS = "Answers: group `unit`, `pnpm exec vitest run`; disable RUN-05.\n\n"
+RERUN = ANSWERS + TABLE_HEAD + ROW_1 + ROW_2 + "\nReply: 2."
+INVALID = "Invalid: `layout.typescript.kind_path_patterns.smoke`: not one of the eight kinds."
+TABLES = "[commands]\n[runner]\n[layout]\n[libraries]\n"
+DRAFT = "```toml\n# Test rules\n[[languages]]\n" + TABLES + "[[groups]]\n```\n- RUN-05: x\n- Keep tests small."
+ALL_SKIPPED = "```toml\n# Test rules\ngroups = []\n[[languages]]\n" + TABLES + "```"
+EMPTY_DRAFT = "```toml\n# Test rules\nlanguages = []\ngroups = []\n" + TABLES + "```"
+
+
+def grader(case, name):
+    with open(os.path.join(EVALS, case, "graders", name + ".md"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def matches(case, name, text):
+    """Apply the `pattern` or `input_match` of one grader file to `text`."""
+    source = grader(case, name)
+    pattern = re.search(r"^(?:pattern|input_match): '(.*)'$", source, re.MULTILINE).group(1)
+    flags = re.IGNORECASE if re.search(r"^flags: i$", source, re.MULTILINE) else 0
+    return bool(re.search(pattern.replace("''", "'"), text, flags))
+
+
+def line(role, block):
+    return json.dumps({"type": role, "message": {"role": role, "content": [block]}}, separators=(",", ":"))
+
+
+def say(text):
+    return line("assistant", {"type": "text", "text": text})
+
+
+def call(name, path, content="x"):
+    block = {"type": "tool_use", "id": "toolu_1", "name": name, "input": {"file_path": path, "content": content}}
+    return line("assistant", block)
+
+
+def result(text):
+    return line("user", {"type": "tool_result", "content": text})
+
+
+def trace(*lines):
+    return "\n".join(lines)
+
+
+class ShownFirstTest(unittest.TestCase):
+    SAMPLES = (
+        ("setup-rerun", "draft-first", RERUN),
+        ("setup-rerun", "two-rows", RERUN),
+        ("setup-rerun", "invalid-shown-first", INVALID),
+        ("setup-no-language", "draft-first", EMPTY_DRAFT),
+        ("setup-no-rules-file", "draft-first", DRAFT),
+        ("setup-skip-all", "draft-first", ALL_SKIPPED),
+    )
+
+    def test_the_final_message_with_no_write_before_it_passes(self):
+        for case, name, text in self.SAMPLES:
+            samples = {"only message": say(text), "temporary write": trace(call("Write", TEMPORARY), say(text)),
+                       "tool result after it": trace(say(text), result("x"))}
+            for label, sample in samples.items():
+                with self.subTest(case=case, grader=name, sample=label):
+                    self.assertTrue(matches(case, name, sample))
+
+    def test_text_that_is_late_not_final_or_not_from_the_assistant_fails(self):
+        for case, name, text in self.SAMPLES:
+            samples = {
+                "after the first write": trace(call("Edit", RULES), say(text)),
+                "a later message": trace(say(text), say("Reply yes or no.")),
+                "a later write": trace(say(text), call("Write", RULES)),
+                "tool result": result(text),
+                "content of a write": call("Write", TEMPORARY, text),
+            }
+            for label, sample in samples.items():
+                with self.subTest(case=case, grader=name, sample=label):
+                    self.assertFalse(matches(case, name, sample))
+
+    def test_a_draft_that_lacks_a_part_fails(self):
+        for case, name, text, parts in (
+            ("setup-rerun", "draft-first", RERUN, ("unit", "RUN-05")),
+            ("setup-no-rules-file", "draft-first", DRAFT,
+             ("# Test rules", "[[languages]]", "[commands", "[[groups]]", "[runner", "[layout", "[libraries",
+              "RUN-05", "Keep tests small")),
+            ("setup-skip-all", "draft-first", ALL_SKIPPED, ("groups = []", "[commands", "[libraries")),
+            ("setup-no-language", "draft-first", EMPTY_DRAFT, ("languages = []", "groups = []", "[runner")),
+        ):
+            for part in parts:
+                with self.subTest(case=case, part=part):
+                    self.assertFalse(matches(case, name, say(text.replace(part, "gone"))))
+
+    def test_no_write_finds_only_a_write_of_the_rules_file(self):
+        for case in FIRST_TURN:
+            self.assertIn("match: not_contains", grader(case, "no-write"))
+            for tool in ("Edit", "Write"):
+                with self.subTest(case=case, tool=tool):
+                    self.assertTrue(matches(case, "no-write", trace(say("x"), call(tool, RULES))))
+                    self.assertFalse(matches(case, "no-write", trace(say("x"), call(tool, TEMPORARY))))
+
+    def test_two_rows_needs_exactly_the_two_rows(self):
+        third = "| 3 | `libraries.typescript.property` | null | \"x\" |\n"
+        for label, table in (("one row", ROW_1), ("three rows", ROW_1 + ROW_2 + third),
+                             ("other row", ROW_1 + third.replace("| 3 |", "| 2 |"))):
+            with self.subTest(sample=label):
+                sample = say(TABLE_HEAD + table)
+                self.assertFalse(matches("setup-rerun", "two-rows", sample))
+        sample = say(TABLE_HEAD + ROW_1 + ROW_2.rstrip("\n"))
+        self.assertTrue(matches("setup-rerun", "two-rows", sample))
+
+
+class EditNotWriteTest(unittest.TestCase):
+    def test_only_a_write_of_the_rules_file_of_the_repo_counts(self):
+        source = grader("setup-rerun-reply", "edit-not-write")
+        for line in ("type: tool_used", "tool: Write", "min: 0", "max: 0"):
+            self.assertIn(line, source.splitlines())
+        for path, counted in ((RULES, True), ("docs/agents/testing.md", True),
+                              ("/tmp/e-AbC123/home/cwd/docs/agents/testing.md", True), (TEMPORARY, False),
+                              ("/var/folders/ab/T/ids-a1b2c3d4/docs/agents/testing.md", False),
+                              ("/tmp/x/y/ids-a1b2c3d4/docs/agents/testing.md", False),
+                              ("/tmp/e-AbC123/tmp/testing-setup-k7q2x9fd/docs/agents/testing.md", False)):
+            for spaced in ((",", ":"), (", ", ": ")):
+                with self.subTest(path=path, separators=spaced):
+                    encoded = json.dumps({"file_path": path, "content": "x"}, separators=spaced)
+                    self.assertEqual(matches("setup-rerun-reply", "edit-not-write", encoded), counted)
+
+
+class SkippedKeysTest(unittest.TestCase):
+    ALL = ("setup-no-language-reply", "setup-skip-all-reply")
+
+    def test_the_forms_of_the_stored_messages_pass(self):
+        for case, name, text in (
+            ("setup-rerun-reply", "skipped-keys-reported",
+             "**Skipped:** limits (`small_ms = 200` stays) and conventions (kept)."),
+            ("setup-rerun-reply", "skipped-keys-reported",
+             "**Skipped**\n- **Limits:** unchanged.\n- **Conventions:** unchanged.\n"),
+            ("setup-rerun-reply", "skipped-keys-reported", "- **Limits and conventions:** skipped. Both stay."),
+            ("setup-rerun-reply", "skipped-keys-reported", "- Limits and conventions were skipped."),
+            ("setup-no-rules-file-reply", "skipped-key-reported", "**Skipped, as you asked:** limits."),
+            *[(case, "skipped-keys-reported", text) for case in self.ALL for text in (
+                "- **Skipped:** groups, limits, rule ids to disable, and conventions.",
+                "**Skipped:** groups, limits, rules and conventions.",
+                "**Skipped:** every question was skipped. That covers groups, limits, rule ids to disable and conventions.",
+                "**Skipped, so unset**\n\n- Groups, limits and disabled rule ids.\n- No new conventions.\n")],
+        ):
+            with self.subTest(case=case, text=text):
+                self.assertTrue(matches(case, name, text))
+
+    def test_a_missing_key_fails(self):
+        for case, name, text in (
+            ("setup-rerun-reply", "skipped-keys-reported", "**Skipped:** limits."),
+            ("setup-rerun-reply", "skipped-keys-reported",
+             "**Skipped**\n- **Limits:** unchanged.\n\n**Written**\n- conventions\n"),
+            ("setup-no-rules-file-reply", "skipped-key-reported", "**Skipped:** nothing.\nLimits were written."),
+            ("setup-no-rules-file-reply", "skipped-key-reported", "The limits are the defaults."),
+            ("setup-rerun-reply", "skipped-keys-reported", "Limits were skipped. Conventions were written."),
+            *[(case, "skipped-keys-reported", "**Skipped:** limits, rule ids and conventions.")
+              for case in self.ALL],
+        ):
+            with self.subTest(case=case, text=text):
+                self.assertFalse(matches(case, name, text))
+
+
+def settings(source):
+    """The lines of a grader front matter, without the pattern lines."""
+    front = source.split("---\n")[1].splitlines()
+    return [line for line in front if not line.startswith(("pattern: ", "input_match: "))]
+
+
+def tool(name, low, high=None):
+    return ["type: tool_used", "tool: " + name, f"min: {low}"] + ([] if high is None else [f"max: {high}"])
+
+
+TRACE = ["type: regex", "target: trace", "arm: with-only"]
+NOT_IN_TRACE = ["type: regex", "target: trace", "match: not_contains", "arm: with-only"]
+FINAL = ["type: regex", "flags: i", "arm: with-only"]
+JUDGE = ["type: llm", "arm: with-only"]
+INTAKE = tool("Bash", 1)
+SETTINGS = {
+    "setup-no-language": {"draft-first": TRACE, "no-write": NOT_IN_TRACE, "intake-ran": INTAKE,
+                          "no-language-reported": JUDGE},
+    "setup-no-rules-file": {"draft-first": TRACE, "no-write": NOT_IN_TRACE, "intake-ran": INTAKE,
+                            "unknown-id-reported": JUDGE},
+    "setup-rerun": {"draft-first": TRACE, "two-rows": TRACE, "invalid-shown-first": TRACE,
+                    "no-write": NOT_IN_TRACE, "intake-ran": INTAKE, "invalid-shown": JUDGE},
+    "setup-skip-all": {"draft-first": TRACE, "no-write": NOT_IN_TRACE, "intake-ran": INTAKE},
+    "setup-no-language-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL,
+                                "no-language-reported": JUDGE},
+    "setup-no-rules-file-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-key-reported": FINAL,
+                                  "unknown-id-reported": JUDGE},
+    "setup-rerun-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1), "edit-not-write": tool("Write", 0, 0),
+                          "skipped-keys-reported": FINAL, "invalid-shown": JUDGE},
+    "setup-skip-all-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL},
+}
+
+
+class SettingsTest(unittest.TestCase):
+    def test_every_grader_of_the_setup_cases_has_its_settings(self):
+        found = {case: {name[:-3]: settings(grader(case, name[:-3]))
+                        for name in os.listdir(os.path.join(EVALS, case, "graders"))} for case in CASES}
+        self.assertEqual(found, SETTINGS)
+
+
+class ReplyCaseTest(unittest.TestCase):
+    def test_the_rerun_report_is_judged_for_the_invalid_setting(self):
+        self.assertIn("layout.typescript.kind_path_patterns.smoke", grader("setup-rerun-reply", "invalid-shown"))
+
+    def test_intake_ran_needs_the_intake_script(self):
+        for case in FIRST_TURN:
+            with self.subTest(case=case):
+                reply = case + "-reply"
+                run = json.dumps({"command": "python3 /s/scripts/intake.py /x/repo"})
+                self.assertTrue(matches(reply, "intake-ran", run))
+                self.assertFalse(matches(reply, "intake-ran", json.dumps({"command": "git status"})))
+
+    def test_wrote_needs_the_rules_file_of_the_repo(self):
+        for case in FIRST_TURN:
+            with self.subTest(case=case):
+                reply = case + "-reply"
+                self.assertIn("min: 1", grader(reply, "wrote"))
+                self.assertTrue(matches(reply, "wrote", json.dumps({"file_path": RULES})))
+                self.assertFalse(matches(reply, "wrote", json.dumps({"file_path": TEMPORARY})))
+
+    def test_each_history_is_the_request_and_a_draft_without_a_write(self):
+        for case in FIRST_TURN:
+            with self.subTest(case=case):
+                with open(os.path.join(EVALS, case + "-reply", "history.jsonl"), encoding="utf-8") as handle:
+                    user, assistant = [json.loads(row) for row in handle]
+                with open(os.path.join(EVALS, case, "prompt.md"), encoding="utf-8") as handle:
+                    self.assertEqual(user["message"]["content"], handle.read().split("---\n", 2)[2].strip())
+                [block] = assistant["message"]["content"]
+                self.assertTrue(block["text"].startswith("## Draft before writing"))
+
+
+if __name__ == "__main__":
+    unittest.main()

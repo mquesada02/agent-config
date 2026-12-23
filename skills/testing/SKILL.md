@@ -19,6 +19,7 @@ For `/testing setup`, follow these steps in order:
 
 1. Load [general.md](general.md). It is always loaded. Its catalogue table lists the rule ids that the interview offers.
 2. Load [setup.md](setup.md) and follow it. It runs the intake script itself (see "Rules file"), so this flow step runs no intake. It loads no language entry.
+3. The first turn never writes the rules file: when there is something to write, it ends with the draft (step 5 of [setup.md](setup.md)), also when the request says to approve and write. Write only after a reply to that draft.
 
 ## Review flow
 
