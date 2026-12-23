@@ -148,6 +148,10 @@ class PythonFactsTest(DetectCase):
         self.assertEqual(self.detect("load/price.js", "load/price.py")["roles"],
                          {"load/price.js": "test", "load/price.py": "product"})
 
+    def test_the_test_paths_of_unittest_follow_its_pattern(self):
+        facts = self.python(("pyproject.toml", PYPROJECT), ("src/testcart.py", UNITTEST_FILE))
+        self.assert_fact(facts["layout"]["test_paths"], ["src"], "detected")
+
     def test_a_multi_line_import_of_test_case_gives_unittest(self):
         content = "from unittest import (\n    TestCase,\n)\n\n\nclass T(TestCase):\n    pass\n"
         facts = self.python(("pyproject.toml", PYPROJECT), ("tests/test_a.py", content))

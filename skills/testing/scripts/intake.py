@@ -1066,10 +1066,15 @@ def python_code(path):
     return PYTHON_STRING_OR_COMMENT.sub('""', read_text(path) or "")
 
 
+def test_folders(files, patterns):
+    """The first path segments of the files that fit the test file patterns."""
+    return sorted({rel.split("/")[0] if "/" in rel else "." for rel in files if fits_python_files(rel, patterns)})
+
+
 def scan_python(base, patterns):
-    """(first path segments of the test files, the conftest.py files, a test file imports pytest,
-    a test file uses unittest.TestCase)."""
-    tops, setup, pytest_import, test_case = set(), [], False, False
+    """(the .py files, the conftest.py files, a test file imports pytest, a test file uses
+    unittest.TestCase)."""
+    files, setup, pytest_import, test_case = [], [], False, False
     for current, _, names in walk(base):
         parts = parts_of(current, base)
         for name in names:
@@ -1079,14 +1084,12 @@ def scan_python(base, patterns):
                 continue
             if not name.endswith(".py"):
                 continue
-            is_test = fits_python_files(rel, patterns)
-            if is_test:
-                tops.add(parts[0] if parts else ".")
-            if is_test or name.startswith("test") or any(part in TEST_FOLDERS for part in parts):
+            files.append(rel)
+            if fits_python_files(rel, patterns) or name.startswith("test") or any(part in TEST_FOLDERS for part in parts):
                 code = python_code(os.path.join(current, name))
                 pytest_import = pytest_import or bool(PYTEST_IMPORT.search(code))
                 test_case = test_case or bool(TEST_CASE_USE.search(code))
-    return sorted(tops), setup, pytest_import, test_case
+    return files, setup, pytest_import, test_case
 
 
 def python_facts(repo, root):
@@ -1103,7 +1106,7 @@ def python_facts(repo, root):
             why = f"{config} sets no {key}" if config else "no pytest config file"
             config_facts[key] = fact(None, "default", why)
     patterns = config_facts["python_files"]["value"] or PYTHON_FILE_PATTERNS["pytest"]
-    test_paths, setup_files, pytest_import, test_case = scan_python(base, patterns)
+    python_names, setup_files, pytest_import, test_case = scan_python(base, patterns)
     deps, unreadable = python_dependencies(base)
 
     manager = None
@@ -1141,6 +1144,7 @@ def python_facts(repo, root):
         commands = {key: fact(None, "unknown", why) for key in ("test", "worker_flag", "changed")}
         file_pattern = fact(None, "unknown", why)
 
+    test_paths = test_folders(python_names, PYTHON_FILE_PATTERNS["unittest"] if runner_name == "unittest" else patterns)
     source = "dependency lists"
     snapshot = fact("syrupy" if "syrupy" in deps else None, "detected", source)
     library = {

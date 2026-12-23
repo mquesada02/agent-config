@@ -868,6 +868,7 @@ class PythonReportTest(WriteGraderCase):
 
     def test_a_python_group_selects_for_write(self):
         content = "def test_a():\n    assert 1\n"
+        self.put("tests/__init__.py", "")
         selects = (
             "pytest", "pytest tests", "uv run pytest tests/test_price.py", "poetry run pytest -n 2 --lf tests",
             "CI=true python -m pytest -p no:randomly tests/", "python -m unittest",
@@ -892,8 +893,12 @@ class PythonReportTest(WriteGraderCase):
         for command in ("python -m unittest", "python -m unittest -v"):
             with self.subTest(command):
                 groups = [{"name": "u", "language": "python", "command": command}]
-                self.assertEqual(grader.selecting_groups(groups, "tests/price_test.py"), [])
-                self.assertEqual(grader.selecting_groups(groups, "tests/test_price.py"), ["u"])
+                with tempfile.TemporaryDirectory() as repo:
+                    os.mkdir(os.path.join(repo, "tests"))
+                    self.assertEqual(grader.selecting_groups(groups, "tests/test_price.py", repo), [])
+                    open(os.path.join(repo, "tests", "__init__.py"), "w").close()
+                    self.assertEqual(grader.selecting_groups(groups, "tests/price_test.py", repo), [])
+                    self.assertEqual(grader.selecting_groups(groups, "tests/test_price.py", repo), ["u"])
 
     def test_a_python_report_names_python_in_the_no_group_line(self):
         done = self.grade("def test_a():\n    assert 1\n", group="none", language="typescript")

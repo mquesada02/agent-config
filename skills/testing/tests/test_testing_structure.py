@@ -1673,6 +1673,8 @@ class PythonEntryTest(unittest.TestCase):
                 self.assertIn(phrase, facts)
         conftest = next(line for line in self.text.splitlines() if "`conftest.py` holds the fixtures" in line)
         self.assertIn("reference/fixtures.html", conftest)
+        self.assertNotIn("add the marker", self.text)
+        self.assertIn("`--collect-only --verbosity=-1`", self.text)
         for phrase in ("writes only the missing ones",):
             with self.subTest(phrase):
                 line = next(line for line in self.text.splitlines() if phrase in line)

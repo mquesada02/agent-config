@@ -34,6 +34,7 @@ import argparse
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -745,7 +746,7 @@ PYTEST_FIXED_VALUE_FLAGS = ("-n", "--maxfail", "--tb", "-p", "--durations")
 UNITTEST_FIXED_FLAGS = ("-v", "-f", "-b")
 
 
-def python_group_selects(command, path):
+def python_group_selects(command, path, repo):
     """Whether a pytest or unittest group command selects a file for write (the write column of the
     Python entry). Returns None for any other command, so the caller keeps the old reading."""
     tokens = command_tokens(command)
@@ -762,7 +763,7 @@ def python_group_selects(command, path):
     if has_wrapper_marker(command):
         return False
     if tokens[0] == "unittest":
-        return unittest_selects(tokens[1:], path)
+        return unittest_selects(tokens[1:], path, repo)
     flat = flat_tokens(tokens[1:], PYTEST_FIXED_FLAGS)
     operands = []
     index = 0
@@ -780,7 +781,13 @@ def python_group_selects(command, path):
     return not operands or any(path_below(operand, path) for operand in operands)
 
 
-def unittest_selects(words, path):
+def in_packages(repo, start, path):
+    """Whether each folder of a file below the start folder holds __init__.py, as discovery needs."""
+    below = posixpath.relpath(path, posixpath.normpath(start)).split("/")[:-1]
+    return all(os.path.isfile(os.path.join(repo, start, *below[: n + 1], "__init__.py")) for n in range(len(below)))
+
+
+def unittest_selects(words, path, repo):
     """The write reading of the words after `unittest`: file or module operands, or discover -s."""
     discover = words[:1] == ["discover"]
     flat = flat_tokens(words[1:] if discover else words)
@@ -799,12 +806,13 @@ def unittest_selects(words, path):
             operands.append(token)
             index += 1
     if discover or not operands:  # A command with no operand runs the default discovery.
-        return fnmatch.fnmatch(os.path.basename(path), "test*.py") and path_below(start, path)
+        return (fnmatch.fnmatch(os.path.basename(path), "test*.py") and path_below(start, path)
+                and in_packages(repo, start, path))
     module = path[:-len(".py")].replace("/", ".")
     return any(operand in (path, module) for operand in operands)
 
 
-def selecting_groups(groups, path):
+def selecting_groups(groups, path, repo="."):
     """Names of the recorded groups that select a file. A name filter or a project flag skips a group."""
     language = LANGUAGES.get(os.path.splitext(path)[1])
     names = []
@@ -817,11 +825,11 @@ def selecting_groups(groups, path):
             if rust_group_selects(group["command"], path):
                 names.append(group["name"])
             continue
-        selected = None
-        for reader in (python_group_selects, vitest_group_selects, jest_group_selects, node_group_selects):
-            selected = reader(group["command"], path)
+        selected = python_group_selects(group["command"], path, repo)
+        for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
             if selected is not None:
                 break
+            selected = reader(group["command"], path)
         if selected is not None:
             if selected:
                 names.append(group["name"])
@@ -899,7 +907,7 @@ def check_repo(repo, before, expect, model):
                 continue
             cells = {row[4] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
             if want:
-                selecting = selecting_groups(groups, path)
+                selecting = selecting_groups(groups, path, repo)
                 if not selecting:
                     fail("grouped", f"{path}: no recorded group of the rules file selects it")
                 elif not cells or not cells <= set(selecting):

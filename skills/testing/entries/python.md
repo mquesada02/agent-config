@@ -24,7 +24,7 @@ The product command that runs tests is `commands.python.test` (recorded, else de
 - Update mode: `--snapshot-update` (syrupy), in the command or in `addopts`.
 - Watch command: pytest has none. This entry names no watch form.
 - Exit code 5 is an empty run: no test was collected or selected. Its result is `not run (no test collected)`, never `pass` and never `fail`.
-- List command, for the membership of a group: take the group command, remove the worker flag, the reporter options and `--lf`, and add `--collect-only -q`. Each output line that names a test is a node id, `<path>::<name>`. A file is selected when a line starts with its path and `::`. Exit code 5 of this command means that the group selects nothing. Any other non-zero exit code means that the list command failed.
+- List command, for the membership of a group: take the group command, remove the worker flag, the reporter options, each `-q`, `-v` and `-vv`, and `--lf`, and add `--collect-only --verbosity=-1` at the end. That flag sets the level whatever `addopts` holds. Each output line that names a test is a node id, `<path>::<name>`. A file is selected when a line starts with its path and `::`. Exit code 5 of this command means that the group selects nothing. Any other non-zero exit code means that the list command failed.
 
 ### Group selector table
 
@@ -46,9 +46,9 @@ Read a group command as tokens. Skip leading `NAME=value` assignments, the prefi
 
 The single-run form is `python -m unittest`. It has no config file, no marker and no parallel mode in the pages read, so there is no worker flag ([research trial](../../../docs/research/testing-python.md)).
 
-- File pattern: `test*.py`. Discovery starts in the current folder.
+- File pattern: `test*.py`. Discovery starts in the current folder, or in the `-s` folder. It enters a subfolder only when the subfolder holds `__init__.py`.
 - Selection: a dotted module (`tests.test_price`), class or method name, or a file path, selects those tests. `discover -s <start> -p <pattern> -t <top>` selects the files below the start folder. `-k <pattern>` filters by name.
-- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files), file path or module operands, and `discover` with `-s` (and no `-p`). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
+- Write can read three forms of a group: the bare command (the default discovery, so only `test*.py` files in packages below the start folder), file path or module operands, and `discover` with `-s` (and no `-p`). A group with `-k`, a class or method name, or any other flag than `-v`, `-f` and `-b` selects no file for write.
 - Exit codes: 0 is a pass, 1 is a failure or an error, and 5 means that no test ran or each test was skipped (Python 3.12). Exit code 5 is `not run (no test collected)`.
 - Reporter argument: `-v`. It names each test case. This entry reads no per-test duration of `unittest`, so `RUN-04` gets the `Not checked:` entry of a run with no duration.
 - List command: none.
@@ -64,11 +64,12 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 - Confirmed: core pytest has no watch mode: one command runs the tests once and exits ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/usage.html))
 - Confirmed: `--lf` runs only the tests that failed last ([docs.pytest.org page](https://docs.pytest.org/en/stable/how-to/cache.html))
 - Confirmed: `--ignore`, `--ignore-glob` and `--deselect` leave tests out ([docs.pytest.org page](https://docs.pytest.org/en/stable/example/pythoncollection.html))
+- Confirmed: `--verbosity=<n>` sets the verbosity level, and `--verbosity=-1` with `--collect-only` prints one node id per line ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/reference.html), [research trial](../../../docs/research/testing-python.md))
 - Confirmed: `--collect-only` (`--co`) lists the tests and runs none ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/reference.html))
 - Confirmed: `-n <n>` of pytest-xdist runs the tests in worker processes, and `-n 0` turns it off ([pytest-xdist page](https://pytest-xdist.readthedocs.io/en/stable/distribution.html)); a session fixture runs once in each worker ([pytest-xdist page](https://pytest-xdist.readthedocs.io/en/stable/how-to.html))
 - Confirmed: `--reruns` of pytest-rerunfailures counts a test that passes on a rerun as passed, and `--fail-on-flaky` fails such a run; `@pytest.mark.flaky(reruns=<n>)` reruns one test ([pypi.org page](https://pypi.org/project/pytest-rerunfailures/))
 - Confirmed: pytest-randomly shuffles the test order once it is installed ([github.com page](https://github.com/pytest-dev/pytest-randomly))
-- Confirmed: `unittest` discovery with the pattern `test*.py`, its `-s`, `-p`, `-t`, `-k`, `-v`, `-f` and `-b` options, selection by dotted module, class, method or file path, exit code 0 for a pass and 1 for a failure or an error, and exit code 5 when no test ran or each test was skipped ([docs.python.org page](https://docs.python.org/3/library/unittest.html))
+- Confirmed: `unittest` discovery with the pattern `test*.py`, its `-s`, `-p`, `-t`, `-k`, `-v`, `-f` and `-b` options, selection by dotted module, class, method or file path, discovery only of subfolders that hold `__init__.py`, exit code 0 for a pass and 1 for a failure or an error, and exit code 5 when no test ran or each test was skipped ([docs.python.org page](https://docs.python.org/3/library/unittest.html))
 - Confirmed: `uv run <command>` runs in the environment of a project with a `uv.lock` ([docs.astral.sh page](https://docs.astral.sh/uv/concepts/projects/layout/))
 - Confirmed: `poetry run <command>` runs in the environment of a project with a `poetry.lock` ([python-poetry.org page](https://python-poetry.org/docs/basic-usage/))
 - Unconfirmed, not used: a `unittest` rerun or parallel mode, a `unittest` list command, and the default values of `testpaths` and `norecursedirs` ([research gaps](../../../docs/research/testing-python.md)).
@@ -163,7 +164,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ### GRP-01
 
-**How to write**: put the test case where a recorded group selects it. For a group that selects by marker, add the marker. For a small group use no file system, child process, database or sleep.
+**How to write**: put the test case where a recorded group selects it. Add no marker or name only to make a group select a test case: "Selection state for write" decides. For a small group use no file system, child process, database or sleep.
 
 **Check details**: read each group command with the group selector table above. A group with an unreadable token is decided by the list command. Read `open`, `pathlib`, `subprocess`, database drivers and `tmp_path` for the I/O half of the rule, and the `RUN-02` sleep forms for the sleep half.
 
