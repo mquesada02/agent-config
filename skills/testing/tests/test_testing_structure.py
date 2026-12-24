@@ -1644,26 +1644,25 @@ class TypeScriptEntryTest(unittest.TestCase):
                 self.assertTrue(os.listdir(os.path.join(EVALS, name, "graders")))
 
     def test_each_python_write_case_has_the_graders_of_its_siblings(self):
-        cells = {"kind-fits.md", "point-cells.md", "reporter.md"}
-        for name, needed in (
-            ("write-py-derived-path", cells | {"ci-set.md"}),
-            ("write-py-existing-test", cells | {"ci-set.md"}),
-            ("write-py-group", cells | {"ci-set.md"}),
-            ("write-py-no-group", cells),
-            ("write-mixed-python-ts", cells),
-            ("write-py-product-bug", {"reporter.md"}),
-            ("write-py-exit-5", {"reporter.md"}),
-        ):
+        for name in PY_WRITE_CASES:
+            needed = {"reporter.md"}
+            if name not in ("write-py-product-bug", "write-py-exit-5"):
+                needed |= {"kind-fits.md", "point-cells.md"}
+            if name in ("write-py-derived-path", "write-py-existing-test", "write-py-group"):
+                needed |= {"ci-set.md"}
             with self.subTest(name):
                 self.assertLessEqual(needed, set(os.listdir(os.path.join(EVALS, name, "graders"))))
                 reporter = read(os.path.join(EVALS, name, "graders", "reporter.md"))
                 self.assertIn("pattern: '^Command: .*-vv --durations=0'", reporter)
 
     def test_the_python_expectation_files_check_the_group_as_their_siblings_do(self):
-        for name in ("write-py-existing-test", "write-py-product-bug", "write-py-exit-5"):
+        for name in PY_WRITE_CASES:
+            if name == "write-mixed-python-ts":  # Its siblings, the other mixed cases, have no grouped key.
+                continue
             with self.subTest(name):
                 data = json.loads(read(os.path.join(EVALS, name, "expect-write.json")))
-                self.assertEqual(data["grouped"], {test: True for test in data["tests"]})
+                grouped = name != "write-py-no-group"
+                self.assertEqual(data["grouped"], {test: grouped for test in data["tests"]})
 
     def test_the_evals_readme_allows_the_pytest_run_commands(self):
         readme = read(os.path.join(EVALS, "README.md"))

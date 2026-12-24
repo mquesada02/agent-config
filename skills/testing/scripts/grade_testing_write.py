@@ -756,7 +756,7 @@ def python_group_selects(command, path, repo):
     if tokens is None:
         return False
     # A program or a runner prefix can have a folder, as in .venv/bin/python or /usr/bin/uv.
-    if [os.path.basename(token) for token in tokens[:1]] + tokens[1:2] in (["uv", "run"], ["poetry", "run"]):
+    if tokens[1:2] == ["run"] and os.path.basename(tokens[0]) in ("uv", "poetry"):
         tokens = tokens[2:]
     if tokens:
         tokens[0] = os.path.basename(tokens[0])
