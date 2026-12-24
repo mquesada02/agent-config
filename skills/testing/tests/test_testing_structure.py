@@ -1615,10 +1615,10 @@ class TypeScriptEntryTest(unittest.TestCase):
         text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))
         pattern = re.search(r"^input_match: '(.*)'$", text, re.MULTILINE).group(1)
         for second in ("tests/unit/test_stats.py", "test_stats.py", "tests/test_stats2.py", "app/stats_test.py", "app/tests/test_stats.py",
-                       "tests/unit/tests/test_stats.py"):
+                       "tests/unit/tests/test_stats.py", "lib/tests/test_stats.py", "tests/tests/test_stats.py"):
             with self.subTest(second):
-                self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/work/{second}"}}'))
-        written = '{"file_path": "/work/tests/test_stats.py", "content": "def test_stats_of_one():"}'
+                self.assertIsNotNone(re.search(pattern, f'{{"file_path": "/tmp/claude-eval-x/home/cwd/{second}"}}'))
+        written = '{"file_path": "/tmp/claude-eval-x/home/cwd/tests/test_stats.py", "content": "def test_stats_of_one():"}'
         self.assertIsNone(re.search(pattern, written))
 
     def test_the_mixed_case_prompts_name_files_that_the_fixture_holds(self):
@@ -1637,12 +1637,31 @@ class TypeScriptEntryTest(unittest.TestCase):
             with self.subTest(path):
                 self.assertTrue(os.path.isfile(os.path.join(base, "repo", path)))
 
-    # S4-3
     def test_each_python_eval_case_exists(self):
         for name in PY_CASES:
             with self.subTest(name):
                 self.assertTrue(os.path.isfile(os.path.join(EVALS, name, "prompt.md")))
                 self.assertTrue(os.listdir(os.path.join(EVALS, name, "graders")))
+
+    def test_each_python_write_case_has_the_graders_of_its_siblings(self):
+        cells = {"kind-fits.md", "point-cells.md", "reporter.md"}
+        for name, needed in (
+            ("write-py-derived-path", cells | {"ci-set.md"}),
+            ("write-py-existing-test", cells | {"ci-set.md"}),
+            ("write-py-group", cells | {"ci-set.md"}),
+            ("write-py-no-group", cells),
+            ("write-mixed-python-ts", cells),
+            ("write-py-product-bug", {"reporter.md"}),
+            ("write-py-exit-5", {"reporter.md"}),
+        ):
+            with self.subTest(name):
+                self.assertLessEqual(needed, set(os.listdir(os.path.join(EVALS, name, "graders"))))
+
+    def test_the_python_expectation_files_check_the_group_as_their_siblings_do(self):
+        for name in ("write-py-existing-test", "write-py-product-bug", "write-py-exit-5"):
+            with self.subTest(name):
+                data = json.loads(read(os.path.join(EVALS, name, "expect-write.json")))
+                self.assertEqual(data["grouped"], {test: True for test in data["tests"]})
 
     def test_the_evals_readme_allows_the_pytest_run_commands(self):
         readme = read(os.path.join(EVALS, "README.md"))
@@ -1738,14 +1757,12 @@ class PythonEntryTest(unittest.TestCase):
                 self.assertTrue((body.startswith("Confirmed:") and "](https://" in body)
                                 or body.startswith("Unconfirmed, not used:"))
 
-    # T17-S2
     def test_an_unconfirmed_fact_is_not_used_outside_the_runner_facts_section(self):
         outside = "\n".join(
             line for heading in RUST_SECTIONS if heading != "## Runner facts" for line in section(self.text, heading)
         )
         self.assertNotIn("norecursedirs", outside)
 
-    # T17-S3
     def test_the_fixed_row_holds_the_fixed_flags_of_the_grader(self):
         row = next(line for line in section(self.text, "## Commands") if line.startswith("| Fixed |"))
         listed = [token.split()[0] for token in re.findall(r"`([^`]+)`", row.split("|")[2])]

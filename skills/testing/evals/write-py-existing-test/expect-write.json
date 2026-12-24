@@ -10,6 +10,9 @@
   "existing": [
     "tests/test_stats.py"
   ],
+  "grouped": {
+    "tests/test_stats.py": true
+  },
   "result": {
     "tests/test_stats.py": "pass"
   }
