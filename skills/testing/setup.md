@@ -6,6 +6,8 @@
 
 `<skill folder>` is the folder of this skill. `<repo root>` is the git top-level folder of the current folder, else the current folder. The intake script needs Python 3.11 or newer.
 
+Run each command of this file alone, as written, with no pipe, `echo` or other command before or after it.
+
 Setup does not run any test and does not edit any file except the rules file. The one exception is "Adding a tool". A re-run edits the rules file with Edit calls and never rewrites it.
 
 ## Step 1: Detect
@@ -125,7 +127,7 @@ Only written items change the file. When no item is written (no answer and no ro
 
 Show the new file, or the answers and the table, and ask for approval. Write nothing to the rules file before the approval. When a group needs a new tool, show also each install command and each file that setup would add or change, and do nothing of it before the approval.
 
-**End your turn here.** Your final message of this turn holds the heading `## Draft before writing`, then: a new file as the whole file, exactly as it will be written, in a fence of four backticks; a re-run as the invalid entries of step 1, the answers and the table. It also lists the skipped questions, each unknown id and each id that is not disabled, and, when no language was detected, that no language was detected. For a new tool it also lists the install commands and the file changes. The last line asks for the reply and says that `/testing setup` then writes and checks the file. Make no Write or Edit call of the rules file in this turn. Run no install command in this turn. The approval is only a reply that the user sends after this message. Do this also when the request already gives the answers or the approval, or says that nobody can answer: say that setup writes after the reply.
+**End your turn here.** Your final message of this turn holds the heading `## Draft before writing`, then: a new file as the whole file, exactly as it will be written, in a fence of four backticks; a re-run as the invalid entries of step 1, the answers and the table. It also lists the skipped questions, each unknown id and each id that is not disabled, and, when no language was detected, that no language was detected. For a new tool it also lists the install commands and the file changes. The last line asks for the reply with the word `Reply` and then holds exactly this sentence: `Next turn: load the testing skill again and follow setup from step 5, which writes and checks the file.` Make no Write or Edit call of the rules file in this turn. Run no install command in this turn. The approval is only a reply that the user sends after this message. Do this also when the request already gives the answers or the approval, or says that nobody can answer: say that setup writes after the reply.
 
 - New file: the reply is `yes` or `no`.
 - Re-run with rows: use the reply grammar of step 2 of "Fix on approval" in [review.md](review.md) (`all`, `none`, a list or a range of row numbers). The reply `answers` writes the answers and no row. It cannot be combined with row numbers, and `all` includes the answers. The interview answers are all or nothing: `none` writes nothing, and any other reply writes every answer that was not dropped, with the chosen rows.
@@ -160,7 +162,7 @@ A re-run cannot change a recorded key of a group, remove a group, or edit or rem
 
 ## Step 6: Check
 
-Run the intake script on the repo root again. Run this command alone, as in Step 1.
+Run the intake script on the repo root again. Run this command alone, as in Step 1. Run it after the write, also when an earlier run of it was denied or failed.
 
 - New file: exit code 0, `rules.found` true, no `unknown_ids`, no `disabled_without_reason`, no `invalid_settings`, and `missing_sections` empty. The one **expected gap** is allowed: a `commands.<language>` entry for a language whose test command detection could not find. It is reported, not fixed.
 - Re-run: exit code 0, no entry in `unknown_ids`, `disabled_without_reason` or `invalid_settings` that the Step 1 output did not have, and no `missing_sections` entry beyond those of Step 1. The one exception is the `commands.<language>` entry of an added language whose test command is unknown: accept it, report it as an open step, and invent no command.

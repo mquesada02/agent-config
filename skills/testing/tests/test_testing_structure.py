@@ -341,12 +341,19 @@ class SetupModeTest(unittest.TestCase):
         detect = "\n".join(section(text, "## Step 1: Detect"))
         approve = "\n".join(section(text, "## Step 5: Approve and write"))
         self.assertIn("Put the entries also in the message of step 5", detect)
+        self.assertIn("Run each command of this file alone, as written, with no pipe, `echo` or other command "
+                      "before or after it.", text.split("## Step 1: Detect")[0])
+        self.assertIn("Run it after the write, also when an earlier run of it was denied or failed.",
+                      "\n".join(section(text, "## Step 6: Check")))
         for sentence in ("**End your turn here.** Your final message of this turn holds the heading "
                          "`## Draft before writing`",
                          "Make no Write or Edit call of the rules file in this turn.",
                          "It also lists the skipped questions, each unknown id and each id that is not disabled",
                          "The approval is only a reply that the user sends after this message.",
-                         "Do this also when the request already gives the answers or the approval"):
+                         "Do this also when the request already gives the answers or the approval",
+                         "The last line asks for the reply with the word `Reply` and then holds exactly this "
+                         "sentence: `Next turn: load the testing skill again and follow setup from step 5, "
+                         "which writes and checks the file.`"):
             with self.subTest(sentence):
                 self.assertIn(sentence, approve)
         self.assertIn("The first turn never writes the rules file", read(SKILL_MD))

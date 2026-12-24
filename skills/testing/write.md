@@ -129,4 +129,4 @@ The report is your final message. It has these parts, in this order.
    - Every test case in them is a row of a file table and is named in the `fail` run result of that file. The one exception is a Kept failing row whose Test is `(file)`: it has no row in a file table and is named by its File cell in the `fail` run result of that file.
    - A found bug counts in `fail`. A row is matched to its test file by its File cell.
 
-The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named file that is not a product file is named nowhere in the message.
+The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named candidate file that is neither a product file nor a test file of this report is named nowhere in the message.

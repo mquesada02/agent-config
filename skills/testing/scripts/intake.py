@@ -1269,13 +1269,24 @@ def python_facts(repo, root):
 SUPPORT_NAMES = ("conftest.py", "setup.py", "noxfile.py")
 CONFIG_NAME = re.compile(r".\.config\.[^.]+$")
 TEST_NAME = re.compile(r"(?:.\.(?:test|spec|e2e|cy)\.[^.]+|^test_.*|._test\.[^.]+)$")
-# One token each: a comment, an import of a module that only tests use, or a string literal. The first
-# token at a place wins, so an import inside a string or a comment is no import.
-SCRIPT_TOKEN = re.compile(
-    r"""//[^\n]*|/\*.*?\*/"""
+# One token each: a comment, a type-only statement, an import of a module that only tests use, or a
+# string literal. The first token at a place wins, so an import inside a string or a comment is no import.
+BLOCK_COMMENT = r"""/\*(?:[^*]|\*(?!/))*\*/"""
+SCRIPT_COMMENT = rf"""//[^\n]*|{BLOCK_COMMENT}"""
+# A comment between two words of a statement, and any run of spaces and such comments.
+COMMENT = rf"""{BLOCK_COMMENT}|//[^\n]*\n"""
+GAP = rf"""(?:\s|{COMMENT})*"""
+STRING = r"""(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)"""
+SCRIPT_REST = (
+    # A type-only import or export loads no module:
+    # https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-8.html
+    rf"""|\b(?:import|export){GAP}\btype\b{GAP}"""
+    rf"""(?:\{{(?:{COMMENT}|[^{{}}/])*\}}|\*(?:{GAP}as\s+[\w$]+)?|(?!from\b)[\w$]+)"""
+    rf"""{GAP}from{GAP}(?:'[^'\n]*'|"[^"\n]*")"""
     r"""|(?P<import>(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(?P<quote>['"])"""
     r"""(?:@playwright/test|cypress|k6(?:/[^'"\n]*)?)(?P=quote))"""
-    r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.DOTALL)
+    rf"""|{STRING}""")
+SCRIPT_TOKEN = re.compile(SCRIPT_COMMENT + SCRIPT_REST, re.DOTALL)
 PYTHON_STRING_OR_COMMENT = re.compile(
     r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL)
 
@@ -1295,7 +1306,8 @@ TEST_CASE_USE = re.compile(
     r"|\bfrom[ \t]+unittest[ \t]+import\b(?:[ \t]*\([^)]*?|[^\n]*)\b(?:IsolatedAsyncio)?TestCase\b"
     r"|\bimport[ \t]+unittest[ \t]+as[ \t]+(\w+)\b[\s\S]*?\b\1[ \t]*\.[ \t]*(?:IsolatedAsyncio)?TestCase\b")
 OPENAPI_YAML = re.compile(r"""^(['"]?)(?:openapi|swagger)\1[ \t]*:""", re.MULTILINE)
-# The test tools whose words after the tool name can name test files. Cargo selects by name, not by path.
+# The test tools whose words after the tool name can name test files. Cargo selects by name, not by
+# path: https://doc.rust-lang.org/cargo/commands/cargo-test.html
 PATH_TOOLS = (
     "playwright", "cypress", "k6", "pytest", "vitest", "jest", "node", "schemathesis", "st", "oasdiff",
     "locust", "artillery",
@@ -1313,12 +1325,41 @@ VALUE_FLAGS = (
 )
 
 
-# Flags that take each word up to the next flag as a value: Jest project names.
+# Flags that take each word up to the next flag as a value: Jest project names
+# (https://jestjs.io/docs/cli).
 MANY_VALUE_FLAGS = ("--selectProjects", "--ignoreProjects")
-# Flags whose value after `=` names test files.
+# Flags whose value after `=` names test files: https://docs.cypress.io/app/references/command-line,
+# https://jestjs.io/docs/29.7/cli, https://jestjs.io/docs/cli and
+# https://docs.locust.io/en/stable/configuration.html
 PATH_VALUE_FLAGS = ("--spec", "--testPathPattern", "--testPathPatterns", "--locustfile")
-# A test id of pytest (`::name`) or a line and column (`:12:3`) after a file path.
+# A test id of pytest (`::name`, https://docs.pytest.org/en/stable/how-to/usage.html), or a line (`:12`)
+# after a file path: https://playwright.dev/docs/test-cli. A column can follow the line (`:12:3`):
+# https://github.com/microsoft/playwright/blob/v1.54.0/packages/playwright/src/util.ts
 PLACE_IN_FILE = re.compile(r"(\.\w+)(::.*|(:\d+)+)$")
+# The words that add packages, by program. The words after one of them name packages, not test files.
+INSTALL_WORDS = {
+    # https://docs.npmjs.com/cli/v11/commands/npm-install
+    "npm": ("install", "add", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall"),
+    # https://pnpm.io/cli/add and https://pnpm.io/cli/install
+    "pnpm": ("add", "install", "i"),
+    # https://classic.yarnpkg.com/en/docs/cli/
+    "yarn": ("add", "install"),
+    # https://bun.sh/docs/pm/cli/add and https://bun.sh/docs/pm/cli/install; `bun --help` names `a` and `i`
+    "bun": ("add", "install", "a", "i"),
+    # https://pip.pypa.io/en/stable/cli/pip_install/
+    "pip": ("install",),
+    "pip3": ("install",),
+    # https://docs.astral.sh/uv/reference/cli/
+    "uv": ("add",),
+    # https://python-poetry.org/docs/cli/
+    "poetry": ("add", "install"),
+}
+# The words that take a workspace name as their value: https://docs.npmjs.com/cli/v11/using-npm/config
+# (`workspace`), https://pnpm.io/filtering and https://classic.yarnpkg.com/en/docs/cli/workspace
+WORKSPACE_FLAGS = {"npm": ("-w", "--workspace"), "pnpm": ("-F", "--filter"), "yarn": ("workspace",)}
+# The flags that run a package manager in another folder: https://docs.npmjs.com/cli/v11/using-npm/config
+# (`prefix`), https://pnpm.io/pnpm-cli and https://classic.yarnpkg.com/en/docs/cli/
+FOLDER_FLAGS = {"npm": ("--prefix",), "pnpm": ("-C", "--dir"), "yarn": ("--cwd",)}
 
 
 def imports_test_module(path, extension):
@@ -1327,7 +1368,8 @@ def imports_test_module(path, extension):
         return bool(LOCUST_IMPORT.search(python_code(path)))
     if not SCRIPT_FILE.search(path):
         return False
-    return any(token.group("import") for token in SCRIPT_TOKEN.finditer(read_text(path) or ""))
+    text = read_text(path) or ""
+    return any(token.group("import") for token in SCRIPT_TOKEN.finditer(text))
 
 
 def is_interface(path, extension):
@@ -1352,13 +1394,18 @@ def one_line(command):
         token = match.group()
         if token == "\n":
             return ";"
-        return "" if token == "\\\n" or token.startswith("#") else token
+        if token == "\\\n" or token.startswith("#"):
+            return ""
+        # A quoted word of shell signs only is a word, not a sign.
+        quoted = token[0] in "'\"" and len(token) > 2 and set(token[1:-1]) <= set("();<>|&")
+        return '""' if quoted else token
 
     return LINE_TOKEN.sub(replace, command)
 
 
 def command_parts(command):
-    """The simple commands of a command line, each a list of words."""
+    """The simple commands of a command line, each a list of words, with "(" and ")" between them
+    where a subshell starts and ends."""
     lexer = shlex.shlex(one_line(command), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -1368,7 +1415,8 @@ def command_parts(command):
         return []
     parts = [[]]
     for word in words:
-        if set(word) <= set(lexer.punctuation_chars):
+        if word and set(word) <= set(lexer.punctuation_chars):
+            parts += [char for char in word if char in "()"]
             parts.append([])
         else:
             parts[-1].append(word)
@@ -1387,7 +1435,9 @@ def tool_arguments(words):
     names = [tool_name(word) for word in words]
     for index, name in enumerate(names):
         rest = words[index + 1:]
-        # Node runs tests only with --test; without it, its file is the program.
+        # Node runs its test runner with --test
+        # (https://nodejs.org/api/test.html#running-tests-from-the-command-line); without it, its file is
+        # the program and the later words are its arguments (https://nodejs.org/api/cli.html).
         if name == "node" and "--test" not in rest:
             continue
         if name in PATH_TOOLS or names[index:index + 2] == ["bun", "test"]:
@@ -1397,20 +1447,96 @@ def tool_arguments(words):
     return []
 
 
+def installs_packages(words):
+    """Whether the command adds packages: an install word of a program, before what it runs."""
+    workspace_flags = WORKSPACE_FLAGS.get(tool_name(words[0]), ())
+    install_words, value = set(), False
+    for word in words:
+        if value:
+            value = False
+            continue
+        # The word as written: a folder such as `packages/add` is no install word.
+        if word in install_words:
+            return True
+        if tool_name(word) in PATH_TOOLS or word in ("--", "run", "exec", "test"):
+            return False
+        value = word in workspace_flags
+        install_words.update(INSTALL_WORDS.get(tool_name(word), ()))
+    return False
+
+
+def manager_folder(words):
+    """(the folder that a flag of the package manager names, else ".", the words without that flag)."""
+    flags = FOLDER_FLAGS.get(tool_name(words[0]), ())
+    for index in range(1, len(words)):
+        flag, separator, path = words[index].partition("=")
+        if flag in flags:
+            end = index + (1 if separator else 2)
+            return path if separator else "".join(words[index + 1:end]), words[:index] + words[end:]
+        if words[index] == "--" or tool_name(words[index]) in PATH_TOOLS:
+            break
+    return ".", words
+
+
+def names_source_files(arguments, names):
+    """Whether the arguments name product files, whose related tests the tool then runs:
+    https://vitest.dev/guide/cli and https://jestjs.io/docs/cli"""
+    if any(word.partition("=")[0] == "--findRelatedTests" for word in arguments):
+        return True
+    if "vitest" not in names:
+        return False
+    # `related` is a subcommand: the first word that is no flag and no value of a flag.
+    pairs = zip([""] + arguments, arguments)
+    return next((word for before, word in pairs
+                 if not word.startswith("-") and before not in VALUE_FLAGS), None) == "related"
+
+
+# The shell words that can stand before a command in the same command part:
+# https://www.gnu.org/software/bash/manual/html_node/Reserved-Words.html
+BEFORE_COMMAND = ("!", "{", "do", "then", "else", "elif", "if", "while", "until", "time")
+
+
 def path_operands(command):
     """The words of a group command that can name test files or folders, as paths from the folder
     where the command starts. The value of a flag is no operand."""
-    folder, operands = ".", []
+    folder, pushed, saved, operands, cases = ".", [], [], [], 0
     for words in command_parts(command):
+        # A subshell keeps its folder changes:
+        # https://www.gnu.org/software/bash/manual/html_node/Command-Grouping.html
+        if words == "(":
+            saved.append((folder, list(pushed), cases))
+            continue
+        if words == ")":
+            # The `)` after a case pattern ends no subshell.
+            if saved and saved[-1][2] == cases:
+                folder, pushed, _ = saved.pop()
+            continue
         while words and re.match(r"\w+=", words[0]):
             words = words[1:]
         if not words:
             continue
-        if words[0] == "cd" and len(words) == 2:
+        # https://www.gnu.org/software/bash/manual/html_node/Directory-Stack-Builtins.html
+        # The words hold the number of a redirect such as `2>`, which is no argument of the command.
+        command_word = next((word for word in words if word not in BEFORE_COMMAND), "")
+        cases += {"case": 1, "esac": -1}.get(command_word, 0)
+        if words[0] in ("pushd", "popd") and words[-1] in ("1", "2"):
+            words = words[:-1]
+        if words == ["popd"]:
+            folder = pushed.pop() if pushed else folder
+            continue
+        if words[0] in ("cd", "pushd") and len(words) == 2:
+            if words[0] == "pushd":
+                pushed.append(folder)
             folder = posixpath.join(folder, words[1])
             continue
+        manager_dir, words = manager_folder(words)
+        names = [tool_name(word) for word in words]
+        arguments = tool_arguments(words)
+        if installs_packages(words) or names_source_files(arguments, names):
+            continue
+        base = posixpath.join(folder, manager_dir)
         value = many = False
-        for word in tool_arguments(words):
+        for word in arguments:
             flag, _, path = word.partition("=")
             if path and flag in PATH_VALUE_FLAGS:
                 word = path
@@ -1425,7 +1551,7 @@ def path_operands(command):
                 continue
             # Cypress takes a comma list of spec files. A comma inside braces is part of a glob.
             names = [PLACE_IN_FILE.sub(r"\1", name) for name in re.split(r",(?![^{}]*\})", word) if name]
-            operands += [posixpath.normpath(posixpath.join(folder, name)) for name in names]
+            operands += [posixpath.normpath(posixpath.join(base, name)) for name in names]
     return operands
 
 
@@ -1655,7 +1781,9 @@ def command_tools(settings):
     found = set()
     for group in groups if is_array_of_tables(groups) else []:
         command = group.get("command")
-        found |= {command_tool(words) for words in (command_parts(command) if isinstance(command, str) else [])}
+        parts = command_parts(command) if isinstance(command, str) else []
+        # "(" and ")" mark a subshell and are no command.
+        found |= {command_tool(words) for words in parts if isinstance(words, list)}
     return found - {None}
 
 
