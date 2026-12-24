@@ -303,6 +303,18 @@ class PrivateNamesTest(PostmortemCase):
         self.session("one", [row(os.path.join(self.main, ".worktrees", "client-tree"))])
         self.assertIn("client-tree", self.names())
 
+    def test_a_removed_worktree_below_a_parent_that_is_not_its_direct_parent(self):
+        # The sibling worktree makes the folder above the main checkout and above itself a known parent.
+        sibling = os.path.join(os.path.dirname(self.main), "sibling-tree")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/sibling", sibling)
+        self.session("one", [row(os.path.join(self.main, ".claude", "worktrees", "client-tree")),
+                             row(os.path.join(self.linked, ".claude", "worktrees", "inner-tree")),
+                             row(os.path.join(sibling, "nested", "deep-tree"))])
+        names = self.names()
+        for name in ("client-tree", "inner-tree", "deep-tree"):
+            with self.subTest(name):
+                self.assertIn(name, names)
+
     def test_the_allowed_names_are_not_private(self):
         for branch in ("master", "develop"):
             self.git(self.main, "branch", branch)

@@ -414,17 +414,19 @@ def boot_time():
 # ---- the private names ----
 
 def worktree_folders(path, repo, parents):
-    """The names of the worktree folders that `path` can be in, when `git worktree list` does not give them."""
-    if any(within(path, linked) for linked in repo.worktrees[1:]):
-        return []
+    """The names of the worktree folders that `path` can be in, for the folders that `git worktree list` may not give."""
     real = os.path.realpath(path)
+    names, top = [], None
     for parent in sorted(parents, key=len, reverse=True):
         if within(real, parent) and real != parent:
-            return [os.path.relpath(real, parent).split(os.sep)[0]]
-    if os.path.isdir(path):
-        return []
-    # A removed folder below no known parent: nothing says which part was the worktree, so each removed part counts.
-    return os.path.relpath(real, nearest_folder(real)).split(os.sep)
+            names = [os.path.relpath(real, parent).split(os.sep)[0]]
+            top = os.path.join(parent, names[0])
+            break
+    # A removed folder can be a removed worktree at any depth. It is the child of the known parent only when that child is gone too.
+    # Else nothing says which part was the worktree, so each removed part counts.
+    if not os.path.isdir(path) and (top is None or os.path.isdir(top)):
+        names += os.path.relpath(real, nearest_folder(real)).split(os.sep)
+    return names
 
 
 def private_names(repo, parents, scans, session_ids, exported):

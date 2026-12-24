@@ -95,6 +95,13 @@ class WorktreeParentTest(MembershipCase):
         self.assertEqual(data["sessions"]["read"], [])
         self.assertEqual(data["sessions"]["unattributed"], [{"parent": self.trees, "sessions": 1, "question": False}])
 
+    def test_a_pr_link_of_another_repo_below_a_known_parent_does_not_belong(self):
+        self.session("other", [row(os.path.join(self.trees, "gone")), pr_link(OTHER_PAIR)])
+        self.session("two", [row(os.path.join(self.trees, "also-gone")), pr_link(OTHER_PAIR), pr_link()])
+        data = self.collect()
+        self.assertEqual(data["sessions"]["read"], [])
+        self.assertEqual(data["sessions"]["unattributed"], [{"parent": self.trees, "sessions": 2, "question": False}])
+
     def test_the_parents_in_the_state_are_known(self):
         stored = os.path.join(self.root, "old-trees")
         self.session("gone", [row(os.path.join(stored, "gone"))])
