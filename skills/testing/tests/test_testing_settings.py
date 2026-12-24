@@ -382,6 +382,7 @@ class RoleTest(Base):
             "src/gen.ts": ("export const a = \"import { test } from '@playwright/test'\"\n", "product"),
             "src/tpl.ts": ("export const b = `\nimport http from 'k6/http'\n`\n", "product"),
             "src/doc.py": ('TEXT = """\nimport locust\n"""\n', "product"),
+            "src/div.ts": ("const q = a / b // moved from 'k6'\n", "product"),
             "e2e/after.ts": ("const u = '//x'\nimport { test } from '@playwright/test'\n", "test"),
             "e2e/a.mts": ("import { test } from '@playwright/test'\n", "test"),
             "e2e/b.cts": ("const c = require('cypress')\n", "test"),
