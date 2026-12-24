@@ -290,10 +290,10 @@ class PrivateNamesTest(PostmortemCase):
         self.session("session-far", [row(self.folder("elsewhere"), branch="feat/far")])
         names = self.names()
         for name in ("acme-org", "widget-app", "widget-main", ORIGIN, "feat/linked", "feat-linked", "feat/used", "removed-tree",
-                     "second-tree", "session-read", "session-running", "session-unknown", self.home, "fakeuser"):
+                     "second-tree", "src", "session-read", "session-running", "session-unknown", self.home, "fakeuser"):
             with self.subTest(name):
                 self.assertIn(name, names)
-        for name in ("main", "HEAD", "src", "config", "feat/far", "session-far", CALLER):
+        for name in ("main", "HEAD", "config", "feat/far", "session-far", CALLER):
             with self.subTest(name):
                 self.assertNotIn(name, names)
 
@@ -336,6 +336,13 @@ class PrivateNamesTest(PostmortemCase):
                              row(os.path.join(sibling, "nested", "deep-tree"))])
         names = self.names()
         for name in ("client-tree", "inner-tree", "deep-tree"):
+            with self.subTest(name):
+                self.assertIn(name, names)
+
+    def test_removed_folders_nested_below_a_known_parent(self):
+        self.session("one", [row(os.path.join(self.trees, "group-folder", "nested-tree")), pr_link()])
+        names = self.names()
+        for name in ("group-folder", "nested-tree"):
             with self.subTest(name):
                 self.assertIn(name, names)
 
