@@ -597,6 +597,14 @@ class GeneralAddedKindsTest(unittest.TestCase):
             self.assertRegex(config, pattern(name))
             self.assertNotRegex('{"file_path":"/r/playwright.config.ts","content":"export default {}"}', pattern(name))
 
+    def test_the_load_draft_grader_needs_the_statement_that_no_tool_fits(self):
+        grader = read(os.path.join(helper.SKILL, "evals", "setup-large-load", "graders", "draft-first.md"))
+        pattern = re.search(r"pattern: '(.*)'\n", grader).group(1)
+        start = '{"role":"assistant","content":[{"type":"text","text":"k6 run AGPL npx vitest run '
+        for phrase in ("No default tool fits.", "No tool fits contract."):
+            self.assertRegex(start + phrase + '"}]}', pattern)
+        self.assertNotRegex(start + "The repo has no tool for load." + '"}]}', pattern)
+
     def test_setup_runs_the_intake_command_alone(self):
         self.assertIn("Run this command alone, with no other command in the same Bash call.", read(SETUP_MD))
         self.assertIn("Run this command alone, as in Step 1.", "\n".join(section(read(SETUP_MD), "## Step 6: Check")))
