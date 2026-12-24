@@ -572,11 +572,16 @@ class GeneralAddedKindsTest(unittest.TestCase):
     def test_large_md_states_one_rule_and_the_default_patterns_of_each_tool(self):
         text = "\n".join(section(read(LARGE_MD), "## The default command"))
         for part in (
-                "compare the exact path of the new test with the patterns that the command collects",
-                "the patterns of the repo config when it sets them",
-                "else the default patterns below",
-                "When a pattern fits, the changed command leaves the folder out. "
-                "When none fits, the command does not change.",
+                "The command collects the new test when all of these are true for its exact path",
+                "Its path operands and file filters limit the files.",
+                "`roots` of a Jest config limits them too.",
+                "`testpaths` of pytest limits them only when the command has no path operand.",
+                "a glob operand of `node --test` replaces the default patterns",
+                "else a pattern of the repo config",
+                "else a default pattern below",
+                "No exclude setting of the repo config or of the command leaves the path out.",
+                "When the command collects the new test, the changed command leaves the folder out. "
+                "Else the command does not change.",
                 "`pytest --ignore=tests/e2e --ignore=tests/service`",
                 "- Vitest, default `include`: `**/*.{test,spec}.?(c|m)[jt]s?(x)` (",
                 "- Jest, default `testMatch`: `**/__tests__/**/*.?([mc])[jt]s?(x)` and "
