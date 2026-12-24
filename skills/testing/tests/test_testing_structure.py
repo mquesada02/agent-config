@@ -522,6 +522,13 @@ class GeneralAddedKindsTest(unittest.TestCase):
             with self.subTest(part):
                 self.assertIn(part, text)
 
+    def test_large_md_says_which_load_paths_jest_collects(self):
+        text = read(LARGE_MD)
+        self.assertIn("Jest also collects a file with the name `test.*` or `spec.*`", text)
+        self.assertIn("So Jest collects the `load` path of a stem that is only `test` or `spec`, one time or more",
+                      text)
+        self.assertNotIn("So they do not collect the TypeScript default paths", text)
+
     def test_large_md_gives_jest_a_glob_that_matches_absolute_paths(self):
         for heading, glob in (("## Testcontainers", "**/tests/service/**/*.e2e.ts"),
                               ("## Pact", "**/tests/contract/**/*.contract.ts")):
