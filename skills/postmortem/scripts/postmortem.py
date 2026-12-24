@@ -13,6 +13,8 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
     sessions          {session id: {"from": ISO time, "skipped": true for a skipped session}}
     proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null)
     pending           null, or {"run": id, "sessions": {...}, "marker": ISO time}
+
+The private names of each run (spec 5.2) are also part of the state. No command here reads them.
 """
 import argparse
 import datetime

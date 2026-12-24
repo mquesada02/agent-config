@@ -466,5 +466,29 @@ class GitFolderApartTest(VariantCase):
         self.assertIn("main checkout", result.stderr)
 
 
+class NearMissTest(VariantCase):
+    def test_a_session_file_that_cannot_be_opened_refuses(self):
+        os.makedirs(os.path.join(self.config, "sessions", "1.json"))
+        self.refused("1.json", "--out", self.out_folder(), "--since", date_ago(2))
+
+    def test_a_pending_first_run_refuses(self):
+        self.state(pending={"run": "r1", "sessions": {}, "marker": ago(1)})
+        self.refused("pending", "--out", self.out_folder(), "--since", date_ago(2))
+
+    def test_a_branch_named_like_a_tracked_path_is_private_outside_the_config_repo(self):
+        self.write(os.path.join(self.main, "docs", "a.md"), "")
+        self.git(self.main, "add", "docs/a.md")
+        self.git(self.main, "commit", "-q", "-m", "a")
+        self.session("one", [row(self.main, branch="docs/a.md")])
+        self.assertIn("docs/a.md", self.collect()["private_names"])
+
+    def test_another_repo_inside_the_config_folder_is_not_the_config_repo(self):
+        inner = os.path.join(self.config, "inner-repo")
+        self.init_repo(inner, "https://github.com/inner-owner/inner-name.git")
+        names = self.collect(repo=inner)["private_names"]
+        for name in ("inner-owner", "inner-name"):
+            self.assertIn(name, names)
+
+
 if __name__ == "__main__":
     unittest.main()
