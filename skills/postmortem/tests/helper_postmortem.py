@@ -17,6 +17,8 @@ ORIGIN = "https://github.com/acme-org/widget-app.git"
 REPO_PAIR = "acme-org/widget-app"
 OTHER_PAIR = "other-org/other-app"
 CALLER = "caller-session"
+FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue", "text",
+          "answer", "answered", "note", "result", "link")
 NOW = datetime.now(timezone.utc)
 
 

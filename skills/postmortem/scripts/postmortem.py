@@ -18,6 +18,7 @@ The private names of each run (spec 5.2) are also part of the state. No command 
 """
 import argparse
 import datetime
+import functools
 import getpass
 import json
 import os
@@ -79,6 +80,7 @@ def git(folder, *args):
     return result.stdout.decode("utf-8", "surrogateescape").rstrip("\n") if result.returncode == 0 else None
 
 
+@functools.lru_cache(maxsize=None)  # many sessions start in the same few folders
 def common_dir(folder):
     """The git folder that all worktrees of the repo of `folder` share, or None outside a git repo."""
     found = git(folder, "rev-parse", "--git-common-dir")
@@ -338,14 +340,13 @@ def attribute(scan, repo, parents):
     return None
 
 
-def find_sessions(repo, state, parents, since, until):
+def find_sessions(repo, state, parents, range_from, until):
     """(read, skipped, unattributed by parent, the scans of the read sessions)."""
     running = running_sessions()
     read, skipped, unattributed, scans = [], [], {}, []
-    default = parse_time(state["marker"]) if state["marker"] else since
     for session_id, files in transcripts().items():
         stored = state["sessions"].get(session_id)
-        from_time = parse_time(stored["from"]) if stored else default
+        from_time = parse_time(stored["from"]) if stored else range_from
         scan = Scan(files, from_time, until)
         if scan.last is None:
             continue
@@ -369,8 +370,7 @@ def find_sessions(repo, state, parents, since, until):
 def export(repo, branches, unavailable):
     """The output of `audit export` for `branches`, or None. Adds the sources that are not available."""
     def missing(source, reason):
-        if all(entry["source"] != source or entry["reason"] != reason for entry in unavailable):
-            unavailable.append({"source": source, "reason": reason})
+        unavailable.append({"source": source, "reason": reason})
 
     def none_of_the_export(reason):
         for source in ("ledgers", "audit records", "declared test command", "worker markers"):
@@ -454,8 +454,8 @@ def private_names(repo, parents, scans, session_ids, exported):
         owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
     for scan in scans:
         names.update(scan.branches)
-        for folder in scan.cwds:
-            names.update(worktree_folders(folder, parents))
+    for folder in set().union(*(scan.cwds for scan in scans)):
+        names.update(worktree_folders(folder, parents))
     for branch, entry in (exported or {}).get("branches", {}).items():
         names.add(branch)
         for record in entry["records"]:
@@ -513,12 +513,12 @@ def command_collect(args):
     days = cleanup_days()
     parents = {os.path.realpath(os.path.dirname(worktree)) for worktree in repo.worktrees[1:]}
     parents.update(os.path.realpath(folder) for folder in (*state["worktree_parents"], *args.worktree_parent))
-    read, skipped, unattributed, scans = find_sessions(repo, state, parents, since, started)
+    range_from = parse_time(state["marker"]) if state["marker"] else since
+    read, skipped, unattributed, scans = find_sessions(repo, state, parents, range_from, started)
 
     unavailable = []
     exported = export(repo, sorted({branch for scan in scans for branch in scan.branches}), unavailable)
     session_ids = [entry["id"] for entry in (*read, *skipped)] + [session for entry in unattributed for session in entry.pop("ids")]
-    range_from = parse_time(state["marker"]) if state["marker"] else since
     kept_from = started - datetime.timedelta(days=days)
     boot = boot_time()
     run = {

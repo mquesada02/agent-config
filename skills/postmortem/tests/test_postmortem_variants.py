@@ -10,7 +10,7 @@ import sys
 import unittest
 from datetime import datetime, timezone
 
-from helper_postmortem import ORIGIN, OTHER_PAIR, SCRIPT, SKILL, PostmortemCase, ago, date_ago, pr_link, row
+from helper_postmortem import FIELDS, ORIGIN, OTHER_PAIR, SCRIPT, SKILL, PostmortemCase, ago, date_ago, pr_link, row
 
 ROOT = os.path.dirname(os.path.dirname(SKILL))
 
@@ -350,9 +350,7 @@ class CommandAndOutputVariantTest(VariantCase):
     def test_each_proposal_field_is_printed_for_a_proposal_that_holds_only_its_id(self):
         self.state(proposals=[{"id": "bare"}])
         entry = json.loads(self.script("status", "--repo", self.main).stdout)["proposals"][0]
-        self.assertEqual(sorted(entry), sorted(("id", "run", "kind", "title", "cause", "cases", "minutes", "statements",
-                                                "dead_targets", "target", "action", "issue", "text", "answer", "answered", "note",
-                                                "result", "link")))
+        self.assertEqual(sorted(entry), sorted(FIELDS))
 
     def test_no_branch_gives_its_reason_and_no_export_call(self):
         self.session("one", [row(self.main)])

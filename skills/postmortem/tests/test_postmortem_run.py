@@ -7,11 +7,7 @@ import re
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from helper_postmortem import CALLER, ORIGIN, PostmortemCase, ago, date_ago, pr_link, row
-
-FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue", "text",
-          "answer", "answered", "note", "result", "link")
-
+from helper_postmortem import CALLER, FIELDS, ORIGIN, PostmortemCase, ago, date_ago, pr_link, row
 
 def proposal(proposal_id, run="r1", **keys):
     return {"id": proposal_id, "run": run, "title": "synthetic title", "answer": None, "result": None, **keys}
