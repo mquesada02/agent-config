@@ -5,6 +5,7 @@
 #   audit ledger show --worktree <path>           print every event of the findings ledger, in order; writes nothing
 #   audit ledger report --worktree <path>         print the ledger part of the draft done report (round counts, findings with status); writes nothing
 #   audit sessions show --worktree <path>         print every block of the audited sessions, with no size cap; writes no file
+#   audit export --worktree <path> --branch <name>...   print the ledgers, the audit records and the fixed facts as JSON; writes no file
 #   audit check --worktree <path> --base <branch>  print S1-S11, XC and a transcript digest of at most 28 KB; writes no file
 #   audit record --worktree <path> --base <branch> --llm <file>   re-run S1-S11 and XC, read L1-L6, write <sha>.json for the pushed tip
 #   (--base is the PR target: S8 and the digest commits are the commits since the merge base of HEAD and origin/<branch>)
@@ -98,7 +99,7 @@ MAP_LINEAR_KEY = re.compile(r"[A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8}")  # a Linear k
 LINEAR_ISSUE_URL = re.compile(r"https://linear\.app/[A-Za-z0-9._-]+/issue/(" + MAP_LINEAR_KEY.pattern + r")(?:/[A-Za-z0-9._%-]*)?")  # group 1: the key
 ORCA_COMMANDS = frozenset(("orca", "orca-ide", "orca-dev"))
 CLEANUP_COMMAND = "~/.claude/hooks/worktree-cleanup/cleanup"
-USAGE = ("usage: audit ledger <event> --worktree <path> ... | audit ledger link --worktree <path> --from-branch <branch> --ticket <id> | audit ledger show --worktree <path> | audit ledger report --worktree <path> | audit sessions show --worktree <path> | audit check --worktree <path> --base <branch> | audit record --worktree <path> --base <branch> --llm <file>"
+USAGE = ("usage: audit ledger <event> --worktree <path> ... | audit ledger link --worktree <path> --from-branch <branch> --ticket <id> | audit ledger show --worktree <path> | audit ledger report --worktree <path> | audit sessions show --worktree <path> | audit export --worktree <path> --branch <name>... | audit check --worktree <path> --base <branch> | audit record --worktree <path> --base <branch> --llm <file>"
          " | audit record --pre-dispatch --worktree <path> --map <issue> --llm <file> | audit record --small-dispatch --issue <n or Linear key> --worktree <path>"
          " | audit run-declared --worktree <literal absolute path>"
          " | audit hook pre-tool-use | audit hook session-start")
@@ -1688,7 +1689,8 @@ A finding line or finding-amend line holds its "quote" key when it has one; "rai
 """ % (MAX_APPROVED_LINES, ", ".join(LEDGER_LOOPS), ", ".join(PHASE_CAPS), ", ".join(f"{name} {cap}" for name, cap in PHASE_CAPS.items()))
 
 
-def _ledger_event(argv):
+def _once_action():
+    """The argparse action of a flag that may be given once. A function, so that the hooks never import argparse."""
     import argparse
 
     class Once(argparse.Action):
@@ -1696,6 +1698,14 @@ def _ledger_event(argv):
             if getattr(namespace, self.dest) is not None:
                 parser.error(f"{option_string} given twice")
             setattr(namespace, self.dest, values)
+
+    return Once
+
+
+def _ledger_event(argv):
+    import argparse
+
+    Once = _once_action()
 
     parser = argparse.ArgumentParser(prog="audit ledger", allow_abbrev=False, epilog=LEDGER_HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1776,17 +1786,28 @@ def _open_ledger_dir(worktree):
     branch = _git_output(worktree, "symbolic-ref", "--short", "-q", "HEAD")
     if not branch:
         raise Refusal(f"no branch: {worktree} is not a git worktree or HEAD is detached")
+    remote_url = _ledger_key(worktree)
+    return _open_audit_dir(), branch, remote_url
+
+
+def _open_audit_dir():
+    """The open audit runtime folder, created when missing; the caller closes it. Refuses an unsafe folder."""
+    runtime_dir = _runtime()
+    dir_fd = runtime_dir.open_runtime_dir(runtime_dir.runtime_dir_path(FOLDER_NAME))
+    if dir_fd is None:
+        raise Refusal("unsafe runtime folder: the audit folder is not owned by you with mode 0700, or is a symlink")
+    return dir_fd
+
+
+def _ledger_key(worktree):
+    """The origin URL of `worktree`, or the local-only key of a repo with no remote: with a branch it names the ledger."""
     remote_url = _git_output(worktree, "remote", "get-url", "origin", no_result=(2, 128))
     if not remote_url:
         if not _is_local_only(worktree):
             raise Refusal("no remote URL for origin")
         common_dir = _git_output(worktree, "rev-parse", "--git-common-dir")
         remote_url = LOCAL_ONLY_PREFIX + os.path.realpath(os.path.join(worktree, common_dir))
-    runtime_dir = _runtime()
-    dir_fd = runtime_dir.open_runtime_dir(runtime_dir.runtime_dir_path(FOLDER_NAME))
-    if dir_fd is None:
-        raise Refusal("unsafe runtime folder: the audit folder is not owned by you with mode 0700, or is a symlink")
-    return dir_fd, branch, remote_url
+    return remote_url
 
 
 def _check_round_reviewers(dir_fd, worktree, reviewers):
@@ -4991,6 +5012,132 @@ def cmd_pre_tool_use():
     return 0
 
 
+# ---- export: the ledgers, the audit records and the fixed facts, for a reader outside the audit ----
+
+EXPORT_HELP = """\
+The output is one JSON object with these keys:
+  declared_test_command         the command of the `### Test command` section at HEAD, or null
+  declared_test_command_reason  null, or why the command is null (also when the repo declares that it has no tests)
+  base_caps                     {phase: rounds}: the caps of a review loop phase before any extension
+  worker_markers                the texts that one input of a worker session all holds
+  successor_prompts             one list per successor prompt of the handoff launcher: its fixed parts. A prompt holds all parts
+  branches                      {branch name: {"events": ..., "records": [...]}} for each --branch
+    events                      the ledger events in file order ([] with no ledger), or a text: why the ledger cannot be used
+    records                     the audit records of the branch, pre-dispatch records included, as written, oldest first
+  unreadable_records            [{"file", "reason"}]: record files that cannot be read, so no branch can be given for them
+It writes no file. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and no output."""
+
+
+def _export_arguments(argv):
+    import argparse
+
+    Once = _once_action()
+
+    parser = argparse.ArgumentParser(prog="audit export", allow_abbrev=False, epilog=EXPORT_HELP,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     description="Print the ledgers and audit records of branches, and the fixed facts of the workflow.")
+    parser.add_argument("--worktree", required=True, action=Once, help="a worktree of the repo; its HEAD declares the test command")
+    parser.add_argument("--branch", required=True, nargs="+", action="extend", metavar="NAME", help="one or more branch names")
+    args = parser.parse_args(argv)
+    if "" in args.branch:
+        parser.error("a branch name is empty")
+    return args.worktree, args.branch
+
+
+def _is_exported_record(runtime_dir, name):
+    """True for the file of an audit record: of a commit, or of a pre-dispatch audit of a session."""
+    prefix, suffix = PRE_DISPATCH_NAME.split("%s")
+    return bool(RECORD_NAME.fullmatch(name)) or (name.startswith(prefix) and name.endswith(suffix)
+                                                 and runtime_dir.valid_session_id(name[len(prefix):-len(suffix)]))
+
+
+def _exported_records(runtime_dir, dir_fd):
+    """(the audit records of every repo in time order, the files that cannot be read as one)."""
+    records, unreadable = [], []
+    for name in sorted(os.listdir(dir_fd)):
+        if not _is_exported_record(runtime_dir, name):
+            continue
+        try:
+            data = _read_runtime_file(dir_fd, name, "record")
+            if data is None:
+                continue  # removed since the listing
+            record = json.loads(data.decode("utf-8"))
+            if not isinstance(record, dict) or not all(isinstance(record.get(key), str) for key in ("remote_url", "branch", "time")):
+                raise ValueError("not a record: remote_url, branch and time must be texts")
+            records.append(record)
+        except Exception as error:
+            unreadable.append({"file": name, "reason": str(error)})
+    return sorted(records, key=lambda record: record["time"]), unreadable
+
+
+def _exported_events(dir_fd, branch, remote_url):
+    """The events of the ledger of `branch`, [] when there is none, or the reason it cannot be used."""
+    try:
+        ledger, failure, problem = _read_ledger(dir_fd, branch, remote_url)
+    except Exception as error:  # one ledger that breaks the reader must not hide the other branches
+        return f"unreadable ledger: {error!r}"
+    if failure == "unreadable":
+        return problem
+    if failure == "invalid":
+        return f"invalid ledger: {problem}"
+    return [] if ledger is None else ledger.events
+
+
+def _exported_test_command(worktree):
+    """(the declared test command, None) or (None, why there is none)."""
+    try:
+        declared = _declared_command(worktree)[0]
+    except (ValueError, Unavailable) as problem:
+        return None, str(problem)
+    return (None, "the repo declares that it has no tests") if declared == "none" else (declared, None)
+
+
+def _export(argv):
+    import string
+
+    sys.dont_write_bytecode = True  # an import below must not write a cache file: export writes nothing
+    worktree, branches = _export_arguments(argv)
+    root = _git_output(worktree, "rev-parse", "--show-toplevel")
+    if not root:
+        raise Refusal(f"not a git worktree: {worktree}")
+    remote_url = _ledger_key(root)
+    runtime_dir = _runtime()
+    import launch  # beside runtime_dir, whose folder `_runtime` put first on the search path
+
+    command, why = _exported_test_command(root)
+    unreadable = []
+    exported = {branch: {"events": [], "records": []} for branch in branches}
+    if os.path.lexists(runtime_dir.runtime_dir_path(FOLDER_NAME)):  # opening would create a missing folder
+        dir_fd = _open_audit_dir()
+        try:
+            records, unreadable = _exported_records(runtime_dir, dir_fd)
+            for branch, entry in exported.items():
+                entry["events"] = _exported_events(dir_fd, branch, remote_url)
+                entry["records"] = [record for record in records if (record["remote_url"], record["branch"]) == (remote_url, branch)]
+        finally:
+            os.close(dir_fd)
+    print(json.dumps({
+        "declared_test_command": command,
+        "declared_test_command_reason": why,
+        "base_caps": PHASE_CAPS,
+        "worker_markers": WORKER_MARKERS,
+        "successor_prompts": [[text for text, *_ in string.Formatter().parse(prompt) if text] for prompt in launch.SUCCESSOR_PROMPTS],
+        "branches": exported,
+        "unreadable_records": unreadable,
+    }))
+    return 0
+
+
+def cmd_export(argv):
+    try:
+        return _export(argv)
+    except Refusal as refusal:
+        print(refusal, file=sys.stderr)
+    except Exception as error:
+        print(f"cannot export: {error}", file=sys.stderr)
+    return 2
+
+
 # ---- session registry: SessionStart ----
 
 def cmd_session_start():
@@ -5049,6 +5196,8 @@ def main(argv):
         return cmd_run_declared(argv[1:])
     if argv[:1] == ["ledger"]:
         return cmd_ledger(argv[1:])
+    if argv[:1] == ["export"]:
+        return cmd_export(argv[1:])
     if argv[:1] == ["sessions"]:
         return cmd_sessions(argv[1:])
     if argv[:1] == ["check"]:

@@ -50,6 +50,7 @@ TITLE_NUMBER_PATTERN = re.compile(r"(.*) ↻([0-9]{1,6})", re.DOTALL)
 PROMPT_WITH_HANDLE = "Read {handoff} and follow it. You are the successor of Orca terminal {handle}. Close that terminal only after your takeover is done."
 PROMPT_WITHOUT_HANDLE = "Read {handoff} and follow it. The session you replace did not run in an Orca terminal. When your takeover is done, tell the user to close the old session."
 WORKER_PROMPT = "You are a worker successor. Wait. An Orca dispatch arrives soon. When it does, read {handoff} before you act on it."
+SUCCESSOR_PROMPTS = (PROMPT_WITH_HANDLE, PROMPT_WITHOUT_HANDLE, WORKER_PROMPT)  # every one; `audit export` prints their fixed parts
 
 STRAY_NOTE = "a terminal may have been created; check Orca for a stray terminal and close it"
 
