@@ -522,13 +522,6 @@ class GeneralAddedKindsTest(unittest.TestCase):
             with self.subTest(part):
                 self.assertIn(part, text)
 
-    def test_large_md_says_which_load_paths_jest_collects(self):
-        text = read(LARGE_MD)
-        self.assertIn("Jest also collects a file with the name `test.*` or `spec.*`", text)
-        self.assertIn("So Jest collects the `load` path of a stem that is only `test` or `spec`, one time or more",
-                      text)
-        self.assertNotIn("So they do not collect the TypeScript default paths", text)
-
     def test_large_md_gives_jest_a_glob_that_matches_absolute_paths(self):
         for heading, glob in (("## Testcontainers", "**/tests/service/**/*.e2e.ts"),
                               ("## Pact", "**/tests/contract/**/*.contract.ts")):
@@ -576,9 +569,25 @@ class GeneralAddedKindsTest(unittest.TestCase):
         self.assertIn("A detected test command never takes this exclusion away.", read(SETUP_MD))
         self.assertIn("change the detected command in the same way before you compare the two", read(SETUP_MD))
 
-    def test_large_md_says_pytest_does_not_collect_the_load_scripts(self):
-        self.assertIn("and not the k6 scripts of `load`.",
-                      "\n".join(section(read(LARGE_MD), "## The default command")))
+    def test_large_md_states_one_rule_and_the_default_patterns_of_each_tool(self):
+        text = "\n".join(section(read(LARGE_MD), "## The default command"))
+        for part in (
+                "compare the exact path of the new test with the patterns that the command collects",
+                "the patterns of the repo config when it sets them",
+                "else the default patterns below",
+                "When a pattern fits, the changed command leaves the folder out. "
+                "When none fits, the command does not change.",
+                "`pytest --ignore=tests/e2e --ignore=tests/service`",
+                "- Vitest, default `include`: `**/*.{test,spec}.?(c|m)[jt]s?(x)` (",
+                "- Jest, default `testMatch`: `**/__tests__/**/*.?([mc])[jt]s?(x)` and "
+                "`**/?(*.)+(spec|test).?([mc])[jt]s?(x)` (",
+                "`**/*.test.{cjs,mjs,js}`, `**/*-test.{cjs,mjs,js}`, `**/*_test.{cjs,mjs,js}`, "
+                "`**/test-*.{cjs,mjs,js}`, `**/test.{cjs,mjs,js}` and `**/test/**/*.{cjs,mjs,js}`. "
+                "Unless `--no-strip-types` is given, also the same six patterns with `{cts,mts,ts}`",
+                "- pytest, default `python_files`: `test_*.py` and `*_test.py` (",
+        ):
+            with self.subTest(part):
+                self.assertIn(part, text)
 
     def test_setup_names_the_ignore_attribute_of_a_rust_repo_in_the_draft(self):
         self.assertIn("name in the draft and in the report the `#[ignore = \"<reason>\"]` attribute", read(SETUP_MD))
