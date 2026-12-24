@@ -297,7 +297,7 @@ PYTHON_ADDED = (
 
 @NEEDS_TOMLLIB
 class AddedLanguageTest(GradeSetupCase):
-    """A re-run that adds Python to a file (edge cases R5-B1 and R5-B2)."""
+    """A re-run that adds Python to a file."""
 
     def setUp(self):
         super().setUp()
