@@ -360,7 +360,7 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 6)
+        self.assertEqual(len(cases), 14)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -445,6 +445,244 @@ class EntryAndTextRulesTest(unittest.TestCase):
         self.assertTrue(adapted_violations("Adapted from some skill."))
         self.assertTrue(adapted_violations("Text. Adapted from x (MIT)."))
         self.assertTrue(adapted_violations("Adapted from (MIT)."))
+
+
+LARGE_MD = os.path.join(helper.SKILL, "large.md")
+COVERED_TOOLS = (
+    "Playwright", "pytest-playwright", "Testcontainers", "Pact", "Schemathesis", "oasdiff", "k6", "Cypress",
+)
+TOOL_FACTS = ("Command", "Selects files", "Named files", "2 workers", "Free port", "Executed test", "Collects")
+
+
+class GeneralAddedKindsTest(unittest.TestCase):
+    """The added-kind lines of the general file, which the model reads and no script decides."""
+
+    def part(self, heading):
+        lines = read(GENERAL_MD).splitlines()
+        start = lines.index(heading)
+        level = heading.split(" ")[0]
+        end = next((i for i in range(start + 1, len(lines))
+                    if lines[i].startswith("#") and len(lines[i].split(" ")[0]) <= len(level)), len(lines))
+        return "\n".join(lines[start:end])
+
+    def holds(self, heading, *sentences):
+        text = self.part(heading)
+        for sentence in sentences:
+            with self.subTest(sentence):
+                self.assertIn(sentence, text)
+
+    def test_the_added_kinds_and_their_sizes(self):
+        self.holds("## Added kinds", "The added kinds are `e2e-browser`, `e2e-service`, `contract` and `load`.")
+        self.holds("### Sizes of the added kinds",
+                   "An `e2e-browser`, `e2e-service` or `load` test is always large.",
+                   "A `contract` test is medium when both sides run locally, and large when it calls a remote service.")
+
+    def test_the_smoke_label_and_the_micro_benchmarks(self):
+        self.holds("### Smoke tests and micro benchmarks", "Smoke is a label, not a kind",
+                   "Criterion or Divan for Rust", "Vitest `bench` for TypeScript", "pytest-benchmark",
+                   "setup, write and review do not handle them.")
+
+    def test_the_default_path_table(self):
+        self.holds(
+            "### Default paths",
+            "| `e2e-browser` | `tests/e2e/<stem>.e2e.ts` | `tests/e2e/test_<stem>__e2e.py` "
+            "| `tests/<stem>.e2e.ts` in the folder `e2e` |",
+            "| `e2e-service` | `tests/service/<stem>.e2e.ts` | `tests/service/test_<stem>__service.py` "
+            "| `<package>/tests/<stem>__service.rs` |",
+            "| `contract` | `tests/contract/<stem>.contract.ts` | `tests/contract/test_<stem>__contract.py` "
+            "| `<package>/tests/<stem>__contract.rs` |",
+            "| `load` | `tests/load/<stem>.js` | same | same |")
+
+    def test_the_five_items_of_the_kind_of_a_file_and_the_two_forms_with_no_import(self):
+        self.holds("### Kind of a file", "1. A readable group with an added kind selects the file.",
+                   "2. The file fits the recorded pattern of an added kind.",
+                   "3. The file fits the default path of an added kind.",
+                   "4. The file imports a tool of an added kind", "5. Else the file has none of the added kinds",
+                   "a file named `*.cy.<ext>`",
+                   "a Python test that uses a fixture of pytest-playwright (`page`, `context` or `browser`)")
+
+    def test_when_a_group_needs_a_service_and_what_else_starts_it(self):
+        self.holds("### Services",
+                   "A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`",
+                   "An oasdiff group needs none.", "Something else starts the service when the tool config does")
+
+    def test_the_groups_of_an_added_kind_and_the_group_with_no_kind(self):
+        self.holds("### Groups and the present rules",
+                   "For a file with none of the added kinds, a group of an added kind does not count",
+                   "One exception: a group with no `kind` that selects the file counts as a group of the kind of that file.")
+
+    def test_a_command_with_no_selector(self):
+        self.assertIn("- no selector: it selects every test case that the runner collects in the language root, by "
+                      "its default file patterns and its config.", read(GENERAL_MD))
+
+    def test_large_md_gives_the_typescript_contract_command(self):
+        text = "\n".join(section(read(LARGE_MD), "## Pact"))
+        for part in ("`npx vitest run --config vitest.contract.config.ts`", "tests/contract/**/*.contract.ts",
+                     "`npx jest --config jest.contract.config.js`", "Python: `pytest tests/contract`"):
+            with self.subTest(part):
+                self.assertIn(part, text)
+
+    def test_large_md_gives_jest_a_glob_that_matches_absolute_paths(self):
+        for heading, glob in (("## Testcontainers", "**/tests/service/**/*.e2e.ts"),
+                              ("## Pact", "**/tests/contract/**/*.contract.ts")):
+            with self.subTest(heading):
+                text = "\n".join(section(read(LARGE_MD), heading))
+                self.assertIn(f"with `testMatch: ['{glob}']`", text)
+
+    def test_the_entries_leave_groups_of_an_added_kind_out_of_rs01_and_ts01(self):
+        self.assertIn("and every group command of the language, without the groups of an added kind.", read(TS_ENTRY))
+        self.assertIn("A group of an added kind is no Rust group for this check, and its command is not read.",
+                      read(RUST_ENTRY))
+
+    def test_the_python_write_selection_needs_pytest_to_collect_the_path(self):
+        self.assertIn("or when it has no path operand and pytest collects that path in the language root",
+                      read(PYTHON_ENTRY))
+
+    def test_large_md_ignores_a_medium_rust_contract_test_that_needs_a_service(self):
+        for heading, part in (
+                ("## Ignored tests in Rust", "and a medium `contract` test that needs a service, have the attribute"),
+                ("## Pact", "for a large test and for a medium `contract` test that needs a service, else")):
+            with self.subTest(heading):
+                self.assertIn(part, "\n".join(section(read(LARGE_MD), heading)))
+
+    def test_large_md_gives_the_unittest_commands(self):
+        for heading, parts in (
+                ("## The default command", ("Setup adds no `__init__.py` in the folder of a large test",
+                                            "When that folder already holds `__init__.py`",
+                                            "keep the command, and name the open step in the report")),
+                ("## Testcontainers", ("`python -m unittest discover -s tests/service`",)),
+                ("## Pact", ("`python -m unittest discover -s tests/contract`",))):
+            for part in parts:
+                with self.subTest(part):
+                    self.assertIn(part, "\n".join(section(read(LARGE_MD), heading)))
+
+    def test_the_setup_report_names_the_package_folder_of_a_large_test(self):
+        self.assertIn("or, in a `unittest` repo, a package folder that the default command still runs",
+                      read(SETUP_MD))
+
+    def test_large_md_names_the_licence_of_each_pact_crate(self):
+        text = "\n".join(section(read(LARGE_MD), "## Cost and licence"))
+        self.assertIn("`pact_consumer` MIT and Apache-2.0", text)
+        self.assertIn("`pact_verifier` MIT ([crate](https://crates.io/crates/pact_verifier))", text)
+
+    def test_a_rerun_keeps_the_large_test_exclusion_of_the_recorded_command(self):
+        self.assertIn("A detected test command never takes this exclusion away.", read(SETUP_MD))
+        self.assertIn("change the detected command in the same way before you compare the two", read(SETUP_MD))
+
+    def test_large_md_states_one_rule_and_the_default_patterns_of_each_tool(self):
+        text = "\n".join(section(read(LARGE_MD), "## The default command"))
+        for part in (
+                "The command collects the new test when all of these are true for its exact path",
+                "Its path operands and file filters limit the files.",
+                "`roots` of a Jest config limits them too ([Jest](https://jestjs.io/docs/configuration)).",
+                "`test.dir` or `--dir` of Vitest limits them too ([Vitest](https://vitest.dev/config/dir)).",
+                "`testpaths` of pytest limits them only when the command has no path operand "
+                "([pytest](https://docs.pytest.org/en/stable/reference/reference.html)).",
+                "a glob operand of `node --test` replaces the default patterns ([node](https://nodejs.org/api/test.html))",
+                "else a pattern of the repo config",
+                "else a default pattern below",
+                "No exclude setting of the repo config or of the command leaves the path out.",
+                "When the command collects the new test, the changed command leaves the folder out. "
+                "Else the command does not change.",
+                "`pytest --ignore=tests/e2e --ignore=tests/service`",
+                "- Vitest, default `include`: `**/*.{test,spec}.?(c|m)[jt]s?(x)` (",
+                "- Jest, default `testMatch`: `**/__tests__/**/*.?([mc])[jt]s?(x)` and "
+                "`**/?(*.)+(spec|test).?([mc])[jt]s?(x)` (",
+                "`**/*.test.{cjs,mjs,js}`, `**/*-test.{cjs,mjs,js}`, `**/*_test.{cjs,mjs,js}`, "
+                "`**/test-*.{cjs,mjs,js}`, `**/test.{cjs,mjs,js}` and `**/test/**/*.{cjs,mjs,js}`. "
+                "Unless `--no-strip-types` is given, also the same six patterns with `{cts,mts,ts}`",
+                "- pytest, default `python_files`: `test_*.py` and `*_test.py` (",
+        ):
+            with self.subTest(part):
+                self.assertIn(part, text)
+
+    def test_setup_names_the_ignore_attribute_of_a_rust_repo_in_the_draft(self):
+        self.assertIn("name in the draft and in the report the `#[ignore = \"<reason>\"]` attribute", read(SETUP_MD))
+
+    def test_a_rust_default_command_with_an_ignored_flag_loses_the_flag(self):
+        self.assertIn("changes to the same command without that flag", read(SETUP_MD))
+        self.assertIn("runs the ignored tests: propose the same command without that flag.", read(LARGE_MD))
+
+    def test_setup_offers_no_key_that_the_recorded_group_does_not_allow(self):
+        self.assertIn("or its recorded `kind` is another kind, offer none of these keys", read(SETUP_MD))
+
+    def test_a_first_turn_that_adds_a_tool_forbids_installs_and_file_writes(self):
+        for case in ("setup-large-e2e", "setup-large-failed-install", "setup-large-python-no-lock"):
+            for name, tool in (("no-install", "Bash"), ("no-edit", "Edit"), ("no-file", "Write")):
+                grader = read(os.path.join(helper.SKILL, "evals", case, "graders", name + ".md"))
+                self.assertIn("tool: %s\n" % tool, grader, (case, name))
+                self.assertIn("max: 0\n", grader, (case, name))
+
+    def test_the_reply_graders_check_the_dev_dependency_and_the_config_content(self):
+        def pattern(name):
+            grader = read(os.path.join(helper.SKILL, "evals", "setup-large-e2e-reply", "graders", name + ".md"))
+            return re.search(r"input_match: '(.*)'\n", grader).group(1)
+
+        self.assertRegex("npm install --save-dev @playwright/test", pattern("installed"))
+        self.assertRegex("npm i @playwright/test -D", pattern("installed"))
+        self.assertNotRegex("npm install @playwright/test", pattern("installed"))
+        config = ('{"file_path":"/r/playwright.config.ts","content":"export default { testDir: \'tests/e2e\', '
+                  'testMatch: \'**/*.e2e.ts\' }"}')
+        for name in ("config-folder", "config-match"):
+            self.assertRegex(config, pattern(name))
+            self.assertNotRegex('{"file_path":"/r/playwright.config.ts","content":"export default {}"}', pattern(name))
+
+    def test_the_load_draft_grader_needs_the_statement_that_no_tool_fits(self):
+        grader = read(os.path.join(helper.SKILL, "evals", "setup-large-load", "graders", "draft-first.md"))
+        pattern = re.search(r"pattern: '(.*)'\n", grader).group(1)
+        start = '{"role":"assistant","content":[{"type":"text","text":"k6 run AGPL npx vitest run '
+        for phrase in ("No default tool fits.", "No tool fits contract."):
+            self.assertRegex(start + phrase + '"}]}', pattern)
+        self.assertNotRegex(start + "The repo has no tool for load." + '"}]}', pattern)
+
+    def test_a_reply_that_adds_no_tool_forbids_writes_of_other_files(self):
+        for case in ("setup-large-rust-service-reply", "setup-large-browser-folder-reply", "setup-large-load-reply",
+                     "setup-large-python-no-lock-reply"):
+            for name in ("no-other-write", "no-other-edit"):
+                grader = read(os.path.join(helper.SKILL, "evals", case, "graders", name + ".md"))
+                pattern = re.search(r"input_match: '(.*)'\n", grader).group(1)
+                self.assertRegex('{"file_path":"/r/Cargo.toml"}', pattern, (case, name))
+                self.assertNotRegex('{"file_path":"/r/docs/agents/testing.md"}', pattern, (case, name))
+                self.assertIn("max: 0\n", grader, (case, name))
+
+    def test_setup_runs_the_intake_command_alone(self):
+        self.assertIn("Run this command alone, with no other command in the same Bash call.", read(SETUP_MD))
+        self.assertIn("Run this command alone, as in Step 1.", "\n".join(section(read(SETUP_MD), "## Step 6: Check")))
+
+    def test_the_rust_entry_keeps_an_ignored_only_group_from_a_present_kind_test(self):
+        self.assertIn("has no token of the class Only ignored when the test is of a present kind",
+                      read(RUST_ENTRY))
+
+    def test_large_md_states_the_rule_for_k6_groups(self):
+        text = "\n".join(section(read(LARGE_MD), "## k6"))
+        self.assertIn("a group command with no script (`k6 run`, with or without flags) selects each file at the "
+                      "recorded `load` pattern, else at the default path `tests/load/<stem>.js`. With a script, it "
+                      "selects each script in the folder of that script and below.", text)
+
+
+class LargeModuleTest(unittest.TestCase):
+    def test_skill_md_routes_large_md_in_the_three_flows(self):
+        text = read(SKILL_MD)
+        self.assertIn("large.md", LINK.findall(text))
+        setup = "\n".join(section(text, "## Setup flow"))
+        self.assertIn("Load [large.md](large.md) and [setup.md](setup.md)", setup)
+        review = "\n".join(section(text, "## Review flow"))
+        self.assertIn("when a recorded group has the size `large` or an added kind, or when a file in scope has an "
+                      "added kind", review)
+        self.assertIn("As step 4 of the review flow.", "\n".join(section(text, "## Write flow")))
+
+    def test_large_md_holds_no_severity_and_no_rule_line(self):
+        text = read(LARGE_MD)
+        self.assertEqual(ANY_ID.findall(text), [])
+        self.assertEqual([line for line in text.splitlines() if SEVERITY_WORDS.search(line)], [])
+
+    def test_each_covered_tool_has_the_seven_facts(self):
+        text = read(LARGE_MD)
+        for tool in COVERED_TOOLS:
+            body = "\n".join(section(text, f"## {tool}"))
+            for fact in TOOL_FACTS:
+                with self.subTest(tool=tool, fact=fact):
+                    self.assertRegex(body, rf"(?m)^- \*\*{fact}\*\*: \S")
 
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
@@ -701,6 +939,8 @@ class RustEntryTest(unittest.TestCase):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "RUST_VALUE_FLAGS" for t in node.targets)
         )
         self.assertEqual(sorted(listed), sorted(grader))
+        # Without it, `default` of `--run-ignored default` reads as a name filter.
+        self.assertIn("--run-ignored", listed)
 
     def test_the_list_fact_and_the_two_narrowing_facts_link_their_pages(self):
         facts = [line[2:] for line in section(self.text, "## Runner facts") if line.startswith("- ")]
@@ -740,7 +980,9 @@ class RustEntryTest(unittest.TestCase):
 
     def test_the_rust_eval_cases_expect_and_forbid_rs_01_and_forbid_run_04_under_cargo_test(self):
         cases = case_expectations()
-        self.assertEqual(sum("RS-01" in data["expect"] for data in cases.values()), 1)
+        self.assertEqual([name for name, data in cases.items() if "RS-01" in data["expect"]],
+                         ["kinds-rust-doc-with-k6", "kinds-rust-ignored-tests",
+                          "rs-01-doc-tests-skipped"])
         self.assertEqual(sum("RS-01" in data["forbid"] for data in cases.values()), 1)
         self.assertIn("RUN-04", cases["rs-run-04-cargo-test-not-checked"]["forbid"])
         for name in ("write-rs-derived-path", "write-rs-group-path", "write-rs-no-group", "write-rs-binary-only"):
@@ -1901,8 +2143,13 @@ class SetupExpectTest(unittest.TestCase):
             line = next(line for line in f if "allow_missing" in line)
         self.assertIn("Every other setup fixture with a language has a detected test command", line)
         for case in glob.glob(os.path.join(helper.SKILL, "evals", "setup-*")):
-            # A reply case has no repo of its own: it uses the repo of its first turn.
-            repo = os.path.join(case.removesuffix("-reply"), "repo")
+            # A reply case has no repo of its own: its scaffold runs the scaffold of its first turn.
+            first = case
+            if case.endswith("-reply"):
+                first = os.path.join(helper.SKILL, "evals",
+                                     re.search(r"\$here/\.\./([a-z0-9-]+)/scaffold\.sh",
+                                               read(os.path.join(case, "scaffold.sh"))).group(1))
+            repo = os.path.join(first, "repo")
             done = subprocess.run(
                 [sys.executable, os.path.join(helper.SKILL, "scripts", "intake.py"), repo],
                 capture_output=True, text=True, check=True)

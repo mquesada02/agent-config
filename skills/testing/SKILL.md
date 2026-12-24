@@ -18,7 +18,7 @@ This skill helps write and judge runnable tests: fast, isolated, safe to run in 
 For `/testing setup`, follow these steps in order:
 
 1. Load [general.md](general.md). It is always loaded. Its catalogue table lists the rule ids that the interview offers.
-2. Load [setup.md](setup.md) and follow it. It runs the intake script itself (see "Rules file"), so this flow step runs no intake. It loads no language entry.
+2. Load [large.md](large.md) and [setup.md](setup.md) and follow setup.md. It runs the intake script itself (see "Rules file"), so this flow step runs no intake. It loads no language entry.
 3. The first turn never writes the rules file: when there is something to write, it ends with the draft (step 5 of [setup.md](setup.md)), also when the request says to approve and write. Write only after a reply to that draft.
 
 ## Review flow
@@ -28,7 +28,7 @@ For `/testing review`, follow these steps in order:
 1. Scope. Take the candidate files, without a name filter: the paths the user names (a directory means the files below it that git does not ignore), else the changed files (`git diff --name-only` against the default branch, plus the working-tree changes).
 2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Then keep the files in scope by `detected.roles`: each file with the role `test`, and each file with the role `support` that fits the name-only rule (a path part is `test`, `tests` or `__tests__`, or the file name matches `*.test.<ext>`, `*.spec.<ext>`, `test_*` or `*_test.<ext>`). A path that does not exist is not kept. A path that the user names must be kept: "Scope" in [review.md](review.md) checks it and stops with a question when it fails. When no file is kept, stop and ask the user which files to review. Exit code 0 and exit code 1 both print the JSON, and you continue (exit code 1 with the JSON on stdout means that `rules.error` is set: this is a fallback, not a failed command). Exit code 1 with no JSON is a failed command: report the output and stop. Exit code 2 is a usage error: report the message, run no check and stop.
 3. General. Load [general.md](general.md). It is always loaded.
-4. Entries. For each distinct `entries` value of the files in scope, other than `general`, load `entries/<value>.md` when that file exists. When it does not exist, or when every file is `general`, use the general guidance only.
+4. Entries. For each distinct `entries` value of the files in scope, other than `general`, load `entries/<value>.md` when that file exists. When it does not exist, or when every file is `general`, use the general guidance only. Load [large.md](large.md) too when a recorded group has the size `large` or an added kind, or when a file in scope has an added kind ("Kind of a file" in [general.md](general.md)).
 5. Review. Load [review.md](review.md) and follow it.
 
 ## Write flow
@@ -49,12 +49,15 @@ The repo rules live in `docs/agents/testing.md` of the product repo. The intake 
 python3 <skill folder>/scripts/intake.py <repo root> [file ...]
 ```
 
-It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has four keys:
+It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has five keys:
 
-- `languages`: a list of `{name, root, manifest}` for `rust`, `typescript` and `python`. The `manifest` is `null` when the root holds none. The manifests of `python` are `pyproject.toml`, `setup.py` and `setup.cfg`.
+- `languages`: a list of `{name, root, manifest}` for `rust`, `typescript` and `python`. The `manifest` is `null` when the root holds none. The manifests of `python` are `pyproject.toml`, `setup.py` and `setup.cfg`. A folder of a browser tool is no TypeScript root (see below). The manifest in the `root` of a recorded group of an added kind, other than the repo root, gives no language root.
 - `entries`: for each `[file ...]` argument, the language entry to load: `rust`, `typescript`, `python` or `general`. In a folder with manifests of two or more languages, the file extension decides. A path outside the repo root is a usage error (exit code 2).
 - `roles`: for each `[file ...]` argument, its role (see "File roles").
 - `facts`: for each listed language, the detected test facts. Each fact is `{value, status, source}`. The `status` is `detected`, `default` or `unknown`. The script always prints them. Use them when the rules file is missing or malformed.
+- `large_tools`: for each added kind, the list of the tools found, in alphabetical order. The script reads manifests, tool config files, imports in test files and the commands of recorded groups. It knows `playwright`, `cypress`, `thirtyfour`, `fantoccini`, `testcontainers`, `pact`, `schemathesis`, `oasdiff`, `k6`, `locust` and `artillery`.
+
+A folder with a `package.json` is no TypeScript root when all of these hold: the manifest names Playwright or Cypress, it has no `dependencies` (only `devDependencies`), it has no script `dev`, `start` or `build`, the folder has no `src` folder, and a folder above it holds a manifest. A root that `[[languages]]` records always counts.
 
 ### Optional keys
 
@@ -92,6 +95,7 @@ The role from a command is read from the usual command forms of the known test t
 ## Modules
 
 - [general.md](general.md): the always-loaded general file. It holds the rule catalogue, the rule text of each checked rule id, and three sections of rule text without an id (kinds of tests, test points, design topics).
+- [large.md](large.md): the tool facts and the how-to of the added kinds. Setup loads it always. Review and write load it for a recorded group of the size `large` or an added kind, or a file of an added kind.
 - [entries/rust.md](entries/rust.md): the Rust entry. It holds the Rust commands, the group selector table, the confirmed runner facts, the layout and path derivation, the library how-to, and the how-to and check details of each rule id.
 - [entries/typescript.md](entries/typescript.md): the TypeScript/Node entry (Vitest, Jest and `node:test` runners). It holds the command forms of each runner, the group selector tables, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to TypeScript.
 - [entries/python.md](entries/python.md): the Python entry (pytest, and `unittest` in a short section). It holds the commands, the group selector table, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to Python.

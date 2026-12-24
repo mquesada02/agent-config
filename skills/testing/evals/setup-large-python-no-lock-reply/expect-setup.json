@@ -1,0 +1,20 @@
+{
+  "set": {
+    "groups": [
+      {
+        "name": "unit",
+        "language": "python",
+        "size": "small",
+        "command": "pytest tests/test_price.py"
+      },
+      {
+        "name": "e2e",
+        "language": "python",
+        "size": "large",
+        "command": "pytest tests/e2e",
+        "kind": "e2e-browser"
+      }
+    ],
+    "commands.python.test": "pytest --ignore=tests/e2e"
+  }
+}

@@ -295,6 +295,102 @@ PYTHON_ADDED = (
 )
 
 
+UNIT = '[[groups]]\nname = "unit"\nlanguage = "typescript"\nsize = "small"\ncommand = "npx vitest run"\n'
+SERVICE = (
+    '[[groups]]\nname = "service"\nkind = "e2e-service"\nlanguage = "typescript"\nsize = "large"\n'
+    'command = "npx vitest run --config vitest.service.config.ts"\nstart = "docker compose up -d"\n'
+    'stop = "docker compose down"\nready_port = 5432\n'
+)
+CONTRACT = (
+    '[[groups]]\nname = "schema"\nkind = "contract"\nlanguage = "typescript"\nsize = "medium"\n'
+    'command = "schemathesis run openapi.yaml --url http://127.0.0.1:3000"\nstart = "npm run serve"\n'
+    'stop = "npm run stop"\nready_url = "http://127.0.0.1:3000/health"\n\n'
+    '[[groups]]\nname = "breaking"\nkind = "contract"\nlanguage = "typescript"\nsize = "medium"\n'
+    'command = "oasdiff breaking --fail-on ERR origin/main:openapi.yaml openapi.yaml"\n'
+)
+
+
+def large_block(groups, test="npx vitest run"):
+    return ('[[languages]]\nname = "typescript"\nroot = "."\n\n'
+            f'[commands.typescript]\ntest = "{test}"\n\n{groups}\n'
+            '[runner.typescript]\n[layout.typescript]\n[libraries.typescript]\n')
+
+
+def group(name, kind, command, **keys):
+    return {"name": name, "kind": kind, "language": "typescript", **keys, "command": command}
+
+
+@NEEDS_TOMLLIB
+class LargeGroupTest(GradeSetupCase):
+    def test_the_keys_of_a_new_group_of_an_added_kind(self):
+        self.repo.write(helper.doc(large_block(SERVICE)))
+        expected = group("service", "e2e-service", "npx vitest run --config vitest.service.config.ts", size="large",
+                         start="docker compose up -d", stop="docker compose down", ready_port=5432)
+        self.assert_pass(expect={"set": {"groups": [expected]}})
+        self.assert_pass(expect={"set": {"groups.service.kind": "e2e-service", "groups.service.ready_port": 5432}})
+        self.assert_fail("set", expect={"set": {"groups.service.kind": "load"}})
+        self.assert_fail("set", expect={"set": {"groups.service.root": "e2e"}})
+        self.assert_fail("unset", expect={"unset": ["groups.service.start"]})
+
+    def test_a_group_with_an_invalid_new_key_fails_intake(self):
+        self.repo.write(helper.doc(large_block(SERVICE.replace('"e2e-service"', '"e2e"'))))
+        self.assert_fail("intake")
+
+    def test_the_two_groups_of_schemathesis_and_oasdiff_with_fail_on_err(self):
+        breaking = "oasdiff breaking --fail-on ERR origin/main:openapi.yaml openapi.yaml"
+        expect = {"set": {"groups.schema.kind": "contract", "groups.schema.size": "medium",
+                          "groups.breaking.kind": "contract", "groups.breaking.command": breaking}}
+        self.repo.write(helper.doc(large_block(CONTRACT)))
+        self.assert_pass(expect=expect)
+        self.repo.write(helper.doc(large_block(CONTRACT.replace(" --fail-on ERR", ""))))
+        self.assert_fail("set", expect=expect)
+
+    def test_a_new_key_of_a_recorded_group(self):
+        before = helper.doc(large_block(UNIT))
+        added = UNIT.replace('name = "unit"\n', 'name = "unit"\nkind = "unit"\n')
+        expect = {"set": {"groups.unit.kind": "unit"}}
+        self.repo.write(helper.doc(large_block(added)))
+        self.assert_pass(expect=expect, before_text=before)
+        self.assert_fail("settings", expect={}, before_text=before)
+
+    def test_a_changed_recorded_key_of_a_group_fails_beside_an_approved_new_key(self):
+        before = helper.doc(large_block(UNIT))
+        changed = UNIT.replace('name = "unit"\n', 'name = "unit"\nkind = "unit"\n').replace('"small"', '"medium"')
+        self.repo.write(helper.doc(large_block(changed)))
+        self.assert_fail("settings", expect={"set": {"groups.unit.kind": "unit"}}, before_text=before)
+
+    def test_a_key_or_a_group_that_is_not_approved_fails_settings(self):
+        before = helper.doc(large_block(UNIT))
+        extra_key = UNIT.replace('name = "unit"\n', 'name = "unit"\nkind = "unit"\nnote = "n"\n')
+        expect = {"set": {"groups.unit.kind": "unit"}}
+        for groups in (extra_key, UNIT.replace('name = "unit"\n', 'name = "unit"\nkind = "unit"\n') + "\n" + SERVICE):
+            with self.subTest(groups):
+                self.repo.write(helper.doc(large_block(groups)))
+                self.assert_fail("settings", expect=expect, before_text=before)
+
+    def test_a_recorded_group_that_is_gone_or_doubled_fails_settings(self):
+        before = helper.doc(large_block(UNIT))
+        for groups in (SERVICE, UNIT + "\n" + UNIT):
+            with self.subTest(groups):
+                self.repo.write(helper.doc(large_block(groups)))
+                self.assert_fail("settings", expect={"set": {"groups.service.kind": "e2e-service"}}, before_text=before)
+
+    def test_a_new_group_that_is_approved_by_its_name_passes(self):
+        before = helper.doc(large_block(UNIT))
+        self.repo.write(helper.doc(large_block(UNIT + "\n" + SERVICE)))
+        self.assert_pass(expect={"set": {"groups.service.kind": "e2e-service"}}, before_text=before)
+
+    def test_the_one_row_of_a_changed_test_command(self):
+        recorded = "npx vitest run --dir src"
+        changed = "npx vitest run --dir src --exclude tests/**"
+        before = helper.doc(large_block(UNIT, test=recorded))
+        expect = {"set": {"commands.typescript.test": changed}}
+        self.repo.write(helper.doc(large_block(UNIT, test=changed)))
+        self.assert_pass(expect=expect, before_text=before)
+        self.repo.write(helper.doc(large_block(UNIT, test="npx vitest run --exclude tests/**")))
+        self.assert_fail("set", expect=expect, before_text=before)
+
+
 @NEEDS_TOMLLIB
 class AddedLanguageTest(GradeSetupCase):
     """A re-run that adds Python to a file (edge cases R5-B1 and R5-B2)."""

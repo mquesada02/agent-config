@@ -60,7 +60,7 @@ class RulesPartTest(unittest.TestCase):
     def test_absent_file(self):
         rules, detected, code = helper.run_json(self.repo.root)
         self.assertEqual(code, 0)
-        self.assertEqual(detected, {"languages": [], "entries": {}, "roles": {}, "facts": {}})
+        self.assertEqual(detected, {"languages": [], "entries": {}, "roles": {}, "large_tools": {"contract": [], "e2e-browser": [], "e2e-service": [], "load": []}, "facts": {}})
         self.assertEqual(
             rules,
             {
@@ -211,7 +211,7 @@ class RulesPartTest(unittest.TestCase):
     def test_unwritable_settings_are_an_output_error(self):
         rules, detected, code = self.check(doc(block(top="bad = nan\n")))
         self.assert_error(rules, code, None, NOT_READ)
-        self.assertEqual(detected, {"languages": [], "entries": {}, "roles": {}, "facts": {}})
+        self.assertEqual(detected, {"languages": [], "entries": {}, "roles": {}, "large_tools": {"contract": [], "e2e-browser": [], "e2e-service": [], "load": []}, "facts": {}})
 
     def test_bom_and_crlf_are_read_as_normal(self):
         text = doc(helper.FULL_BLOCK)

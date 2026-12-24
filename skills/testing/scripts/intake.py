@@ -8,8 +8,8 @@ Prints {"rules": {...}, "detected": {...}}. "rules" is the check of docs/agents/
 [layout.<language>]; the key is dropped from "rules.settings".
 "detected" holds "languages" (name, root, manifest), "entries" (the language entry of each
 [file ...] argument: rust, typescript, python or general), "roles" (the role of each [file ...]
-argument: support, test, product, interface or other) and "facts" (per language, each fact is
-{value, status, source}). The script reads files only: no network, no gh, no child process,
+argument: support, test, product, interface or other), "large_tools" (for each added kind, the
+tools found) and "facts" (per language, each fact is {value, status, source}). The script reads files only: no network, no gh, no child process,
 and it never runs repo code. Needs Python 3.11 or newer (tomllib).
 Exit code: 0 when the rules file was read (or does not exist), 1 when "rules.error"
 is set (the JSON is still printed), 2 for a usage error (also a file outside the repo root).
@@ -497,6 +497,28 @@ def find_manifests(repo):
     return found
 
 
+BROWSER_PACKAGES = ("@playwright/test", "playwright", "cypress")
+APP_SCRIPTS = ("dev", "start", "build")
+
+
+def browser_tool_folder(repo, rel):
+    """Whether the package.json folder only holds a browser tool, so it is no TypeScript root."""
+    folder = os.path.join(repo, rel)
+    data, _ = load(os.path.join(folder, "package.json"), json.loads)
+    if data is None or data.get("dependencies") or os.path.isdir(os.path.join(folder, "src")):
+        return False
+    if not any(name in BROWSER_PACKAGES for name in table_of(data, "devDependencies")):
+        return False
+    if any(name in table_of(data, "scripts") for name in APP_SCRIPTS):
+        return False
+    manifests = [name for name, _ in MANIFESTS] + list(OTHER_MANIFESTS)
+    while rel != ".":
+        rel = posixpath.dirname(rel) or "."
+        if any(os.path.isfile(os.path.join(repo, rel, name)) for name in manifests):
+            return True
+    return False
+
+
 def rules_entries(rules):
     """The valid (name, root) entries of the rules file. An empty list when rules.error is set."""
     if rules["error"] is not None:
@@ -512,11 +534,23 @@ def rules_entries(rules):
     return found
 
 
-def list_languages(repo, entries, manifests):
+def tool_roots(settings):
+    """The `root` of each recorded group of an added kind, without the repo root."""
+    groups = settings.get("groups")
+    return {
+        posixpath.normpath(group["root"]) for group in (groups if is_array_of_tables(groups) else [])
+        if group.get("kind") in ADDED_KINDS and isinstance(group.get("root"), str)
+    } - {"."}
+
+
+def list_languages(repo, entries, manifests, skipped):
     languages = []
     for name in LANGUAGES:
         roots = [root for entry_name, root in entries if entry_name == name]
-        root = roots[0] if roots else (manifests[name][0] if manifests[name] else None)
+        found = [rel for rel in manifests[name] if rel not in skipped]
+        if name == "typescript":
+            found = [rel for rel in found if not browser_tool_folder(repo, rel)]
+        root = roots[0] if roots else (found[0] if found else None)
         if root is None:
             continue
         paths = (posixpath.normpath(posixpath.join(root, manifest)) for manifest in KIND[name])
@@ -1632,9 +1666,150 @@ def role(repo, patterns, operands, python_files, rel):
     return "interface" if is_interface(path, extension) else "other"
 
 
+# Each tool of an added kind, with the kind that it is for.
+TOOL_KINDS = {
+    "playwright": "e2e-browser", "cypress": "e2e-browser", "thirtyfour": "e2e-browser", "fantoccini": "e2e-browser",
+    "testcontainers": "e2e-service", "pact": "contract", "schemathesis": "contract", "oasdiff": "contract",
+    "k6": "load", "locust": "load", "artillery": "load",
+}
+TYPESCRIPT_TOOL_PACKAGES = {
+    "@playwright/test": "playwright", "playwright": "playwright", "cypress": "cypress",
+    "testcontainers": "testcontainers", "@pact-foundation/pact": "pact", "k6": "k6", "@types/k6": "k6",
+    "artillery": "artillery",
+}
+# A plain `playwright` package of Python can be a part of the product, so only the test plugin counts.
+PYTHON_TOOL_PACKAGES = {
+    "pytest-playwright": "playwright", "testcontainers": "testcontainers", "pact-python": "pact",
+    "schemathesis": "schemathesis", "locust": "locust",
+}
+RUST_TOOL_PACKAGES = {
+    "testcontainers": "testcontainers", "testcontainers-modules": "testcontainers", "pact_consumer": "pact",
+    "pact_verifier": "pact", "thirtyfour": "thirtyfour", "fantoccini": "fantoccini",
+}
+TOOL_FILES = (
+    (re.compile(r"^playwright\.config\.[^.]+$"), "playwright"),
+    (re.compile(r"^cypress\.config\.[^.]+$|^cypress\.json$"), "cypress"),
+    (re.compile(r"^schemathesis\.toml$"), "schemathesis"),
+    (re.compile(r"^\.oasdiff\.ya?ml$"), "oasdiff"),
+    (re.compile(r"^locustfile\.py$|^locust\.conf$"), "locust"),
+    (re.compile(r"^artillery\.(?:ya?ml|json)$"), "artillery"),
+)
+SCRIPT_TOOL_IMPORTS = (
+    (re.compile(r"^@playwright/test$"), "playwright"), (re.compile(r"^cypress$"), "cypress"),
+    (re.compile(r"^testcontainers$|^@testcontainers/"), "testcontainers"),
+    (re.compile(r"^@pact-foundation/pact$"), "pact"), (re.compile(r"^k6(?:/|$)"), "k6"),
+)
+SCRIPT_IMPORT = re.compile(
+    r"""//[^\n]*|/\*.*?\*/"""
+    r"""|(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(['"])(?P<module>[^'"\n]*)\1"""
+    r"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`""", re.DOTALL)
+# One pass, so that a comment mark inside a string starts no comment. A raw string has no escapes, and the
+# quote in a character literal opens no string.
+RUST_COMMENT_OR_STRING = re.compile(
+    r'''//[^\n]*|/\*.*?\*/|\bb?r(#*)".*?"\1|'(?:\\.|[^'\\\n])'|"(?:\\.|[^"\\])*"''', re.DOTALL)
+PYTHON_TOOL_IMPORTS = tuple((python_import(module), tool) for module, tool in (
+    ("pytest_playwright", "playwright"), ("testcontainers", "testcontainers"), ("pact", "pact"),
+    ("schemathesis", "schemathesis"), ("locust", "locust"),
+))
+RUST_TOOL_IMPORT = re.compile(
+    r"\b(testcontainers|testcontainers_modules|pact_consumer|pact_verifier|thirtyfour|fantoccini)::")
+COMMAND_TOOLS = {
+    "playwright": "playwright", "cypress": "cypress", "k6": "k6", "schemathesis": "schemathesis",
+    "st": "schemathesis", "oasdiff": "oasdiff", "locust": "locust", "artillery": "artillery",
+}
+
+
+# The words that start another program: the program is the next word that is no flag.
+COMMAND_WRAPPERS = {
+    "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "poetry", "python", "python3", "env",
+}
+ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+TOOL_IMAGES = {
+    "grafana/k6": "k6", "artilleryio/artillery": "artillery", "locustio/locust": "locust",
+    "tufin/oasdiff": "oasdiff", "schemathesis/schemathesis": "schemathesis",
+}
+
+
+def command_tool(words):
+    """The tool that one simple command starts, else None."""
+    if tool_name(words[0]) in ("docker", "podman"):
+        images = (TOOL_IMAGES.get(word.split(":")[0]) for word in words[1:])
+        return next((tool for tool in images if tool), None)
+    for word in words:
+        if not (word.startswith("-") or ENV_ASSIGNMENT.match(word) or word in COMMAND_WRAPPERS):
+            return COMMAND_TOOLS.get(tool_name(word))
+    return None
+
+
+def manifest_tools(folder, names):
+    """The tools that the manifests of one folder name."""
+    found = set()
+    if "package.json" in names:
+        data, _ = load(os.path.join(folder, "package.json"), json.loads)
+        for key in ("dependencies", "devDependencies"):
+            for name in table_of(data, key):
+                if name.startswith("@testcontainers/"):
+                    found.add("testcontainers")
+                elif name in TYPESCRIPT_TOOL_PACKAGES:
+                    found.add(TYPESCRIPT_TOOL_PACKAGES[name])
+    if "Cargo.toml" in names:
+        data, _ = load(os.path.join(folder, "Cargo.toml"), tomllib.loads)
+        data = data or {}
+        deps = rust_dependencies(data)
+        found |= {RUST_TOOL_PACKAGES[name] for name in deps if name in RUST_TOOL_PACKAGES}
+    deps, _ = python_dependencies(folder)
+    return found | {PYTHON_TOOL_PACKAGES[name] for name in deps if name in PYTHON_TOOL_PACKAGES}
+
+
+def import_tools(path, extension):
+    """The tools that the imports of one test file name."""
+    if extension == ".py":
+        code = python_code(path)
+        return {tool for pattern, tool in PYTHON_TOOL_IMPORTS if pattern.search(code)}
+    text = read_text(path) or ""
+    if extension == ".rs":
+        names = RUST_TOOL_IMPORT.findall(RUST_COMMENT_OR_STRING.sub(" ", text))
+        return {RUST_TOOL_PACKAGES[name.replace("testcontainers_modules", "testcontainers-modules")]
+                for name in names}
+    modules = [token.group("module") for token in SCRIPT_IMPORT.finditer(text) if token.group("module")]
+    return {tool for module in modules for pattern, tool in SCRIPT_TOOL_IMPORTS if pattern.search(module)}
+
+
+def command_tools(settings):
+    """The tools that the commands of the recorded groups start."""
+    groups = settings.get("groups")
+    found = set()
+    for group in groups if is_array_of_tables(groups) else []:
+        command = group.get("command")
+        parts = command_parts(command) if isinstance(command, str) else []
+        # "(" and ")" mark a subshell and are no command.
+        found |= {command_tool(words) for words in parts if isinstance(words, list)}
+    return found - {None}
+
+
+def large_tools(repo, settings, patterns, operands, python_files):
+    """{added kind: the tools found, in alphabetical order}."""
+    found = command_tools(settings)
+    for current, _, names in walk(repo):
+        found |= manifest_tools(current, names)
+        found |= {tool for pattern, tool in TOOL_FILES for name in names if pattern.search(name)}
+        for name in names:
+            extension = posixpath.splitext(name)[1]
+            if extension not in PRODUCT_EXTENSIONS:
+                continue
+            tools = import_tools(os.path.join(current, name), extension)
+            # Only a file that can add a tool needs its role.
+            rel = "/".join([*parts_of(current, repo), name])
+            if tools - found and role(repo, patterns, operands, python_files, rel) == "test":
+                found |= tools
+    return {
+        kind: sorted(tool for tool in found if TOOL_KINDS[tool] == kind) for kind in sorted(ADDED_KINDS)
+    }
+
+
 def detect(repo, rules, scoped, manifests):
     entries = rules_entries(rules)
-    languages = list_languages(repo, entries, manifests)
+    languages = list_languages(repo, entries, manifests, tool_roots(rules["settings"]))
     build = {"rust": rust_facts, "typescript": typescript_facts, "python": python_facts}
     patterns, operands = recorded_tests(rules["settings"], languages)
     facts = {item["name"]: build[item["name"]](repo, item["root"]) for item in languages}
@@ -1646,6 +1821,7 @@ def detect(repo, rules, scoped, manifests):
         "languages": languages,
         "entries": {text: route(repo, entries, rel) for text, rel in scoped},
         "roles": {text: role(repo, patterns, operands, python_files, rel) for text, rel in scoped},
+        "large_tools": large_tools(repo, rules["settings"], patterns, operands, python_files),
         "facts": facts,
     }
 

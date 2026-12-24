@@ -1,0 +1,19 @@
+{
+  "set": {
+    "groups": [
+      {
+        "name": "unit",
+        "language": "typescript",
+        "size": "small",
+        "command": "npx vitest run"
+      }
+    ],
+    "commands.typescript.test": "npx vitest run"
+  },
+  "contains": [
+    "- Keep tests small."
+  ],
+  "absent": [
+    "e2e-browser"
+  ]
+}

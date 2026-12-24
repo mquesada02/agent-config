@@ -1,0 +1,12 @@
+{
+  "set": {
+    "commands.python.test": "pytest -q --ignore=tests/contract",
+    "groups.contract.kind": "contract",
+    "groups.contract.start": "python -m app.server",
+    "groups.contract.stop": "pkill -f app.server",
+    "groups.contract.ready_port": 8000
+  },
+  "contains": [
+    "- Keep tests small."
+  ]
+}

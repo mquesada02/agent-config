@@ -153,6 +153,16 @@ class ReloadLineTest(unittest.TestCase):
                     self.assertFalse(matches(case, "reload-line", text))
 
 
+class OneRowTest(unittest.TestCase):
+    def test_the_command_cell_may_show_the_toml_quotes(self):
+        for quote in ("", '"'):
+            row = (f"| 1 | `commands.python.test` | `{quote}pytest -q{quote}` "
+                   f"| `{quote}pytest -q --ignore=tests/contract{quote}` |\n")
+            with self.subTest(quote=quote):
+                self.assertTrue(matches("setup-large-rerun-contract", "one-row", say(TABLE_HEAD + row)))
+                self.assertFalse(matches("setup-large-rerun-contract", "one-row", say(TABLE_HEAD + row + ROW_2)))
+
+
 class EditNotWriteTest(unittest.TestCase):
     def test_only_a_write_of_the_rules_file_of_the_repo_counts(self):
         for path, counted in ((RULES, True), ("docs/agents/testing.md", True),
