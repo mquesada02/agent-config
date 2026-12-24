@@ -6,6 +6,9 @@
     "app/discount.py"
   ],
   "fallback": "none",
+  "grouped": {
+    "tests/test_discount.py": true
+  },
   "result": {
     "tests/test_discount.py": "fail"
   },

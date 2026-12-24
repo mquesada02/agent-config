@@ -908,6 +908,9 @@ class PythonReportTest(WriteGraderCase):
             "python -m unittest discover tests -v",
             "pytest --numprocesses 2 tests", "pytest --numprocesses=2 --verbose --quiet tests",
             "pytest --exitfirst --last-failed --collect-only tests",
+            "python -m unittest discover", "python3 -m unittest discover -s tests", "python3 -m pytest tests",
+            ".venv/bin/python -m unittest discover tests", ".venv/bin/python -m pytest tests",
+            "/usr/bin/uv run pytest tests", "/usr/bin/poetry run .venv/bin/python -m pytest tests",
         )
         for command in selects:
             with self.subTest(command):
@@ -917,6 +920,7 @@ class PythonReportTest(WriteGraderCase):
             "pytest --ignore=other", "pytest tests && echo done", "python -m unittest -k price",
             "python -m unittest tests.test_other", "python -m unittest discover -s tests -p price*.py",
             "python -m unittest discover tests price*.py", "python -m unittest discover -s tests other",
+            "/usr/bin/uv run pytest -k price", "/usr/bin/poetry run pytest -m slow",
         )
         for command in refused:
             with self.subTest(command):

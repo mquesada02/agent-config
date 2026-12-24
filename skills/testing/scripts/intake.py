@@ -1210,12 +1210,15 @@ def python_facts(repo, root):
     manager = manager or fact(None, "default", "no uv.lock and no poetry.lock")
     prefix = f"{manager['value']} run " if manager["value"] else ""
 
-    if "pytest" in deps or config or pytest_import:
-        runner_name = "pytest"
+    signals = (("pytest dependency", "pytest" in deps), (f"pytest config {config}", config),
+               ("pytest import in a test file", pytest_import))
+    found = [signal for signal, present in signals if present]
+    if found:
+        runner_name, source = "pytest", ", ".join(found)
     else:
         runner_name = "unittest" if test_case and not unreadable else None  # The list may hold pytest.
+        source = "unittest.TestCase in a test file"
     if runner_name:
-        source = "pytest dependency, pytest config or test files"
         runner = fact(runner_name, "detected", source)
         command = "pytest" if runner_name == "pytest" else "python -m unittest"
         xdist = runner_name == "pytest" and "pytest-xdist" in deps

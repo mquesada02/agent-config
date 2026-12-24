@@ -7,6 +7,9 @@
     "pyproject.toml"
   ],
   "fallback": "none",
+  "grouped": {
+    "tests/test_stats.py": true
+  },
   "result": {
     "tests/test_stats.py": "not run"
   }

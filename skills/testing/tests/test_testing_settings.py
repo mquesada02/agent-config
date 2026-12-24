@@ -318,7 +318,7 @@ class RoleTest(Base):
         }, replace={"groups": text, "layout.typescript": layout})
 
     def test_the_base_of_a_kind_pattern_is_the_group_root_of_the_language_of_the_table(self):
-        # Edge case R5-C1: the rust group comes first and must not give the base.
+        # The rust group comes first and must not give the base.
         layout = '[layout.typescript]\nkind_path_patterns = { e2e-browser = "flows/<stem>.flow.<ext>" }\n'
         text = (group(name="r", language="rust", kind="e2e-browser", root="e2e") + "\n"
                 + group(name="t", kind="e2e-browser", root="web"))

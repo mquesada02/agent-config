@@ -764,9 +764,9 @@ def python_group_selects(command, path, repo):
     tokens = command_tokens(command)
     if tokens is None:
         return False
-    if tokens[:2] in (["uv", "run"], ["poetry", "run"]):
+    # A program or a runner prefix can have a folder, as in .venv/bin/python or /usr/bin/uv.
+    if tokens[1:2] == ["run"] and os.path.basename(tokens[0]) in ("uv", "poetry"):
         tokens = tokens[2:]
-    # A program can have a folder, as in .venv/bin/python.
     if tokens:
         tokens[0] = os.path.basename(tokens[0])
     if tokens[:1] in (["python"], ["python3"]) and tokens[1:2] == ["-m"]:
