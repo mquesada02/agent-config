@@ -93,6 +93,18 @@ class PrLinkTest(MembershipCase):
         self.assertEqual(data["sessions"]["read"], [])
         self.assertEqual(data["sessions"]["unattributed"], [{"parent": "/nowhere/x", "sessions": 1, "question": False}])
 
+    def test_each_form_of_the_origin_url_matches_the_pr_link_rows(self):
+        self.session("linked", [row("/nowhere/x/y"), pr_link()])
+        for url in ("git@github.com:acme-org/widget-app.git", "ssh://git@github.com/acme-org/widget-app.git",
+                    "https://github.com/Acme-Org/Widget-App.git"):
+            with self.subTest(url):
+                self.git(self.main, "remote", "set-url", "origin", url)
+                self.assertEqual(self.read_ids(), ["linked"])
+
+    def test_a_pr_link_row_before_the_from_time_counts(self):
+        self.session("old-link", [pr_link(OTHER_PAIR, days=90), row(os.path.join(self.trees, "gone"))])
+        self.assertEqual(self.read_ids(), [])
+
     def test_an_existing_folder_outside_the_repo_does_not_belong_by_its_pr_link(self):
         self.session("outside", [row(self.folder("elsewhere")), pr_link()])
         self.assertEqual(self.read_ids(), [])

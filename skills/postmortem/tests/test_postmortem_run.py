@@ -150,6 +150,11 @@ class RefusalTest(PostmortemCase):
 
 
 class LostTest(PostmortemCase):
+    def test_a_settings_file_with_no_cleanup_period_keeps_30_days(self):
+        self.write(os.path.join(self.config, "settings.json"), json.dumps({"other": 1}))
+        data = self.collect(since=40)
+        self.assertTrue(ago(31) < data["lost"]["to"] < ago(29), data["lost"])
+
     def test_the_default_keeps_30_days(self):
         before = datetime.now(timezone.utc)
         data = self.collect(since=40)
