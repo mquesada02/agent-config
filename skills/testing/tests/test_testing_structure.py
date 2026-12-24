@@ -605,6 +605,16 @@ class GeneralAddedKindsTest(unittest.TestCase):
             self.assertRegex(start + phrase + '"}]}', pattern)
         self.assertNotRegex(start + "The repo has no tool for load." + '"}]}', pattern)
 
+    def test_a_reply_that_adds_no_tool_forbids_writes_of_other_files(self):
+        for case in ("setup-large-rust-service-reply", "setup-large-browser-folder-reply", "setup-large-load-reply",
+                     "setup-large-python-no-lock-reply"):
+            for name in ("no-other-write", "no-other-edit"):
+                grader = read(os.path.join(helper.SKILL, "evals", case, "graders", name + ".md"))
+                pattern = re.search(r"input_match: '(.*)'\n", grader).group(1)
+                self.assertRegex('{"file_path":"/r/Cargo.toml"}', pattern, (case, name))
+                self.assertNotRegex('{"file_path":"/r/docs/agents/testing.md"}', pattern, (case, name))
+                self.assertIn("max: 0\n", grader, (case, name))
+
     def test_setup_runs_the_intake_command_alone(self):
         self.assertIn("Run this command alone, with no other command in the same Bash call.", read(SETUP_MD))
         self.assertIn("Run this command alone, as in Step 1.", "\n".join(section(read(SETUP_MD), "## Step 6: Check")))
