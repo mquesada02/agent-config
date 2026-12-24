@@ -409,6 +409,13 @@ class WorktreeNameVariantTest(VariantCase):
             with self.subTest(name):
                 self.assertIn(name, names)
 
+    def test_a_folder_of_a_linked_worktree_that_holds_a_worktree_is_no_worktree_folder(self):
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/nested", os.path.join(self.linked, "wt2"))
+        self.session("one", [row(self.folder("trees", "feat-linked", "srcdir"))])
+        names = self.collect()["private_names"]
+        self.assertIn("wt2", names)
+        self.assertNotIn("srcdir", names)
+
     def test_a_remote_url_with_a_slash_at_its_end_gives_the_repo_name(self):
         self.git(self.main, "remote", "set-url", "origin", "https://git.invalid/acme-org/widget-app.git/")
         self.assertIn("widget-app", self.collect()["private_names"])
