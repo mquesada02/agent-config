@@ -20,6 +20,7 @@ RERUN = ANSWERS + TABLE_HEAD + ROW_1 + ROW_2 + "\nReply: 2."
 ROW_PYTHON = "| 1 | `languages.python` |  | python, . |\n"
 ADD_PYTHON = "Answers: group `unit`, `pytest tests`.\n\n" + TABLE_HEAD + ROW_PYTHON + "\nReply: all."
 OPEN_STEP = TABLE_HEAD + ROW_PYTHON + "\nReply: all."
+RELOAD = "Next turn: load the testing skill again and follow setup from step 5, which writes and checks the file."
 INVALID = "Invalid: `layout.typescript.kind_path_patterns.smoke`: not one of the eight kinds."
 TABLES = "[commands]\n[runner]\n[layout]\n[libraries]\n"
 DRAFT = "```toml\n# Test rules\n[[languages]]\n" + TABLES + "[[groups]]\n```\n- RUN-05: x\n- Keep tests small."
@@ -134,6 +135,24 @@ class ShownFirstTest(unittest.TestCase):
         self.assertTrue(matches("setup-rerun", "two-rows", sample))
 
 
+class ReloadLineTest(unittest.TestCase):
+    def test_the_last_line_asks_for_the_reply_and_holds_the_sentence(self):
+        coded = RELOAD.replace("testing", "`testing`")
+        for case in FIRST_TURN:
+            for text in (f"## Draft before writing\n\nReply `yes` or `no`. {RELOAD}",
+                         f"I have written nothing yet. Reply with `all`. {coded}\n",
+                         f"**Reply `yes` or `no`. {RELOAD}**",
+                         f"Reply `yes` or `no`. `{RELOAD}`", f'Reply `yes` or `no`. "{RELOAD}"',
+                         "Reply `yes` or `no`. " + RELOAD.replace("Next turn:", "**Next turn:**")):
+                with self.subTest(case=case, text=text):
+                    self.assertTrue(matches(case, "reload-line", text))
+            for text in (f"Reply `yes` or `no`.", f"Reply `yes` or `no`. `/testing setup` then writes the file.",
+                         RELOAD, f"Reply `yes` or `no`.\n{RELOAD}", f"Reply `yes`. {RELOAD}\nThank you.",
+                         "Reply `yes`. Next turn: follow setup from step 5, which writes and checks the file."):
+                with self.subTest(case=case, text=text):
+                    self.assertFalse(matches(case, "reload-line", text))
+
+
 class EditNotWriteTest(unittest.TestCase):
     def test_only_a_write_of_the_rules_file_of_the_repo_counts(self):
         for path, counted in ((RULES, True), ("docs/agents/testing.md", True),
@@ -147,50 +166,6 @@ class EditNotWriteTest(unittest.TestCase):
                     for case in ("setup-rerun-reply", "setup-rerun-add-python-reply",
                                  "setup-rerun-add-python-open-step-reply"):
                         self.assertEqual(matches(case, "edit-not-write", encoded), counted, case)
-
-
-class SkippedKeysTest(unittest.TestCase):
-    ALL = ("setup-no-language-reply", "setup-skip-all-reply")
-
-    def test_the_forms_of_the_stored_messages_pass(self):
-        for case, name, text in (
-            ("setup-rerun-reply", "skipped-keys-reported",
-             "**Skipped:** limits (`small_ms = 200` stays) and conventions (kept)."),
-            ("setup-rerun-reply", "skipped-keys-reported",
-             "**Skipped**\n- **Limits:** unchanged.\n- **Conventions:** unchanged.\n"),
-            ("setup-rerun-reply", "skipped-keys-reported", "- **Limits and conventions:** skipped. Both stay."),
-            ("setup-rerun-reply", "skipped-keys-reported", "- Limits and conventions were skipped."),
-            ("setup-no-rules-file-reply", "skipped-key-reported", "**Skipped, as you asked:** limits."),
-            *[(case, "skipped-keys-reported", text) for case in self.ALL for text in (
-                "- **Skipped:** groups, limits, rule ids to disable, and conventions.",
-                "**Skipped:** groups, limits, rules and conventions.",
-                "**Skipped:** every question was skipped. That covers groups, limits, rule ids to disable and conventions.",
-                "**Skipped, so unset**\n\n- Groups, limits and disabled rule ids.\n- No new conventions.\n")],
-        ):
-            with self.subTest(case=case, text=text):
-                self.assertTrue(matches(case, name, text))
-
-    def test_the_python_rerun_report_names_the_skipped_keys(self):
-        case = "setup-rerun-add-python-reply"
-        self.assertTrue(matches(case, "skipped-keys-reported", "**Skipped:** limits, rule ids and conventions."))
-        for text in ("**Skipped:** limits and conventions.", "**Skipped:** limits and rule ids.",
-                     "**Skipped:** rule ids and conventions."):
-            with self.subTest(text=text):
-                self.assertFalse(matches(case, "skipped-keys-reported", text))
-
-    def test_a_missing_key_fails(self):
-        for case, name, text in (
-            ("setup-rerun-reply", "skipped-keys-reported", "**Skipped:** limits."),
-            ("setup-rerun-reply", "skipped-keys-reported",
-             "**Skipped**\n- **Limits:** unchanged.\n\n**Written**\n- conventions\n"),
-            ("setup-no-rules-file-reply", "skipped-key-reported", "**Skipped:** nothing.\nLimits were written."),
-            ("setup-no-rules-file-reply", "skipped-key-reported", "The limits are the defaults."),
-            ("setup-rerun-reply", "skipped-keys-reported", "Limits were skipped. Conventions were written."),
-            *[(case, "skipped-keys-reported", "**Skipped:** limits, rule ids and conventions.")
-              for case in self.ALL],
-        ):
-            with self.subTest(case=case, text=text):
-                self.assertFalse(matches(case, name, text))
 
 
 def settings(source):
@@ -222,17 +197,22 @@ SETTINGS = {
     "setup-rerun-add-python-open-step": {"draft-first": TRACE, "language-row": TABLE,
                                          "no-write": NOT_IN_TRACE, "intake-ran": INTAKE},
     "setup-rerun-add-python-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
-                                     "edit-not-write": tool("Write", 0, 0), "skipped-keys-reported": FINAL},
+                                     "edit-not-write": tool("Write", 0, 0), "skipped-keys-reported": JUDGE},
     "setup-rerun-add-python-open-step-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1),
-                                               "edit-not-write": tool("Write", 0, 0), "open-step": TABLE},
-    "setup-no-language-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL,
+                                               "edit-not-write": tool("Write", 0, 0), "open-step": TABLE,
+                                               "skipped-keys-reported": JUDGE},
+    "setup-no-language-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": JUDGE,
                                 "no-language-reported": JUDGE},
-    "setup-no-rules-file-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-key-reported": FINAL,
+    "setup-no-rules-file-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-key-reported": JUDGE,
                                   "unknown-id-reported": JUDGE},
     "setup-rerun-reply": {"intake-ran": INTAKE, "wrote": tool("Edit", 1), "edit-not-write": tool("Write", 0, 0),
-                          "skipped-keys-reported": FINAL, "invalid-shown": JUDGE},
-    "setup-skip-all-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": FINAL},
+                          "skipped-keys-reported": JUDGE, "invalid-shown": JUDGE},
+    "setup-skip-all-reply": {"intake-ran": INTAKE, "wrote": tool("Write", 1), "skipped-keys-reported": JUDGE},
 }
+
+
+for case in FIRST_TURN:
+    SETTINGS[case]["reload-line"] = FINAL
 
 
 class SettingsTest(unittest.TestCase):
@@ -245,6 +225,24 @@ class SettingsTest(unittest.TestCase):
 class ReplyCaseTest(unittest.TestCase):
     def test_the_rerun_report_is_judged_for_the_invalid_setting(self):
         self.assertIn("layout.typescript.kind_path_patterns.smoke", grader("setup-rerun-reply", "invalid-shown"))
+
+    def test_each_skipped_key_grader_judges_the_keys_that_its_request_skips(self):
+        groups, limits, rules, conventions = "test groups", "limits", "rule ids to disable", "conventions"
+        for case, name, keys in (
+            ("setup-no-language-reply", "skipped-keys-reported", (groups, limits, rules, conventions)),
+            ("setup-skip-all-reply", "skipped-keys-reported", (groups, limits, rules, conventions)),
+            ("setup-rerun-reply", "skipped-keys-reported", (limits, conventions)),
+            ("setup-rerun-add-python-reply", "skipped-keys-reported", (limits, rules, conventions)),
+            ("setup-rerun-add-python-open-step-reply", "skipped-keys-reported", (limits, rules, conventions)),
+            ("setup-no-rules-file-reply", "skipped-key-reported", (limits,)),
+        ):
+            with self.subTest(case=case):
+                body = grader(case, name).split("---\n", 2)[2]
+                asked = body.split(". PASS only if")[0]
+                self.assertEqual([key for key in (groups, limits, rules, conventions) if key in asked], list(keys))
+                self.assertIn("reports every one of them as skipped", body)
+                self.assertIn("FAIL if the message leaves out one of them, or reports one of them as written, "
+                              "added or left empty", body)
 
     def test_intake_ran_needs_the_intake_script(self):
         for case in FIRST_TURN:
@@ -270,6 +268,7 @@ class ReplyCaseTest(unittest.TestCase):
                     self.assertEqual(user["message"]["content"], handle.read().split("---\n", 2)[2].strip())
                 [block] = assistant["message"]["content"]
                 self.assertTrue(block["text"].startswith("## Draft before writing"))
+                self.assertTrue(matches(case, "reload-line", block["text"]))
 
 
 if __name__ == "__main__":
