@@ -17,7 +17,6 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
 import argparse
 import datetime
 import getpass
-import glob
 import json
 import os
 import re
@@ -32,7 +31,8 @@ DEFAULT_CLEANUP_DAYS = 30
 EXPORT_KEYS = ("declared_test_command", "base_caps", "worker_markers", "successor_prompts", "branches", "unreadable_records")
 AUDIT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks", "workflow-audit", "audit")
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
-HOSTED_REMOTE = re.compile(r"[^/]+:")  # a URL or the scp form, with or without a user: a colon before the first slash
+# What stands before the path of a remote: a scheme and a host, or the host of the scp form (a colon before the first slash).
+REMOTE_HOST = re.compile(r"\w+://[^/]*/|[^/]+:")
 TIMEOUT_SECONDS = 120
 
 
@@ -85,8 +85,9 @@ def common_dir(folder):
 
 class Repo:
     def __init__(self, path):
-        listing = git(path, "worktree", "list", "--porcelain") if os.path.isdir(path) else None
-        self.common = common_dir(path) if listing is not None else None
+        folder = os.path.dirname(os.path.abspath(path)) if os.path.isfile(path) else path
+        listing = git(folder, "worktree", "list", "--porcelain") if os.path.isdir(folder) else None
+        self.common = common_dir(folder) if listing is not None else None
         if self.common is None:
             raise Refusal(f"not inside a git repo: {path}")
         self.worktrees, self.branches = [], []
@@ -207,15 +208,33 @@ def running_sessions():
     return running
 
 
+def cannot_list(problem):
+    """Raises the refusal for a transcript folder that is there and cannot be listed."""
+    if not isinstance(problem, (FileNotFoundError, NotADirectoryError)):
+        raise Refusal(f"a transcript folder cannot be read: {problem.filename}: {problem}")
+
+
+def listed(folder):
+    try:
+        return sorted(os.listdir(folder))
+    except OSError as problem:
+        cannot_list(problem)
+        return []
+
+
 def transcripts():
     """{session id: [the main transcripts, then the subagent transcripts]}."""
     sessions = {}
-    for path in sorted(glob.glob(os.path.join(glob.escape(config_folder()), "projects", "*", "*.jsonl"))):
-        sessions.setdefault(os.path.basename(path)[:-len(".jsonl")], []).append(path)
+    projects = os.path.join(config_folder(), "projects")
+    for project in listed(projects):
+        for name in listed(os.path.join(projects, project)):
+            if name.endswith(".jsonl"):
+                sessions.setdefault(name[:-len(".jsonl")], []).append(os.path.join(projects, project, name))
     for files in sessions.values():
         for main in list(files):
-            pattern = os.path.join(glob.escape(main[:-len(".jsonl")]), "subagents", "**", "agent-*.jsonl")
-            files.extend(sorted(glob.glob(pattern, recursive=True)))
+            subagents = os.path.join(main[:-len(".jsonl")], "subagents")
+            files.extend(sorted(os.path.join(folder, name) for folder, _, names in os.walk(subagents, onerror=cannot_list)
+                                for name in names if name.startswith("agent-") and name.endswith(".jsonl")))
     return sessions
 
 
@@ -402,7 +421,7 @@ def worktree_folders(path, repo, parents):
     for parent in sorted(parents, key=len, reverse=True):
         if within(real, parent) and real != parent:
             return [os.path.relpath(real, parent).split(os.sep)[0]]
-    if os.path.isdir(path) or within(path, repo.main):
+    if os.path.isdir(path):
         return []
     # A removed folder below no known parent: nothing says which part was the worktree, so each removed part counts.
     return os.path.relpath(real, nearest_folder(real)).split(os.sep)
@@ -416,8 +435,10 @@ def private_names(repo, parents, scans, session_ids, exported):
     owners_and_repos = {os.path.basename(repo.main)}
     for url in repo.remote_urls:
         names.add(url)
-        parts = re.split(r"[/:]", url.rstrip("/").removesuffix(".git"))
-        owners_and_repos.update(parts[-2:] if HOSTED_REMOTE.match(url) else parts[-1:])
+        trimmed = url.rstrip("/").removesuffix(".git")
+        host = REMOTE_HOST.match(trimmed)
+        # A hosted path is the owner, with each group of a nested one, and the repo. A local path gives only the repo name.
+        owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
     for scan in scans:
         names.update(scan.branches)
         for folder in (scan.start, *scan.cwds):
@@ -447,8 +468,13 @@ def check_out(folder):
             raise Refusal(f"the parent of the --out folder does not exist: {folder}")
     elif not os.path.isdir(folder):
         raise Refusal(f"--out is not a folder: {folder}")
-    elif os.listdir(folder):
-        raise Refusal(f"the --out folder is not empty: {folder}")
+    else:
+        try:
+            found = os.listdir(folder)
+        except OSError as problem:
+            raise Refusal(f"the --out folder cannot be read: {folder}: {problem}")
+        if found:
+            raise Refusal(f"the --out folder is not empty: {folder}")
 
 
 def start_of_date(text):
@@ -494,10 +520,13 @@ def command_collect(args):
         "export": exported,
         "private_names": private_names(repo, parents, scans, session_ids, exported),
     }
-    os.makedirs(args.out, mode=0o700, exist_ok=True)
     run_data = os.path.join(os.path.abspath(args.out), "run.json")
-    with open(os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
-        json.dump(run, handle)
+    try:
+        os.makedirs(args.out, mode=0o700, exist_ok=True)
+        with open(os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+            json.dump(run, handle)
+    except OSError as problem:
+        raise Refusal(f"the --out folder cannot be written: {args.out}: {problem}")
     return {"run_data": run_data, "range": run["range"], "read": [entry["id"] for entry in read],
             "skipped": [entry["id"] for entry in skipped], "unattributed": unattributed, "invalid_rows": run["invalid_rows"],
             "unavailable": unavailable, "lost": run["lost"], "lost_at_boot": run["lost_at_boot"]}

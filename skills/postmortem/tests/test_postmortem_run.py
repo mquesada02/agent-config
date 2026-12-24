@@ -86,6 +86,35 @@ class RefusalTest(PostmortemCase):
         self.write(os.path.join(self.config, "sessions", "1.json"), content)
         self.refused("1.json", "--out", self.out_folder(), "--since", date_ago(2))
 
+    def test_a_file_inside_the_repo_as_the_repo_path(self):
+        path = self.write(os.path.join(self.main, "a-file"), "")
+        result = self.script("status", "--repo", path)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_folder_that_cannot_be_made(self):
+        out = os.path.join(self.root, "x" * 300)
+        self.refused("--out", "--out", out, "--since", date_ago(2))
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every folder")
+    def test_a_folder_that_cannot_be_listed(self):
+        out = self.folder("closed")
+        os.chmod(out, 0)
+        self.addCleanup(os.chmod, out, 0o700)
+        result = self.script("collect", "--repo", self.main, "--out", out, "--since", date_ago(2))
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("--out", result.stderr)
+
+    def test_a_transcript_folder_that_cannot_be_listed(self):
+        for parts in (("projects", "loop"), ("projects", "p", "one", "subagents")):
+            with self.subTest(parts):
+                self.session("one", [row(self.main)])
+                path = os.path.join(self.config, *parts)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                os.symlink(os.path.basename(path), path)  # a link to itself: listing it fails
+                self.addCleanup(lambda link=path: os.path.islink(link) and os.unlink(link))
+                self.refused("cannot be read", "--out", self.out_folder(), "--since", date_ago(2))
+                os.unlink(path)
+
     def test_a_path_outside_a_git_repo(self):
         for command in (("status",), ("collect", "--out", self.out_folder(), "--since", date_ago(2))):
             with self.subTest(command[0]):
@@ -258,6 +287,21 @@ class PrivateNamesTest(PostmortemCase):
         names = self.names()
         self.assertIn("widget-app", names)
         self.assertNotIn("parent-folder", names)
+
+    def test_each_group_of_a_nested_owner_is_private(self):
+        for url in ("https://git.invalid/acme-group/team/widget-app.git", "ssh://git@git.invalid:2222/acme-group/team/widget-app.git",
+                    "git@git.invalid:acme-group/team/widget-app.git"):
+            with self.subTest(url):
+                self.git(self.main, "remote", "set-url", "origin", url)
+                names = self.names()
+                for name in ("acme-group", "team", "widget-app"):
+                    self.assertIn(name, names)
+                for name in ("git.invalid", "2222", "https", "ssh"):
+                    self.assertNotIn(name, names)
+
+    def test_a_removed_worktree_nested_in_the_main_checkout(self):
+        self.session("one", [row(os.path.join(self.main, ".worktrees", "client-tree"))])
+        self.assertIn("client-tree", self.names())
 
     def test_the_allowed_names_are_not_private(self):
         for branch in ("master", "develop"):
