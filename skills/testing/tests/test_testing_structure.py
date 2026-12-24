@@ -583,6 +583,20 @@ class GeneralAddedKindsTest(unittest.TestCase):
                 self.assertIn("tool: %s\n" % tool, grader, (case, name))
                 self.assertIn("max: 0\n", grader, (case, name))
 
+    def test_the_reply_graders_check_the_dev_dependency_and_the_config_content(self):
+        def pattern(name):
+            grader = read(os.path.join(helper.SKILL, "evals", "setup-large-e2e-reply", "graders", name + ".md"))
+            return re.search(r"input_match: '(.*)'\n", grader).group(1)
+
+        self.assertRegex("npm install --save-dev @playwright/test", pattern("installed"))
+        self.assertRegex("npm i @playwright/test -D", pattern("installed"))
+        self.assertNotRegex("npm install @playwright/test", pattern("installed"))
+        config = ('{"file_path":"/r/playwright.config.ts","content":"export default { testDir: \'tests/e2e\', '
+                  'testMatch: \'**/*.e2e.ts\' }"}')
+        for name in ("config-folder", "config-match"):
+            self.assertRegex(config, pattern(name))
+            self.assertNotRegex('{"file_path":"/r/playwright.config.ts","content":"export default {}"}', pattern(name))
+
     def test_setup_runs_the_intake_command_alone(self):
         self.assertIn("Run this command alone, with no other command in the same Bash call.", read(SETUP_MD))
         self.assertIn("Run this command alone, as in Step 1.", "\n".join(section(read(SETUP_MD), "## Step 6: Check")))
