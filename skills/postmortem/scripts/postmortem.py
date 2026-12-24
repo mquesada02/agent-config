@@ -98,6 +98,8 @@ class Repo:
                 self.worktrees.append(line[len("worktree "):])
             elif line.startswith("branch "):
                 self.branches.append(line[len("branch "):].removeprefix("refs/heads/"))
+        if os.path.realpath(self.worktrees[0]) == self.common:
+            self.worktrees[0] = self.checkout_of_the_git_folder(folder, path)
         self.main = self.worktrees[0]
         remotes = (git(self.main, "remote") or "").split()
         self.has_remote = bool(remotes)
@@ -105,6 +107,17 @@ class Repo:
         origin = git(self.main, "remote", "get-url", "origin") or ""
         match = GITHUB_REMOTE.fullmatch(origin)
         self.pair = match.group(1).lower() if match else None
+
+    def checkout_of_the_git_folder(self, folder, path):
+        """The main checkout of a submodule or a --separate-git-dir repo: `git worktree list` gives its git folder instead."""
+        found = git(self.common, "rev-parse", "--show-toplevel")  # a submodule: the git folder names its checkout
+        if found is None:  # a separate git folder names no checkout, so only a path inside the main checkout can give it
+            own = git(folder, "rev-parse", "--git-dir")
+            if own is not None and os.path.realpath(os.path.join(folder, own)) == self.common:
+                found = git(folder, "rev-parse", "--show-toplevel")
+        if found is None:
+            raise Refusal(f"git gives no main checkout for this path: give a path inside the main checkout: {path}")
+        return found
 
     def state_path(self):
         project = re.sub(r"[^A-Za-z0-9]", "-", self.main)

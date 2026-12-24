@@ -3,6 +3,7 @@ import ast
 import hashlib
 import json
 import os
+import resource
 import shutil
 import subprocess
 import sys
@@ -398,6 +399,71 @@ class WorktreeNameVariantTest(VariantCase):
     def test_a_remote_url_with_a_slash_at_its_end_gives_the_repo_name(self):
         self.git(self.main, "remote", "set-url", "origin", "https://git.invalid/acme-org/widget-app.git/")
         self.assertIn("widget-app", self.collect()["private_names"])
+
+
+class ReadTest(VariantCase):
+    def test_a_transcript_is_read_line_by_line(self):
+        # The transcript is larger than the memory limit of the script, so only a read line by line can succeed.
+        path = self.session("one", [row(self.main)])
+        with open(path, "a") as handle:
+            for _ in range(200):
+                handle.write(" " * (1 << 20) + "\n")
+        limit = 150 << 20
+        out = self.out_folder()
+        result = subprocess.run([sys.executable, "-I", SCRIPT, "collect", "--repo", self.main, "--out", out, "--since", date_ago(30)],
+                                env=self.env, capture_output=True, text=True, timeout=120,
+                                preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (limit, limit)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["read"], ["one"])
+
+    def test_a_running_session_with_no_used_row_is_not_named(self):
+        self.session("idle", [row(self.main, days=90)])
+        self.running("idle")
+        self.assertEqual(self.collect()["sessions"]["skipped"], [])
+
+
+class GitFolderApartTest(VariantCase):
+    """A submodule and a repo with --separate-git-dir: `git worktree list` gives the git folder in place of the main checkout."""
+
+    def read_from(self, repo, *folders):
+        for index, folder in enumerate(folders):
+            self.session(f"s{index}", [row(folder)])
+        data = self.collect(repo=repo)
+        return data["repo"], self.ids(data["sessions"]["read"])
+
+    def submodule(self):
+        source = os.path.join(self.root, "source")
+        self.init_repo(source)
+        self.git(self.main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "libs/sub")
+        return os.path.join(self.main, "libs", "sub")
+
+    def separate(self):
+        checkout = os.path.join(self.root, "apart", "checkout")
+        os.makedirs(os.path.dirname(checkout))
+        self.git(self.root, "init", "-q", "-b", "main", "--separate-git-dir", os.path.join(self.root, "apart", "store.git"), checkout)
+        self.git(checkout, "commit", "-q", "--allow-empty", "-m", "start")
+        return checkout
+
+    def test_the_checkout_of_a_submodule_is_its_main_checkout(self):
+        sub = self.submodule()
+        linked = os.path.join(self.root, "sub-trees", "linked")
+        self.git(sub, "worktree", "add", "-q", "-b", "feat/sub", linked)
+        for repo in (sub, linked):
+            with self.subTest(repo):
+                self.assertEqual(self.read_from(repo, sub, linked), (sub, ["s0", "s1"]))
+
+    def test_the_checkout_of_a_separate_git_folder_is_the_main_checkout(self):
+        checkout = self.separate()
+        os.makedirs(os.path.join(checkout, "src"))
+        self.assertEqual(self.read_from(os.path.join(checkout, "src"), checkout), (checkout, ["s0"]))
+
+    def test_a_linked_worktree_of_a_separate_git_folder_refuses(self):
+        checkout = self.separate()
+        linked = os.path.join(self.root, "apart", "linked")
+        self.git(checkout, "worktree", "add", "-q", "-b", "feat/x", linked)
+        result = self.script("status", "--repo", linked)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("main checkout", result.stderr)
 
 
 if __name__ == "__main__":
