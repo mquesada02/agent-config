@@ -67,6 +67,16 @@ class ConfigFolderTest(MembershipCase):
                 self.assertEqual(self.read_ids(), ["one"])
 
 
+    def test_an_existing_folder_of_the_repo_belongs_with_a_pr_link_of_another_repo(self):
+        self.session("opened-elsewhere", [row(self.main), pr_link(OTHER_PAIR)])
+        self.assertEqual(self.read_ids(), ["opened-elsewhere"])
+
+    def test_a_subagent_transcript_gives_the_start_folder_when_the_main_one_has_none(self):
+        self.session("one", [row()])
+        self.subagent("one", [row(self.main)])
+        self.assertEqual(self.read_ids(), ["one"])
+
+
 class PrLinkTest(MembershipCase):
     def test_a_removed_folder_with_pr_links_of_this_repo_only_belongs(self):
         self.session("linked", [row("/nowhere/x/y"), pr_link(), pr_link("Acme-Org/Widget-App")])
@@ -102,6 +112,13 @@ class WorktreeParentTest(MembershipCase):
         self.assertEqual(data["sessions"]["read"], [])
         self.assertEqual(data["sessions"]["unattributed"], [{"parent": self.trees, "sessions": 2, "question": False}])
 
+    def test_a_parent_given_through_a_link_is_the_folder_itself(self):
+        parent = self.folder("kept")
+        link = os.path.join(self.root, "link-to-kept")
+        os.symlink(parent, link)
+        self.session("gone", [row(os.path.join(parent, "gone"))])
+        self.assertEqual(self.read_ids("--worktree-parent", link), ["gone"])
+
     def test_the_parents_in_the_state_are_known(self):
         stored = os.path.join(self.root, "old-trees")
         self.session("gone", [row(os.path.join(stored, "gone"))])
@@ -120,6 +137,12 @@ class UnattributedTest(MembershipCase):
         self.assertEqual(self.unattributed(), [{"parent": parent, "sessions": 2, "question": True}])
         self.assertEqual(self.output["unattributed"], [{"parent": parent, "sessions": 2, "question": True}])
         self.assertNotIn(os.path.join(parent, "a"), json.dumps(self.output))
+
+    def test_one_session_with_no_pr_link_makes_the_parent_a_question(self):
+        parent = os.path.join(self.root, "old", "widget-main")
+        self.session("a-unlinked", [row(os.path.join(parent, "a"))])
+        self.session("b-linked", [row(os.path.join(parent, "b")), pr_link(OTHER_PAIR)])
+        self.assertEqual(self.unattributed(), [{"parent": parent, "sessions": 2, "question": True}])
 
     def test_a_parent_with_only_pr_linked_sessions_is_no_question(self):
         parent = os.path.join(self.root, "old", "widget-main")
@@ -280,6 +303,15 @@ class UsedRowsTest(MembershipCase):
         self.assertEqual(entry["files"], [main, sub])
         self.assertEqual(entry["last"], ago(2))
         self.assertIn("feat/sub", data["private_names"])
+
+    def test_the_last_time_is_the_latest_one_in_any_order(self):
+        self.session("one", [row(self.main, days=2), row(days=5)])
+        self.assertEqual(self.entries(self.collect())["one"]["last"], ago(2))
+
+    def test_the_invalid_rows_of_all_sessions_are_added(self):
+        self.session("one", [row(self.main), "{broken"])
+        self.session("two", [row(self.main), "{broken", "{broken"])
+        self.assertEqual(self.collect()["invalid_rows"], 3)
 
     def test_invalid_rows_of_the_read_sessions_are_counted(self):
         self.session("one", [row(self.main), "{broken", "[1, 2]", ""])

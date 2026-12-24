@@ -247,19 +247,17 @@ class Scan:
         self.last = None
         self.branches, self.cwds = set(), set()
         self.invalid = 0
-        projects = os.path.join(config_folder(), "projects")
-        for path in files:
-            is_main = len(os.path.relpath(path, projects).split(os.sep)) == 2
+        for path in files:  # the main transcripts first, so their first cwd is the start folder
             try:
                 with open(path, "rb") as handle:
                     for line in handle:
-                        self.read(line, from_time, until, is_main)
+                        self.read(line, from_time, until)
             except FileNotFoundError:
                 continue  # removed since the listing
             except OSError as problem:
                 raise Refusal(f"a transcript cannot be read: {path}: {problem}")
 
-    def read(self, line, from_time, until, is_main):
+    def read(self, line, from_time, until):
         if not line.strip():
             return
         try:
@@ -269,7 +267,7 @@ class Scan:
             self.invalid += 1
             return
         cwd = row.get("cwd") if isinstance(row.get("cwd"), str) and row.get("cwd") else None
-        if is_main and self.start is None:
+        if self.start is None:
             self.start = cwd
         if row.get("type") == "pr-link":
             self.pr_repos.add(str(row.get("prRepository") or "").lower())
@@ -432,7 +430,7 @@ def private_names(repo, parents, scans, session_ids, exported):
     names = set(session_ids)
     names.update(repo.branches)
     names.update(os.path.basename(worktree) for worktree in repo.worktrees)
-    owners_and_repos = {os.path.basename(repo.main)}
+    owners_and_repos = set()
     for url in repo.remote_urls:
         names.add(url)
         trimmed = url.rstrip("/").removesuffix(".git")
@@ -441,7 +439,7 @@ def private_names(repo, parents, scans, session_ids, exported):
         owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
     for scan in scans:
         names.update(scan.branches)
-        for folder in (scan.start, *scan.cwds):
+        for folder in scan.cwds:
             names.update(worktree_folders(folder, parents))
     for branch, entry in (exported or {}).get("branches", {}).items():
         names.add(branch)

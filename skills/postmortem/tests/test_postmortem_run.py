@@ -45,6 +45,12 @@ class RefusalTest(PostmortemCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(os.listdir(out), ["run.json"])
 
+    def test_the_run_data_is_private(self):
+        out = self.out_folder()
+        self.assertEqual(self.script("collect", "--repo", self.main, "--out", out, "--since", date_ago(2)).returncode, 0)
+        self.assertEqual(os.stat(out).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(os.path.join(out, "run.json")).st_mode & 0o777, 0o600)
+
     def test_a_second_collect_needs_a_new_folder(self):
         out = self.out_folder()
         self.assertEqual(self.script("collect", "--repo", self.main, "--out", out, "--since", date_ago(2)).returncode, 0)
@@ -58,6 +64,8 @@ class RefusalTest(PostmortemCase):
         wrong = ("{broken", "[]", json.dumps({"marker": "yesterday"}), json.dumps({"worktree_parents": "x"}),
                  json.dumps({"sessions": {"a": {}}}), json.dumps({"proposals": [{"run": "r"}]}),
                  json.dumps({"proposals": [proposal("a", answer="maybe")]}), json.dumps({"pending": {}}),
+                 json.dumps({"marker": "2026-01-01T00:00:00"}),  # no time zone
+                 json.dumps({"pending": {"run": "r", "marker": ago(1), "sessions": {"a": {}}}}),
                  json.dumps({"proposals": [proposal("a", answer=[])]}), json.dumps({"proposals": [proposal("a", answer={})]}))
         for content in wrong:
             with self.subTest(content):
@@ -135,7 +143,7 @@ class RefusalTest(PostmortemCase):
                 self.assertIn("not inside a git repo", result.stderr)
 
     def test_a_settings_file_that_cannot_be_read(self):
-        for content in ("{broken", "[]", json.dumps({"cleanupPeriodDays": "7"})):
+        for content in ("{broken", "[]", json.dumps({"cleanupPeriodDays": "7"}), json.dumps({"cleanupPeriodDays": -1})):
             with self.subTest(content):
                 self.write(os.path.join(self.config, "settings.json"), content)
                 self.refused("settings.json", "--out", self.out_folder(), "--since", date_ago(2))
@@ -222,6 +230,23 @@ class ExportTest(PostmortemCase):
         data = self.collect(repo=self.linked)
         self.assertEqual(data["export"]["declared_test_command"], "run-main")
         self.assertEqual(data["repo"], self.main)
+
+    def test_one_branch_with_a_ledger_means_that_ledgers_are_available(self):
+        self.ledger("feat/a")
+        self.session("one", [row(self.main, branch="feat/a"), row(branch="feat/none")])
+        self.assertEqual(self.sources(self.collect()), [])
+
+    def test_a_repo_with_a_remote_outside_github_is_not_a_repo_with_no_remote(self):
+        self.git(self.main, "remote", "set-url", "origin", "https://git.invalid/acme-org/widget-app.git")
+        self.session("one", [row(self.main, branch="feat/a")])
+        self.assertNotIn("pull requests", self.sources(self.collect()))
+
+    def test_the_branches_are_private_when_the_export_fails(self):
+        folder = os.path.join(self.tmp, "claude-workflow-audit")
+        os.makedirs(folder)
+        os.chmod(folder, 0o755)
+        self.session("one", [row(self.main, branch="feat/not-exported")])
+        self.assertIn("feat/not-exported", self.collect()["private_names"])
 
     def test_no_branch_means_no_export_call(self):
         self.session("one", [row(self.main)])
@@ -365,6 +390,16 @@ class PrivateNamesTest(PostmortemCase):
             with self.subTest(name):
                 self.assertIn(name, names)
 
+    def test_the_name_of_the_config_folder_is_allowed(self):
+        self.session("one", [row(self.main, branch="config")])
+        self.assertNotIn("config", self.names())
+
+    def test_a_folder_beside_a_known_parent_is_not_below_it(self):
+        self.session("one", [row(self.trees + "-old/beside-tree"), pr_link()])
+        names = self.names()
+        self.assertIn("beside-tree", names)
+        self.assertNotIn("..", names)
+
     def test_the_names_of_an_exported_ledger(self):
         folder = os.path.join(self.tmp, "claude-workflow-audit")
         os.makedirs(folder, mode=0o700)
@@ -381,9 +416,11 @@ class PrivateNamesTest(PostmortemCase):
         self.git(config, "add", "hooks/a.py")
         self.git(config, "commit", "-q", "-m", "a")
         self.git(config, "checkout", "-q", "-b", "hooks/a.py")
-        self.env["CLAUDE_CONFIG_DIR"] = config
+        # A branch and a folder of the used rows that hold the repo and its owner stay allowed.
+        self.config = self.env["CLAUDE_CONFIG_DIR"] = config
+        self.session("cfg", [row(config, branch="cfg-name"), row(config, branch="cfg-owner")])
         names = self.names(repo=config)
-        for name in ("cfg-owner", "cfg-name", "dot-config", "hooks/a.py"):
+        for name in ("cfg-owner", "cfg-name", "dot-config", "hooks/a.py"):  # dot-config: the config folder
             with self.subTest(name):
                 self.assertNotIn(name, names)
         self.assertIn(self.home, names)
