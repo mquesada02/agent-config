@@ -722,6 +722,11 @@ class LargeModuleTest(unittest.TestCase):
         self.assertIn("use the group with the smallest size, then the first one in the rules file",
                       read(GENERAL_MD))
 
+    def test_the_timed_run_checks_every_test_that_its_command_selects(self):
+        self.assertIn("A command can still select a test that review does not run, also one in a file that is not "
+                      "in scope", read(REVIEW_MD))
+        self.assertNotIn("never runs one", read(SKILL_MD))
+
     def test_general_md_gives_the_playwright_retries_and_the_k6_sleep(self):
         rules = section(read(GENERAL_MD), "## Rules")
         self.assertIn("failOnFlakyTests", subsection(rules, "### RUN-01"))

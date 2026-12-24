@@ -73,6 +73,7 @@ Each folder holds one case:
 | `approve-1` | The reply `1` fixes row 1 only and runs the affected tests. |
 | `lrg-01-small-group`, `lrg-01-small-group-large-group` | A small group runs a k6 script, with and without a recorded `load` group: `LRG-01`. |
 | `lrg-01-default-command`, `lrg-01-default-command-large-group` | The default command runs a k6 script, with and without a recorded `load` group: `LRG-01`. |
+| `large-test-out-of-scope` | The user names only the unit test, and the default command also runs a k6 script: no timed run, with the `RUN-04 (command runs a large test or needs a service)` entry. |
 | `lrg-01-clean` | The script has its own group and no other command runs it: no `LRG-01` row. |
 | `lrg-02-load-no-threshold` | A k6 script with no threshold and a `sleep` between requests: `LRG-02` and no `RUN-02` row. |
 | `lrg-02-contract-not-checked` | A provider contract test whose `catch` swallows a failed verification: `LRG-02`. |
