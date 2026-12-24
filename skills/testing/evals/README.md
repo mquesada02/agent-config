@@ -75,7 +75,7 @@ Each folder holds one case:
 | `lrg-01-default-command`, `lrg-01-default-command-large-group` | The default command runs a k6 script, with and without a recorded `load` group: `LRG-01`. |
 | `lrg-01-clean` | The script has its own group and no other command runs it: no `LRG-01` row. |
 | `lrg-02-load-no-threshold` | A k6 script with no threshold and a `sleep` between requests: `LRG-02` and no `RUN-02` row. |
-| `lrg-02-contract-not-checked` | A provider contract test that does not await the verification: `LRG-02`. |
+| `lrg-02-contract-not-checked` | A provider contract test whose `catch` swallows a failed verification: `LRG-02`. |
 | `lrg-02-hidden-exit` | A load group command with `|| true`: `LRG-02`. |
 | `lrg-02-clean` | A k6 script with a threshold and a `sleep`: no `LRG-02` and no `RUN-02` row. |
 | `run-01-playwright-retries` | A Playwright config with retries and no `failOnFlakyTests`: `RUN-01`. |

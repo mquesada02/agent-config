@@ -1,6 +1,6 @@
 ---
 name: testing
-description: Use when writing or reviewing automated tests in a product repo, or when the user calls `/testing setup`, `/testing write` or `/testing review`. Setup writes the repo test rules file, write writes runnable tests for a change, and review judges existing tests against a rule catalogue.
+description: Use when writing or reviewing automated tests in a product repo, or when the user calls `/testing setup`, `/testing write` or `/testing review`. Setup writes the repo test rules file, write writes runnable tests for a change, and review judges existing tests against a rule catalogue. Load it again before you apply a reply to a `testing review` report.
 ---
 
 # Testing

@@ -711,6 +711,17 @@ class LargeModuleTest(unittest.TestCase):
             with self.subTest(part):
                 self.assertIn(part, text)
 
+    def test_review_md_holds_the_rulings_on_the_fix_run_and_general_md_the_group_choice(self):
+        fix = read(REVIEW_MD)
+        for part in ("When a group of the kind cannot be read, it may select the file",
+                     "with the command of the first such group",
+                     "A command that, with its file paths, still selects a test that review does not run is not run",
+                     "it cannot name files, or its own path operand, glob or directory selects the test"):
+            with self.subTest(part):
+                self.assertIn(part, fix)
+        self.assertIn("use the group with the smallest size, then the first one in the rules file",
+                      read(GENERAL_MD))
+
     def test_general_md_gives_the_playwright_retries_and_the_k6_sleep(self):
         rules = section(read(GENERAL_MD), "## Rules")
         self.assertIn("failOnFlakyTests", subsection(rules, "### RUN-01"))
