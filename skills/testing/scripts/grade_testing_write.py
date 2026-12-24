@@ -91,7 +91,7 @@ RUST_UNREADABLE = (
 RUN_IGNORED = ("default", "all")
 RUST_VALUE_FLAGS = (
     "-j", "--test-threads", "-P", "--profile", "-F", "--features", "--retries", "--target", "--manifest-path",
-    "--status-level", "--message-format", "--cargo-profile", "--flaky-result",
+    "--status-level", "--message-format", "--cargo-profile", "--flaky-result", "--run-ignored",
 )
 SEPARATOR_CELL = re.compile(r"^:?-+:?$")
 ASSERTION = re.compile(r"\b((debug_)?assert(_\w+)?|expect|should)\s*[(.!]|\bt\.(Error|Errorf|Fatal|Fatalf)\(", re.IGNORECASE)

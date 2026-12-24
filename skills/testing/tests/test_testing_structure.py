@@ -937,6 +937,8 @@ class RustEntryTest(unittest.TestCase):
             if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "RUST_VALUE_FLAGS" for t in node.targets)
         )
         self.assertEqual(sorted(listed), sorted(grader))
+        # Without it, `default` of `--run-ignored default` reads as a name filter.
+        self.assertIn("--run-ignored", listed)
 
     def test_the_list_fact_and_the_two_narrowing_facts_link_their_pages(self):
         facts = [line[2:] for line in section(self.text, "## Runner facts") if line.startswith("- ")]
