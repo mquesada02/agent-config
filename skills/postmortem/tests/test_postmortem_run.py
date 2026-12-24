@@ -364,6 +364,11 @@ class PrivateNamesTest(PostmortemCase):
             with self.subTest(name):
                 self.assertIn(name, names)
 
+    def test_the_folder_below_a_known_parent_is_private_when_it_still_exists(self):
+        self.folder("trees", "kept-folder")
+        self.session("one", [row(os.path.join(self.trees, "kept-folder", "gone-folder")), pr_link()])
+        self.assertIn("kept-folder", self.names())
+
     def test_removed_folders_nested_below_a_known_parent(self):
         self.session("one", [row(os.path.join(self.trees, "group-folder", "nested-tree")), pr_link()])
         names = self.names()
