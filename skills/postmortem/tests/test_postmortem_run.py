@@ -5,7 +5,7 @@ import json
 import os
 import re
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from helper_postmortem import CALLER, ORIGIN, PostmortemCase, ago, date_ago, pr_link, row
 
@@ -151,9 +151,13 @@ class RefusalTest(PostmortemCase):
 
 class LostTest(PostmortemCase):
     def test_the_default_keeps_30_days(self):
+        before = datetime.now(timezone.utc)
         data = self.collect(since=40)
+        after = datetime.now(timezone.utc)
         self.assertEqual(data["lost"]["from"], data["range"]["from"])
-        self.assertTrue(ago(31) < data["lost"]["to"] < ago(29))
+        lost_to = datetime.fromisoformat(data["lost"]["to"].replace("Z", "+00:00"))
+        # One second of room below: the script may cut the fraction of the time.
+        self.assertTrue(before - timedelta(days=30, seconds=1) <= lost_to <= after - timedelta(days=30), data["lost"])
         self.assertEqual(self.output["lost"], data["lost"])
         self.assertIsNone(self.collect(since=20)["lost"])
 

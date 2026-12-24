@@ -76,6 +76,11 @@ class ConfigFolderTest(MembershipCase):
         self.subagent("one", [row(self.main)])
         self.assertEqual(self.read_ids(), ["one"])
 
+    def test_the_cwd_of_the_main_transcript_goes_before_the_cwd_of_a_subagent(self):
+        self.session("one", [row(self.main)])
+        self.subagent("one", [row(self.folder("elsewhere"))])
+        self.assertEqual(self.read_ids(), ["one"])
+
 
 class PrLinkTest(MembershipCase):
     def test_a_removed_folder_with_pr_links_of_this_repo_only_belongs(self):
@@ -104,6 +109,18 @@ class WorktreeParentTest(MembershipCase):
         data = self.collect()
         self.assertEqual(data["sessions"]["read"], [])
         self.assertEqual(data["sessions"]["unattributed"], [{"parent": self.trees, "sessions": 1, "question": False}])
+
+    def test_a_parent_that_holds_a_linked_worktree_of_another_repo_does_not_give_the_repo(self):
+        other = os.path.join(self.root, "repos", "other-app")
+        self.init_repo(other)
+        self.git(other, "worktree", "add", "-q", "-b", "feat/foreign", os.path.join(self.trees, "foreign"))
+        self.session("gone", [row(os.path.join(self.trees, "gone"))])
+        self.assertEqual(self.read_ids(), [])
+
+    def test_the_parent_of_the_main_checkout_is_no_known_worktree_parent(self):
+        self.session("sibling", [row(os.path.join(os.path.dirname(self.main), "gone"))])
+        data = self.collect()
+        self.assertEqual(data["sessions"], {"read": [], "skipped": [], "unattributed": []})
 
     def test_a_pr_link_of_another_repo_below_a_known_parent_does_not_belong(self):
         self.session("other", [row(os.path.join(self.trees, "gone")), pr_link(OTHER_PAIR)])
