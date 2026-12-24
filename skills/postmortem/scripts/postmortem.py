@@ -420,6 +420,7 @@ def export(repo, branches, unavailable):
         _need(result.returncode == 0, f"exit code {result.returncode}: {result.stderr.strip()[:300]}")
         data = json.loads(result.stdout)
         _need(isinstance(data, dict) and all(key in data for key in EXPORT_KEYS), "the output lacks a key")
+        json.dumps({"export": data})  # it must also be writable at the depth that run.json holds it
     except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as problem:
         none_of_the_export(f"the export failed: {problem}")
         return None
@@ -569,13 +570,14 @@ def command_collect(args):
         "private_names": private_names(repo, parents, scans, session_ids, exported),
     }
     run_data = os.path.join(os.path.abspath(args.out), "run.json")
+    text = json.dumps(run)  # in one piece and before any write: json.dump recurses in Python and stops much sooner than the reader
     made = not os.path.isdir(args.out)
     try:
         os.makedirs(args.out, mode=0o700, exist_ok=True)
         descriptor = os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with open(descriptor, "w", encoding="utf-8") as handle:
-                json.dump(run, handle)
+                handle.write(text)
         except OSError:
             os.unlink(run_data)  # a refusal leaves nothing written
             raise

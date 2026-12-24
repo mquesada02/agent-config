@@ -285,6 +285,14 @@ class ExportAnswerVariantTest(VariantCase):
         self.assertIsNone(data["export"])
         self.assertEqual(len(data["unavailable"]), 4)
 
+    def test_an_answer_that_is_read_is_also_written_whole(self):
+        self.session("one", [row(self.main, branch="feat/a")])
+        for depth in (2000, 5000, 9999):  # collect_with reads run.json, so a part of it fails the test
+            with self.subTest(depth):
+                answer = json.dumps({"declared_test_command": None, "base_caps": None, "worker_markers": [], "successor_prompts": [],
+                                     "branches": {}, "unreadable_records": []}).replace("null, \"worker", "[" * depth + "]" * depth + ", \"worker")
+                self.assertEqual(self.ids(self.collect_with(answer)["sessions"]["read"]), ["one"])
+
     def test_an_answer_that_is_not_the_export_gives_the_four_sources(self):
         self.session("one", [row(self.main, branch="feat/a")])
         full = {"declared_test_command": None, "base_caps": {}, "worker_markers": [], "successor_prompts": [], "branches": {},
