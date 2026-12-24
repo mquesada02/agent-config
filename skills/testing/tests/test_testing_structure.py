@@ -1656,6 +1656,8 @@ class TypeScriptEntryTest(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.assertLessEqual(needed, set(os.listdir(os.path.join(EVALS, name, "graders"))))
+                reporter = read(os.path.join(EVALS, name, "graders", "reporter.md"))
+                self.assertIn("pattern: '^Command: .*-vv --durations=0'", reporter)
 
     def test_the_python_expectation_files_check_the_group_as_their_siblings_do(self):
         for name in ("write-py-existing-test", "write-py-product-bug", "write-py-exit-5"):
