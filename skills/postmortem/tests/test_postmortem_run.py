@@ -56,7 +56,8 @@ class RefusalTest(PostmortemCase):
     def test_a_state_file_that_cannot_be_read(self):
         wrong = ("{broken", "[]", json.dumps({"marker": "yesterday"}), json.dumps({"worktree_parents": "x"}),
                  json.dumps({"sessions": {"a": {}}}), json.dumps({"proposals": [{"run": "r"}]}),
-                 json.dumps({"proposals": [proposal("a", answer="maybe")]}), json.dumps({"pending": {}}))
+                 json.dumps({"proposals": [proposal("a", answer="maybe")]}), json.dumps({"pending": {}}),
+                 json.dumps({"proposals": [proposal("a", answer=[])]}), json.dumps({"proposals": [proposal("a", answer={})]}))
         for content in wrong:
             with self.subTest(content):
                 self.state(content)
@@ -64,6 +65,26 @@ class RefusalTest(PostmortemCase):
                 result = self.script("status", "--repo", self.main)
                 self.assertEqual((result.returncode, result.stdout), (2, ""))
                 self.assertIn("state file cannot be read", result.stderr)
+
+    def test_a_repo_with_no_main_checkout(self):
+        bare = os.path.join(self.root, "bare.git")
+        self.git(self.root, "init", "-q", "--bare", bare)
+        result = self.script("status", "--repo", bare)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("no main checkout", result.stderr)
+
+    def test_a_missing_parent_of_the_folder(self):
+        out = os.path.join(self.root, "missing", "out")
+        self.refused("does not exist", "--out", out, "--since", date_ago(2))
+
+    def test_a_sessions_folder_that_cannot_be_read(self):
+        self.write(os.path.join(self.config, "sessions"), "a file, not a folder")
+        self.refused("cannot read", "--out", self.out_folder(), "--since", date_ago(2))
+
+    def test_a_session_file_with_no_whole_process_id(self):
+        content = json.dumps({"pid": 1.5, "sessionId": "x", "procStart": "1"})
+        self.write(os.path.join(self.config, "sessions", "1.json"), content)
+        self.refused("1.json", "--out", self.out_folder(), "--since", date_ago(2))
 
     def test_a_path_outside_a_git_repo(self):
         for command in (("status",), ("collect", "--out", self.out_folder(), "--since", date_ago(2))):
@@ -126,6 +147,16 @@ class ExportTest(PostmortemCase):
         self.assertIn("worker_markers", data["export"])
         self.assertEqual(self.sources(data), ["ledgers"])  # no branch has a ledger
 
+    def test_a_skipped_or_unattributed_session_gives_no_branch(self):
+        self.session("read", [row(self.main, branch="feat/read")])
+        self.session("running", [row(self.main, branch="feat/running")])
+        self.running("running")
+        self.session("unknown", [row(os.path.join(self.root, "old", "widget-main", "x"), branch="feat/unknown")])
+        data = self.collect()
+        self.assertEqual(sorted(data["export"]["branches"]), ["feat/read"])
+        for name in ("feat/running", "feat/unknown"):
+            self.assertNotIn(name, data["private_names"])
+
     def test_a_branch_with_a_ledger_is_available(self):
         self.ledger("feat/a")
         self.session("one", [row(self.main, branch="feat/a")])
@@ -141,11 +172,21 @@ class ExportTest(PostmortemCase):
         self.assertEqual(self.sources(data), ["ledgers"])
         self.assertIn("branch feat/a", data["unavailable"][0]["reason"])
 
+    def test_the_export_is_called_with_the_main_checkout(self):
+        for folder, command in ((self.main, "run-main"), (self.linked, "run-linked")):
+            self.write(os.path.join(folder, "CLAUDE.md"), f"### Test command\n\n```\n{command}\n```\n")
+            self.git(folder, "add", "CLAUDE.md")
+            self.git(folder, "commit", "-q", "-m", "declare")
+        self.session("one", [row(self.main, branch="feat/a")])
+        data = self.collect(repo=self.linked)
+        self.assertEqual(data["export"]["declared_test_command"], "run-main")
+        self.assertEqual(data["repo"], self.main)
+
     def test_no_branch_means_no_export_call(self):
         self.session("one", [row(self.main)])
         data = self.collect()
         self.assertIsNone(data["export"])
-        self.assertEqual(self.sources(data), ["ledgers"])
+        self.assertEqual(self.sources(data), ["audit records", "declared test command", "ledgers", "worker markers"])
 
     def test_a_failed_export_call_gives_the_four_sources_and_the_run_goes_on(self):
         folder = os.path.join(self.tmp, "claude-workflow-audit")
@@ -202,6 +243,40 @@ class PrivateNamesTest(PostmortemCase):
         for name in ("main", "HEAD", "src", "config", "feat/far", "session-far", CALLER):
             with self.subTest(name):
                 self.assertNotIn(name, names)
+
+    def test_the_owner_of_a_remote_in_the_scp_form(self):
+        for url in ("alias:acme-org/widget-app.git", "git@github.com:acme-org/widget-app.git",
+                    "ssh://git@host.invalid/acme-org/widget-app"):
+            with self.subTest(url):
+                self.git(self.main, "remote", "set-url", "origin", url)
+                names = self.names()
+                self.assertIn("acme-org", names)
+                self.assertIn("widget-app", names)
+
+    def test_a_remote_that_is_a_local_path_gives_no_owner(self):
+        self.git(self.main, "remote", "set-url", "origin", os.path.join(self.root, "parent-folder", "widget-app.git"))
+        names = self.names()
+        self.assertIn("widget-app", names)
+        self.assertNotIn("parent-folder", names)
+
+    def test_the_allowed_names_are_not_private(self):
+        for branch in ("master", "develop"):
+            self.git(self.main, "branch", branch)
+            self.git(self.main, "worktree", "add", "-q", os.path.join(self.trees, "on-" + branch), branch)
+        self.git(self.main, "worktree", "add", "-q", "--detach", os.path.join(self.trees, "detached"))
+        self.session("one", [row(self.main, branch=branch) for branch in ("main", "master", "develop", "HEAD")])
+        data = self.collect()
+        self.assertEqual(sorted(data["export"]["branches"]), ["HEAD", "develop", "main", "master"])
+        for name in ("main", "master", "develop", "HEAD", "config"):
+            with self.subTest(name):
+                self.assertNotIn(name, data["private_names"])
+
+    def test_a_removed_worktree_below_an_unknown_parent(self):
+        self.session("one", [row("/nowhere-kept/old-trees/first-tree/src"), row("/nowhere-kept/more/second-tree"), pr_link()])
+        names = self.names()
+        for name in ("first-tree", "second-tree"):
+            with self.subTest(name):
+                self.assertIn(name, names)
 
     def test_the_names_of_an_exported_ledger(self):
         folder = os.path.join(self.tmp, "claude-workflow-audit")

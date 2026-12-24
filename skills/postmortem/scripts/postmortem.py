@@ -32,7 +32,7 @@ DEFAULT_CLEANUP_DAYS = 30
 EXPORT_KEYS = ("declared_test_command", "base_caps", "worker_markers", "successor_prompts", "branches", "unreadable_records")
 AUDIT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks", "workflow-audit", "audit")
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
-HOSTED_REMOTE = re.compile(r"(?:\w+://|[^/]+@[^/]+:)")
+HOSTED_REMOTE = re.compile(r"[^/]+:")  # a URL or the scp form, with or without a user: a colon before the first slash
 TIMEOUT_SECONDS = 120
 
 
@@ -139,7 +139,7 @@ def read_state(path):
         _need(isinstance(state["proposals"], list), "proposals is not a list")
         for proposal in state["proposals"]:
             _need(isinstance(proposal, dict) and isinstance(proposal.get("id"), str), "a proposal has no id")
-            _need(proposal.get("answer") in PENDING_STATES, "a proposal has an unknown answer")
+            _need(proposal.get("answer") in list(PENDING_STATES), "a proposal has an unknown answer")  # a list compares, a dict hashes
         pending = state["pending"]
         if pending is not None:
             _need(isinstance(pending, dict) and isinstance(pending.get("run"), str) and parse_time(pending.get("marker")),
@@ -172,8 +172,6 @@ def is_alive(pid, start):
             stat = handle.read()
     except (FileNotFoundError, ProcessLookupError):
         return False
-    except OSError as problem:
-        raise Refusal(f"cannot read the state of process {pid}: {problem}")
     return stat.rsplit(b")", 1)[1].split()[19].decode() == start
 
 
@@ -199,11 +197,12 @@ def running_sessions():
                 data = json.load(handle)
             _need(isinstance(data, dict) and type(data.get("pid")) is int and isinstance(data.get("sessionId"), str)
                   and isinstance(data.get("procStart"), str), "no pid, sessionId or procStart")
+            alive = is_alive(data["pid"], data["procStart"])
         except FileNotFoundError:
             continue  # the session ended
         except (OSError, ValueError, RecursionError) as problem:
             raise Refusal(f"a session file cannot be read: {path}: {problem}")
-        if is_alive(data["pid"], data["procStart"]):
+        if alive:
             running.add(data["sessionId"])
     return running
 
@@ -265,6 +264,13 @@ class Scan:
             self.cwds.add(cwd)
 
 
+def nearest_folder(path):
+    """The path, or its nearest parent that is a folder."""
+    while not os.path.isdir(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    return path
+
+
 def holds_other_repo(parent, repo):
     """True when a folder of `parent` is a checkout of another repo."""
     try:
@@ -284,9 +290,7 @@ def attribute(scan, repo, parents):
         return None
     exists = os.path.isdir(start)
     if any(within(start, worktree) for worktree in repo.worktrees):
-        nearest = start
-        while not os.path.isdir(nearest) and os.path.dirname(nearest) != nearest:
-            nearest = os.path.dirname(nearest)
+        nearest = nearest_folder(start)
         # A removed repo that was nested here leaves no trace: only a pr-link row can tell it apart (spec review CM48).
         if common_dir(nearest) == repo.common and (exists or scan.pr_repos <= {repo.pair}):
             return "ours"
@@ -333,13 +337,18 @@ def find_sessions(repo, state, parents, since, until):
 def export(repo, branches, unavailable):
     """The output of `audit export` for `branches`, or None. Adds the sources that are not available."""
     def missing(source, reason):
-        unavailable.append({"source": source, "reason": reason})
+        if all(entry["source"] != source or entry["reason"] != reason for entry in unavailable):
+            unavailable.append({"source": source, "reason": reason})
+
+    def none_of_the_export(reason):
+        for source in ("ledgers", "audit records", "declared test command", "worker markers"):
+            missing(source, reason)
 
     if not repo.has_remote:
         missing("pull requests", "the repo has no remote")
         missing("audit records", "the repo has no remote")
     if not branches:  # the command refuses a call with no branch
-        missing("ledgers", "no used row names a branch")
+        none_of_the_export("no used row names a branch")
         return None
     command = [sys.executable, "-I", AUDIT, "export", "--worktree", repo.main, "--branch", *branches]
     try:
@@ -349,8 +358,7 @@ def export(repo, branches, unavailable):
         data = json.loads(result.stdout)
         _need(isinstance(data, dict) and all(key in data for key in EXPORT_KEYS), "the output lacks a key")
     except (OSError, ValueError, subprocess.TimeoutExpired) as problem:
-        for source in ("ledgers", "audit records", "declared test command", "worker markers"):
-            missing(source, f"the export failed: {problem}")
+        none_of_the_export(f"the export failed: {problem}")
         return None
     events = {branch: entry["events"] for branch, entry in data["branches"].items()}
     if all(value == [] for value in events.values()):
@@ -386,17 +394,18 @@ def boot_time():
 
 # ---- the private names ----
 
-def worktree_folder(path, repo, parents, is_start):
-    """The name of the worktree folder that `path` is in, when `git worktree list` does not give it."""
+def worktree_folders(path, repo, parents):
+    """The names of the worktree folders that `path` can be in, when `git worktree list` does not give them."""
     if any(within(path, linked) for linked in repo.worktrees[1:]):
-        return None
+        return []
     real = os.path.realpath(path)
     for parent in sorted(parents, key=len, reverse=True):
         if within(real, parent) and real != parent:
-            return os.path.relpath(real, parent).split(os.sep)[0]
-    if is_start and not os.path.isdir(path) and not within(path, repo.main):
-        return os.path.basename(real)
-    return None
+            return [os.path.relpath(real, parent).split(os.sep)[0]]
+    if os.path.isdir(path) or within(path, repo.main):
+        return []
+    # A removed folder below no known parent: nothing says which part was the worktree, so each removed part counts.
+    return os.path.relpath(real, nearest_folder(real)).split(os.sep)
 
 
 def private_names(repo, parents, scans, session_ids, exported):
@@ -411,8 +420,8 @@ def private_names(repo, parents, scans, session_ids, exported):
         owners_and_repos.update(parts[-2:] if HOSTED_REMOTE.match(url) else parts[-1:])
     for scan in scans:
         names.update(scan.branches)
-        names.add(worktree_folder(scan.start, repo, parents, True))
-        names.update(worktree_folder(cwd, repo, parents, False) for cwd in scan.cwds)
+        for folder in (scan.start, *scan.cwds):
+            names.update(worktree_folders(folder, repo, parents))
     for branch, entry in (exported or {}).get("branches", {}).items():
         names.add(branch)
         for record in entry["records"]:

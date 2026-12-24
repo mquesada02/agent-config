@@ -54,6 +54,19 @@ class StartFolderTest(MembershipCase):
         self.assertEqual(self.read_ids(), [])
 
 
+class ConfigFolderTest(MembershipCase):
+    def test_the_config_folder_is_dot_claude_in_the_home_folder_by_default(self):
+        self.config = os.path.join(self.home, ".claude")
+        self.session("one", [row(self.main)])
+        for value in (None, ""):
+            with self.subTest(value):
+                if value is None:
+                    del self.env["CLAUDE_CONFIG_DIR"]
+                else:
+                    self.env["CLAUDE_CONFIG_DIR"] = value
+                self.assertEqual(self.read_ids(), ["one"])
+
+
 class PrLinkTest(MembershipCase):
     def test_a_removed_folder_with_pr_links_of_this_repo_only_belongs(self):
         self.session("linked", [row("/nowhere/x/y"), pr_link(), pr_link("Acme-Org/Widget-App")])
