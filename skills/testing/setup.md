@@ -160,7 +160,7 @@ A re-run cannot change a recorded key of a group, remove a group, or edit or rem
 
 ## Step 6: Check
 
-Run the intake script on the repo root again.
+Run the intake script on the repo root again. Run this command alone, as in Step 1.
 
 - New file: exit code 0, `rules.found` true, no `unknown_ids`, no `disabled_without_reason`, no `invalid_settings`, and `missing_sections` empty. The one **expected gap** is allowed: a `commands.<language>` entry for a language whose test command detection could not find. It is reported, not fixed.
 - Re-run: exit code 0, no entry in `unknown_ids`, `disabled_without_reason` or `invalid_settings` that the Step 1 output did not have, and no `missing_sections` entry beyond those of Step 1. The one exception is the `commands.<language>` entry of an added language whose test command is unknown: accept it, report it as an open step, and invent no command.
