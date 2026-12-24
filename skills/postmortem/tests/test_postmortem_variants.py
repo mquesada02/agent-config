@@ -394,6 +394,21 @@ class WorktreeNameVariantTest(VariantCase):
         self.assertIn("kept-tree", names)
         self.assertNotIn(".", names)
 
+    def test_a_folder_of_a_checkout_is_no_worktree_folder_when_a_worktree_stands_beside_it(self):
+        # A linked worktree directly inside a checkout makes that checkout a known parent.
+        for place, branch in ((("wt",), "feat/inside"), (("sub", "deep-wt"), "feat/deeper")):
+            self.git(self.main, "worktree", "add", "-q", "-b", branch, os.path.join(self.main, *place))
+        folders = [self.folder("repos", "widget-main", *parts) for parts in (("src",), ("sub", "app"))]
+        self.session("one", [row(folder) for folder in (*folders, os.path.join(self.main, "docs", "old"))])
+        self.folder("repos", "widget-main", "docs")
+        names = self.collect()["private_names"]
+        for name in ("src", "app", "docs"):
+            with self.subTest(name):
+                self.assertNotIn(name, names)
+        for name in ("wt", "deep-wt", "old"):
+            with self.subTest(name):
+                self.assertIn(name, names)
+
     def test_a_remote_url_with_a_slash_at_its_end_gives_the_repo_name(self):
         self.git(self.main, "remote", "set-url", "origin", "https://git.invalid/acme-org/widget-app.git/")
         self.assertIn("widget-app", self.collect()["private_names"])

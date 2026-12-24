@@ -426,13 +426,16 @@ def boot_time():
 
 # ---- the private names ----
 
-def worktree_folders(path, parents):
+def worktree_folders(path, parents, checkouts):
     """The names of the worktree folders that `path` can be in, for the folders that `git worktree list` may not give."""
     real = os.path.realpath(path)
     names = []
     for parent in sorted(parents, key=len, reverse=True):
         if within(real, parent) and real != parent:
-            names = [os.path.relpath(real, parent).split(os.sep)[0]]
+            first = os.path.relpath(real, parent).split(os.sep)[0]
+            # A worktree inside a checkout makes that checkout a known parent: its own folders are no worktree folders.
+            top = git(os.path.join(parent, first), "rev-parse", "--show-toplevel")  # None for a removed folder
+            names = [] if top is not None and os.path.realpath(top) in checkouts else [first]
             break
     # A removed folder can be a removed worktree at any depth, and nothing says which part was the worktree: each removed part counts.
     if not os.path.isdir(path):
@@ -454,8 +457,9 @@ def private_names(repo, parents, scans, session_ids, exported):
         owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
     for scan in scans:
         names.update(scan.branches)
+    checkouts = {os.path.realpath(worktree) for worktree in repo.worktrees}  # their base names are private above
     for folder in set().union(*(scan.cwds for scan in scans)):
-        names.update(worktree_folders(folder, parents))
+        names.update(worktree_folders(folder, parents, checkouts))
     for branch, entry in (exported or {}).get("branches", {}).items():
         names.add(branch)
         for record in entry["records"]:
