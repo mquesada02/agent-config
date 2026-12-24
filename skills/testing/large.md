@@ -65,7 +65,7 @@ A new large test must not run with the default test command of its language.
 
 ## Ignored tests in Rust
 
-A large Rust test, and a medium `contract` test that needs a service, have the attribute `#[ignore = "<reason>"]` ([reference](https://doc.rust-lang.org/reference/attributes/testing.html)). A command with no ignored flag does not run it, so the default command of a Rust repo does not change. The group command has a flag: `cargo nextest run --run-ignored only` ([nextest](https://nexte.st/docs/running/)) or `cargo test -- --ignored` ([book](https://doc.rust-lang.org/book/ch11-02-running-tests.html)). `--include-ignored` and `--run-ignored all` run the ignored and the other tests.
+A large Rust test, and a medium `contract` test that needs a service, have the attribute `#[ignore = "<reason>"]` ([reference](https://doc.rust-lang.org/reference/attributes/testing.html)). A command with no ignored flag does not run it, so such a default command does not change. A default command with `--ignored`, `--include-ignored`, `--run-ignored only` or `--run-ignored all` runs the ignored tests: propose the same command without that flag. The group command has a flag: `cargo nextest run --run-ignored only` ([nextest](https://nexte.st/docs/running/)) or `cargo test -- --ignored` ([book](https://doc.rust-lang.org/book/ch11-02-running-tests.html)). `--include-ignored` and `--run-ignored all` run the ignored and the other tests.
 
 ## Playwright
 

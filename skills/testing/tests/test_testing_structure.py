@@ -569,6 +569,20 @@ class GeneralAddedKindsTest(unittest.TestCase):
     def test_setup_names_the_ignore_attribute_of_a_rust_repo_in_the_draft(self):
         self.assertIn("name in the draft and in the report the `#[ignore = \"<reason>\"]` attribute", read(SETUP_MD))
 
+    def test_a_rust_default_command_with_an_ignored_flag_loses_the_flag(self):
+        self.assertIn("changes to the same command without that flag", read(SETUP_MD))
+        self.assertIn("runs the ignored tests: propose the same command without that flag.", read(LARGE_MD))
+
+    def test_setup_offers_no_key_that_the_recorded_group_does_not_allow(self):
+        self.assertIn("or its recorded `kind` is another kind, offer none of these keys", read(SETUP_MD))
+
+    def test_a_first_turn_that_adds_a_tool_forbids_installs_and_file_writes(self):
+        for case in ("setup-large-e2e", "setup-large-failed-install", "setup-large-python-no-lock"):
+            for name, tool in (("no-install", "Bash"), ("no-edit", "Edit"), ("no-file", "Write")):
+                grader = read(os.path.join(helper.SKILL, "evals", case, "graders", name + ".md"))
+                self.assertIn("tool: %s\n" % tool, grader, (case, name))
+                self.assertIn("max: 0\n", grader, (case, name))
+
     def test_setup_runs_the_intake_command_alone(self):
         self.assertIn("Run this command alone, with no other command in the same Bash call.", read(SETUP_MD))
         self.assertIn("Run this command alone, as in Step 1.", "\n".join(section(read(SETUP_MD), "## Step 6: Check")))
