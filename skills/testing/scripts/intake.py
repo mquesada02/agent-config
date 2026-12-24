@@ -1181,7 +1181,11 @@ def python_facts(repo, root):
     else:
         runner_name = "unittest" if test_case and not unreadable else None  # The list may hold pytest.
     if runner_name:
-        source = "pytest dependency, pytest config or test files"
+        signals = (("pytest dependency", "pytest" in deps), (f"pytest config {config}", config),
+                   ("pytest import in a test file", pytest_import))
+        source = "unittest.TestCase in a test file"
+        if runner_name == "pytest":
+            source = ", ".join(signal for signal, found in signals if found)
         runner = fact(runner_name, "detected", source)
         command = "pytest" if runner_name == "pytest" else "python -m unittest"
         xdist = runner_name == "pytest" and "pytest-xdist" in deps

@@ -238,6 +238,20 @@ class PythonFactsTest(DetectCase):
         self.assert_fact(facts["commands"]["worker_flag"], None, "default")
         self.assert_fact(facts["layout"]["file_pattern"], ["test*.py"], "default")
 
+    def test_the_runner_source_names_only_what_gave_the_runner(self):
+        for files, source in (
+            ((("tests/test_a.py", UNITTEST_FILE),), "unittest.TestCase in a test file"),
+            ((("tests/test_a.py", "import pytest\n"),), "pytest import in a test file"),
+            ((("pytest.ini", "[pytest]\n"), ("tests/test_a.py", UNITTEST_FILE)), "pytest config pytest.ini"),
+            ((("pyproject.toml", WITH_PYTEST), ("tests/test_a.py", "import pytest\n")),
+             "pytest dependency, pytest import in a test file"),
+        ):
+            with self.subTest(source):
+                self.setUp()
+                facts = self.python(("setup.py", ""), *files)
+                self.assertEqual(facts["runner"]["name"]["source"], source)
+                self.assertEqual(facts["commands"]["test"]["source"], source)
+
     def test_unittest_with_uv_has_the_prefix(self):
         facts = self.python(("pyproject.toml", PYPROJECT), ("uv.lock", ""), ("test_a.py", UNITTEST_FILE))
         self.assert_fact(facts["commands"]["test"], "uv run python -m unittest", "detected")
