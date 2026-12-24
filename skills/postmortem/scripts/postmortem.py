@@ -17,12 +17,14 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
 The private names of each run (spec 5.2) are also part of the state. No command here reads them.
 """
 import argparse
+import contextlib
 import datetime
 import functools
 import getpass
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 
@@ -69,11 +71,24 @@ def within(path, folder):
 
 # ---- the repo ----
 
+def absent(path):
+    """True when nothing is at `path`. A folder above it that cannot be searched raises OSError: that is not the same as absent."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    return False
+
+
+def repo_env():
+    """The environment with no variable that would point git at another repo."""
+    return {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
+
+
 def git(folder, *args):
     """The output of a git command in `folder`, or None when it fails."""
-    env = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
     try:
-        result = subprocess.run(["git", "-C", folder, *args], env=env, stdin=subprocess.DEVNULL, capture_output=True,
+        result = subprocess.run(["git", "-C", folder, *args], env=repo_env(), stdin=subprocess.DEVNULL, capture_output=True,
                                 timeout=TIMEOUT_SECONDS)
     except (OSError, subprocess.TimeoutExpired):
         return None
@@ -104,6 +119,8 @@ class Repo:
                 self.branches.append(line[len("branch "):].removeprefix("refs/heads/"))
         if os.path.realpath(self.worktrees[0]) == self.common:
             self.worktrees[0] = self.checkout_of_the_git_folder(folder, path)
+        else:  # a separate git folder named .git: git lists the folder that holds it, not the checkout
+            self.worktrees[0] = self.own_checkout(folder) or self.worktrees[0]
         self.main = self.worktrees[0]
         remotes = (git(self.main, "remote") or "").split()
         self.has_remote = bool(remotes)
@@ -116,12 +133,17 @@ class Repo:
         """The main checkout of a submodule or a --separate-git-dir repo: `git worktree list` gives its git folder instead."""
         found = git(self.common, "rev-parse", "--show-toplevel")  # a submodule: the git folder names its checkout
         if found is None:  # a separate git folder names no checkout, so only a path inside the main checkout can give it
-            own = git(folder, "rev-parse", "--git-dir")
-            if own is not None and os.path.realpath(os.path.join(folder, own)) == self.common:
-                found = git(folder, "rev-parse", "--show-toplevel")
+            found = self.own_checkout(folder)
         if found is None:
             raise Refusal(f"git gives no main checkout for this path: give a path inside the main checkout: {path}")
         return found
+
+    def own_checkout(self, folder):
+        """The checkout that holds `folder`, when it is the main checkout, else None."""
+        own = git(folder, "rev-parse", "--git-dir")
+        if own is None or os.path.realpath(os.path.join(folder, own)) != self.common:
+            return None
+        return git(folder, "rev-parse", "--show-toplevel")
 
     def state_path(self):
         project = re.sub(r"[^A-Za-z0-9]", "-", self.main)
@@ -143,9 +165,9 @@ def _check_sessions(sessions):
 
 def read_state(path):
     state = {"marker": None, "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None}
-    if not os.path.lexists(path):
-        return state
     try:
+        if absent(path):
+            return state
         with open(path, encoding="utf-8") as handle:
             stored = json.load(handle)
         _need(isinstance(stored, dict), "it is not a JSON object")
@@ -308,13 +330,22 @@ def nearest_folder(path):
 def holds_other_repo(parent, repo):
     """True when a folder of `parent` is a checkout of another repo."""
     try:
-        entries = list(os.scandir(parent))
+        return any(entry.is_dir() and not absent(os.path.join(entry.path, ".git")) and common_dir(entry.path) != repo.common
+                   for entry in os.scandir(parent))
     except FileNotFoundError:
+        return False
+    except OSError:  # what cannot be read can be a checkout of another repo
+        return True
+
+
+def folder_exists(path):
+    """False only when there is surely no folder at `path`: one that cannot be reached may be there."""
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
         return False
     except OSError:
         return True
-    return any(entry.is_dir() and os.path.lexists(os.path.join(entry.path, ".git")) and common_dir(entry.path) != repo.common
-               for entry in entries)
 
 
 def attribute(scan, repo, parents):
@@ -322,7 +353,7 @@ def attribute(scan, repo, parents):
     start = scan.start
     if start is None:
         return None
-    exists = os.path.isdir(start)
+    exists = folder_exists(start)
     if any(within(start, worktree) for worktree in repo.worktrees):
         nearest = nearest_folder(start)
         # A removed repo that was nested here leaves no trace: only a pr-link row can tell it apart (spec review CM48).
@@ -384,12 +415,12 @@ def export(repo, branches, unavailable):
         return None
     command = [sys.executable, "-I", AUDIT, "export", "--worktree", repo.main, "--branch", *branches]
     try:
-        result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                                timeout=TIMEOUT_SECONDS)
+        result = subprocess.run(command, env=repo_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                errors="replace", timeout=TIMEOUT_SECONDS)
         _need(result.returncode == 0, f"exit code {result.returncode}: {result.stderr.strip()[:300]}")
         data = json.loads(result.stdout)
         _need(isinstance(data, dict) and all(key in data for key in EXPORT_KEYS), "the output lacks a key")
-    except (OSError, ValueError, subprocess.TimeoutExpired) as problem:
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as problem:
         none_of_the_export(f"the export failed: {problem}")
         return None
     events = {branch: entry["events"] for branch, entry in data["branches"].items()}
@@ -452,7 +483,7 @@ def private_names(repo, parents, scans, session_ids, exported):
     for url in repo.remote_urls:
         names.add(url)
         trimmed = url.rstrip("/").removesuffix(".git")
-        host = REMOTE_HOST.match(trimmed)
+        host = None if trimmed.startswith("file://") else REMOTE_HOST.match(trimmed)  # a file URL is a local path
         # A hosted path is the owner, with each group of a nested one, and the repo. A local path gives only the repo name.
         owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
     for scan in scans:
@@ -538,11 +569,20 @@ def command_collect(args):
         "private_names": private_names(repo, parents, scans, session_ids, exported),
     }
     run_data = os.path.join(os.path.abspath(args.out), "run.json")
+    made = not os.path.isdir(args.out)
     try:
         os.makedirs(args.out, mode=0o700, exist_ok=True)
-        with open(os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
-            json.dump(run, handle)
+        descriptor = os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with open(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(run, handle)
+        except OSError:
+            os.unlink(run_data)  # a refusal leaves nothing written
+            raise
     except OSError as problem:
+        if made:
+            with contextlib.suppress(OSError):
+                os.rmdir(args.out)
         raise Refusal(f"the --out folder cannot be written: {args.out}: {problem}")
     return {"run_data": run_data, "range": run["range"], "read": [entry["id"] for entry in read],
             "skipped": [entry["id"] for entry in skipped], "unattributed": unattributed, "invalid_rows": run["invalid_rows"],

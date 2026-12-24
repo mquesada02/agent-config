@@ -227,6 +227,16 @@ class PrivateNameVariantTest(VariantCase):
         self.session("one", [row(self.main, branch="feat/a")])
         self.assertNotIn("pull requests", [entry["source"] for entry in self.collect()["unavailable"]])
 
+    def test_a_file_url_gives_the_repo_name_and_no_folder_of_its_path(self):
+        for url in ("file:///srv-hosted/group-folder/repo-name.git", "file://localhost/srv-hosted/group-folder/repo-name"):
+            with self.subTest(url):
+                self.git(self.main, "remote", "set-url", "origin", url)
+                names = self.collect()["private_names"]
+                self.assertIn(url, names)
+                self.assertIn("repo-name", names)
+                self.assertNotIn("srv-hosted", names)
+                self.assertNotIn("group-folder", names)
+
     def test_an_allowed_name_is_allowed_in_any_letter_case(self):
         self.session("one", [row(self.main, branch="Develop"), row(branch="Master")])
         names = self.collect()["private_names"]
@@ -247,18 +257,33 @@ class PrivateNameVariantTest(VariantCase):
 class ExportAnswerVariantTest(VariantCase):
     """The export command is found beside the script, so a copy of the script takes a stub in its place."""
 
-    def collect_with(self, answer, code=0):
+    def collect_with(self, answer, code=0, stub=None):
         script = os.path.join(self.root, "copy", "skills", "postmortem", "scripts", "postmortem.py")
         os.makedirs(os.path.dirname(script), exist_ok=True)
         shutil.copy(SCRIPT, script)
         self.write(os.path.join(self.root, "copy", "hooks", "workflow-audit", "audit"),
-                   f"import sys\nprint({answer!r})\nsys.exit({code})\n")
+                   stub or f"import sys\nprint({answer!r})\nsys.exit({code})\n")
         out = self.out_folder()
         result = subprocess.run([sys.executable, "-I", script, "collect", "--repo", self.main, "--out", out, "--since", date_ago(30)],
                                 env=self.env, capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stderr)
         with open(os.path.join(out, "run.json")) as handle:
             return json.load(handle)
+
+    def test_the_export_gets_no_git_variable_of_the_caller(self):
+        self.session("one", [row(self.main, branch="feat/a")])
+        names = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+        self.env.update({name: self.folder("other", name) for name in names})
+        answer = ("{\"declared_test_command\": None, \"base_caps\": {}, \"successor_prompts\": [], \"branches\": {}, "
+                  f"\"unreadable_records\": [], \"worker_markers\": [name for name in {names!r} if name in os.environ]}}")
+        data = self.collect_with(None, stub=f"import json, os\nprint(json.dumps({answer}))\n")
+        self.assertEqual(data["export"]["worker_markers"], [])
+
+    def test_an_answer_that_is_nested_too_deeply_gives_the_four_sources(self):
+        self.session("one", [row(self.main, branch="feat/a")])
+        data = self.collect_with("[" * 100000)
+        self.assertIsNone(data["export"])
+        self.assertEqual(len(data["unavailable"]), 4)
 
     def test_an_answer_that_is_not_the_export_gives_the_four_sources(self):
         self.session("one", [row(self.main, branch="feat/a")])
@@ -477,6 +502,18 @@ class GitFolderApartTest(VariantCase):
         os.makedirs(os.path.join(checkout, "src"))
         self.assertEqual(self.read_from(os.path.join(checkout, "src"), checkout), (checkout, ["s0"]))
 
+    def test_the_checkout_of_a_separate_git_folder_named_dot_git_is_the_main_checkout(self):
+        checkout = os.path.join(self.root, "apart", "checkout")
+        os.makedirs(checkout)
+        os.makedirs(os.path.join(self.root, "apart", "store"))
+        self.git(self.root, "init", "-q", "-b", "main", "--separate-git-dir", os.path.join(self.root, "apart", "store", ".git"),
+                 checkout)
+        self.git(checkout, "commit", "-q", "--allow-empty", "-m", "start")
+        os.makedirs(os.path.join(checkout, "src"))
+        for repo in (checkout, os.path.join(checkout, "src")):
+            with self.subTest(repo):
+                self.assertEqual(self.read_from(repo, checkout), (checkout, ["s0"]))
+
     def test_a_linked_worktree_of_a_separate_git_folder_refuses(self):
         checkout = self.separate()
         linked = os.path.join(self.root, "apart", "linked")
@@ -508,6 +545,56 @@ class NearMissTest(VariantCase):
         names = self.collect(repo=inner)["private_names"]
         for name in ("inner-owner", "inner-name"):
             self.assertIn(name, names)
+
+
+class CannotBeReadTest(VariantCase):
+    """A folder with no search permission hides what is in it: that is not the same as absent."""
+
+    def close(self, path, mode=0o600):
+        if os.geteuid() == 0:
+            self.skipTest("root reads every folder")
+        os.chmod(path, mode)
+        self.addCleanup(os.chmod, path, 0o700)
+
+    def test_a_state_file_in_a_folder_that_cannot_be_searched_refuses(self):
+        self.state(marker=ago(3))
+        self.close(self.state_folder)
+        self.refused("state file cannot be read", "--out", self.out_folder(), "--since", date_ago(2))
+        result = self.script("status", "--repo", self.main)
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("state file cannot be read", result.stderr)
+
+    def test_a_folder_of_a_known_parent_that_cannot_be_searched_can_hold_another_repo(self):
+        other = os.path.join(self.trees, "other-app")
+        self.init_repo(other)
+        self.session("gone", [row(os.path.join(self.trees, "gone"))])
+        self.close(other)
+        self.assertEqual(self.read_ids(), [])
+
+    def test_a_start_folder_that_cannot_be_reached_is_not_a_removed_folder(self):
+        start = self.folder("closed", "inner")
+        self.session("there", [row(start), pr_link()])
+        self.close(os.path.dirname(start))
+        self.assertEqual(self.read_ids(), [])
+
+
+class FailedWriteTest(VariantCase):
+    def test_a_write_of_the_run_data_that_fails_midway_leaves_nothing(self):
+        def small_files():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (100, 100))
+
+        self.session("one", [row(self.main)])
+        for kind in ("absent folder", "empty folder"):
+            with self.subTest(kind):
+                out = self.out_folder()
+                if kind == "empty folder":
+                    os.mkdir(out)
+                before = self.snapshot()
+                result = subprocess.run([sys.executable, "-I", SCRIPT, "collect", "--repo", self.main, "--out", out, "--since",
+                                         date_ago(30)], env=self.env, capture_output=True, text=True, timeout=120, preexec_fn=small_files)
+                self.assertEqual((result.returncode, result.stdout), (2, ""), result.stderr)
+                self.assertIn("cannot be written", result.stderr)
+                self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == "__main__":
