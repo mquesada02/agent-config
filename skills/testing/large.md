@@ -173,8 +173,7 @@ A repo that has Cypress keeps it. Setup does not propose it.
 
 **How to check**
 
-- List the large tests in scope: each test case of a file of an added kind that is large by kind, and each test case that a group of the size `large` runs.
-- For each one, read the selection of each small and medium group of its language, and of the default command of its language.
+- List each large test in scope ("Sizes of the added kinds" in [general.md](general.md)).
 - For what a command with no selector collects, see "The default command".
 - The `Where` cell holds the `file:line` of the test case and of the command that also runs it.
 

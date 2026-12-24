@@ -175,6 +175,8 @@ A **test that review does not run** is a test case for which one of these holds:
 
 A test case of the four present kinds that a small group and a large group both run has the size small, so review runs it.
 
+A command **still selects** such a test when it runs it with the file paths that the run gives it, also a test in a file that is not in scope: the command cannot name files, or its own path operand, glob or directory selects the test.
+
 ### Command for a file of an added kind
 
 A file of an added kind runs with the command of its group, not with the default command. Narrow the command to the files of the run, and use 2 workers. [large.md](large.md) names both forms for each tool. There is one run for each group. A failure that names no test case counts only for the files of that run. When several readable groups select the file, use the group with the smallest size, then the first one in the rules file. A file of no added kind runs as before: one run for each language.

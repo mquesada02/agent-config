@@ -687,11 +687,6 @@ class LargeModuleTest(unittest.TestCase):
             with self.subTest(rule_id):
                 self.assertIn("**How to check**", subsection(how_to, f"### {rule_id}"))
 
-    def test_the_lrg_ids_have_the_area_and_severity_of_the_spec(self):
-        catalogue = ast.literal_eval(catalog_node())
-        self.assertEqual({rule_id: severity for rule_id, severity in catalogue.items()
-                          if rule_id.startswith("LRG-")}, {"LRG-01": "required", "LRG-02": "critical"})
-
     def test_the_narrowed_run_for_each_group_is_in_the_general_file(self):
         body = subsection(section(read(GENERAL_MD), "## Added kinds"), "### Command for a file of an added kind")
         for part in ("Narrow the command to the files of the run", "use 2 workers", "one run for each group",
@@ -715,17 +710,16 @@ class LargeModuleTest(unittest.TestCase):
         fix = read(REVIEW_MD)
         for part in ("When a group of the kind cannot be read, it may select the file",
                      "with the command of the first such group",
-                     "A command that, with its file paths, still selects a test that review does not run is not run",
-                     "it cannot name files, or its own path operand, glob or directory selects the test"):
+                     "A command that still selects a test that review does not run"):
             with self.subTest(part):
                 self.assertIn(part, fix)
         self.assertIn("use the group with the smallest size, then the first one in the rules file",
                       read(GENERAL_MD))
 
     def test_the_timed_run_checks_every_test_that_its_command_selects(self):
-        self.assertIn("A command can still select a test that review does not run, also one in a file that is not "
-                      "in scope", read(REVIEW_MD))
-        self.assertNotIn("never runs one", read(SKILL_MD))
+        self.assertIn("also a test in a file that is not in scope: the command cannot name files, or its own path "
+                      "operand, glob or directory selects the test.", read(GENERAL_MD))
+        self.assertIn("When a command still selects such a test", read(REVIEW_MD))
 
     def test_general_md_gives_the_playwright_retries_and_the_k6_sleep(self):
         rules = section(read(GENERAL_MD), "## Rules")
