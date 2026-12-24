@@ -522,6 +522,19 @@ class GitFolderApartTest(VariantCase):
             with self.subTest(repo):
                 self.assertEqual(self.read_from(repo, checkout), (checkout, ["s0"]))
 
+    def test_a_linked_worktree_of_a_separate_git_folder_named_dot_git_gives_the_listed_folder(self):
+        """The limit of F18 of #1338: git holds nothing that names the checkout there."""
+        checkout = os.path.join(self.root, "apart", "checkout")
+        store = os.path.join(self.root, "apart", "store")
+        linked = os.path.join(self.root, "apart", "linked")
+        os.makedirs(checkout)
+        os.makedirs(store)
+        self.git(self.root, "init", "-q", "-b", "main", "--separate-git-dir", os.path.join(store, ".git"), checkout)
+        self.git(checkout, "commit", "-q", "--allow-empty", "-m", "start")
+        self.git(checkout, "worktree", "add", "-q", "-b", "feat/x", linked)
+        self.assertEqual(self.collect(repo=linked)["repo"], store)
+        self.assertEqual(self.collect(repo=checkout)["repo"], checkout)
+
     def test_a_linked_worktree_of_a_separate_git_folder_refuses(self):
         checkout = self.separate()
         linked = os.path.join(self.root, "apart", "linked")

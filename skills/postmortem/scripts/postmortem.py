@@ -120,6 +120,7 @@ class Repo:
         if os.path.realpath(self.worktrees[0]) == self.common:
             self.worktrees[0] = self.checkout_of_the_git_folder(folder, path)
         else:  # a separate git folder named .git: git lists the folder that holds it, not the checkout
+            # Limit (F18 of #1338, spec section 12): from a linked worktree of that layout git names no checkout, so the listed folder stays.
             self.worktrees[0] = self.own_checkout(folder) or self.worktrees[0]
         self.main = self.worktrees[0]
         remotes = (git(self.main, "remote") or "").split()
