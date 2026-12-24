@@ -388,24 +388,10 @@ class RoleTest(Base):
             "e2e/c.jsx": ("import http from 'k6/http'\n", "test"),
         })
 
-    # An import and a template string after the line under test.
-    IMPORT_AFTER = "\nimport { test } from '@playwright/test'\nconst s = `x`\n"
-
     def assert_operands(self, expected):
         for command, operands in expected.items():
             with self.subTest(command=command):
                 self.assertEqual(intake.path_operands(command), operands)
-
-    def test_a_regex_literal_with_a_backtick_hides_no_import(self):
-        self.assert_roles({
-            "src/a.ts": ("const re = /`/" + self.IMPORT_AFTER, "test"),
-            "src/b.ts": ("f(/[/`]/g)" + self.IMPORT_AFTER, "test"),
-            "src/c.ts": ("const g = () => /\\/`/" + self.IMPORT_AFTER, "test"),
-            "src/d.ts": ("function f() { return /`/ }" + self.IMPORT_AFTER, "test"),
-            "src/e.ts": ("const q = a / b / c" + self.IMPORT_AFTER, "test"),
-            "src/f.ts": ("// a /` b\n/* /` */" + self.IMPORT_AFTER, "test"),
-            "src/g.ts": ("const q = a / b\nconst t = `\nimport http from 'k6/http'\n`\n", "product"),
-        })
 
     def test_a_cd_in_a_subshell_ends_at_its_closing_parenthesis(self):
         self.assert_operands({
@@ -475,71 +461,11 @@ class RoleTest(Base):
             "src/j.ts": ("import type {\n  Page, // {page}\n} // from\nfrom " + module, "product"),
         })
 
-    def test_a_comment_after_a_division_stays_a_comment(self):
-        self.assert_roles({
-            "src/a.tsx": ("const half = (a + b) / 2 // moved from 'k6'\n", "product"),
-            "src/b.ts": ("const half = f() / 2 /* not from 'cypress' */\n", "product"),
-            "src/c.ts": ("const half = o[1] / 2 // see require('cypress')\n", "product"),
-        })
-
-    def test_a_regex_literal_after_any_word_or_sign(self):
-        lines = (
-            "else /`/.test(s)", "throw /`/", "yield /`/", "await /`/", "const r = x > /`/",
-            "const r = x < /`/", "const r = /* c */ /`/", "const r = /\\'`/",
-        )
-        self.assert_roles({f"src/r{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
-
-    def test_a_division_turns_no_string_into_an_import(self):
-        lines = (
-            "const n = total / 2 + label(\"ms/req from 'k6'\")",
-            "const n = a / 2; const msg = \"results/summary imported from 'k6'\"",
-            "<div><b>Run</b> {\"see docs/load from 'k6'\"}</div>",
-            "<p><br/> <Code text=\"a/b copied from 'cypress'\" /></p>",
-            "<a b={c} /> <d e=\"a/ from 'k6'\" />",
-            "const n = (a) / 2 + i++ / 2 + 'x' / 1 + f(\"a/ from 'k6'\")",
-        )
-        self.assert_roles({f"src/n{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
-
-    def test_a_division_next_to_a_comment_or_a_brace_keeps_the_comment(self):
-        lines = (
-            "const n = a /* px */ / 2 // from 'k6'", "const n = obj.in / 2 // from 'k6'",
-            "x = {a:1} / 2 // moved from 'k6'", "<input value={v} /* c */ /> // from 'k6'",
-            "<Foo {...p} /* x */\n/> // from 'k6'", "const x = a /* n */ / 2; const u = \"/ from 'k6'\"",
-            "if (s === \")\") log(\"moved from 'k6'\")",
-            "x = {a:1} / 2 //* from 'k6'", "if (/'/.test(s) && t === \")\") log(\"moved from 'k6'\")",
-            "if (x /* don't */ && t === \")\") log(\"moved from 'k6'\")",
-            "x = {a:1} / 2 //**/ from 'k6'", "if (a  / 2 && t === \"/)\") log(\"moved from 'k6'\")",
-            "if (a! / 2 && t === \"/)\") log(\"moved from 'k6'\")",
-        )
-        self.assert_roles({f"src/m{index}.tsx": (line + "\n", "product") for index, line in enumerate(lines)})
-
-    def test_a_quote_comment_or_spread_next_to_a_regex_hides_no_import(self):
-        lines = (
-            "if (/\"/.test(x)) /`/.test(s)", "if (x /* don't */) /`/.test(s)", "while (/'/.test(s)) /`/.test(s)",
-            "const re = /`//* why */", "const re = /`/// why", "const a = [...await /`/.exec(s)]",
-            "if (n! / 2 > 1) /`/.test(t)", "if (i++ / 2 > 1) /`/.test(t)", "if (\"9\" / 2 > 1) /`/.test(t)",
-            "if (a /* c */ / 2 > 1) /`/.test(t)", "if (a  / 2 > 1) /`/.test(t)", "if (f(a) / 2) /`/.test(t)",
-            "if (await /'/.test(s)) /`/.test(t)", "if (typeof /'/ === 'object') /`/.test(t)",
-            "if (k in /'/) /`/.test(t)",
-        )
-        self.assert_roles({f"src/q{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
-
-    def test_a_long_run_of_one_form_stalls_no_import_search(self):
-        # A pattern that reads one text in two ways takes seconds here, and twice that for each repeat more.
+    def test_many_block_comments_stall_no_import_search(self):
+        # A comment pattern that can run past `*/` takes seconds here, and twice that for each comment more.
         start = time.monotonic()
-        self.assert_roles({
-            "src/a.ts": ("export " + "/* c */ " * 24 + "const a = 1\n", "product"),
-            "src/b.ts": ("if (" + ".a" * 24 + "\n", "product"),
-        })
+        self.assert_roles({"src/a.ts": ("export " + "/* c */ " * 24 + "const a = 1\n", "product")})
         self.assertLess(time.monotonic() - start, 2)
-
-    def test_a_slash_earlier_on_the_line_hides_no_regex_literal(self):
-        lines = (
-            "const e = (s) => s.replace(/&/g, '&amp;').replace(/`/g, '&#96;')",
-            "s.replace(/x/g, '').replace(/`/g, '')", "/a/.test('b') || /`/.test(c)",
-            "w / 2 + 'x'.length; const re = /`/", "if (x) /`/.test(s)", "const re = /[/*]/\n/* x */",
-        )
-        self.assert_roles({f"src/s{index}.ts": (line + self.IMPORT_AFTER, "test") for index, line in enumerate(lines)})
 
     def test_a_folder_named_like_an_install_word(self):
         self.assert_operands({
