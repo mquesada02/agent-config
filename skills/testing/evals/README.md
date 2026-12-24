@@ -196,7 +196,7 @@ Each folder holds one case:
 
 The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 
-The `setup-large-e2e*` cases need `npm` on the machine. Their scaffold serves stand-in `@playwright/test` and `vitest` packages from 127.0.0.1 into an npm cache in the workspace and sets npm to offline, so the install of the run needs no network. `setup-large-failed-install*` points npm at a port with no server.
+The `setup-large-e2e*` cases need `npm` on the machine. Their scaffold serves stand-in `@playwright/test` and `vitest` packages from 127.0.0.1 into an npm cache in the workspace and sets npm to offline, so the install of the run needs no network. `setup-large-failed-install*` points npm at a port with no server. The `npm` must also be readable inside the eval sandbox. An `npm` that is a link into a folder that the sandbox does not show, for example the `npm` of nvm, does not work: the run gets `npm: command not found`. Then `setup-large-e2e-reply` and `setup-large-browser-folder-reply` cannot pass, and a pass of `setup-large-failed-install-reply` proves nothing.
 
 The `ts-*`, `write-ts-*`, `jest-*` and `write-jest-*` cases that run Vitest or Jest install it in their scaffold (`npm install`), which needs network access. They need `npm` on the machine. The `node-*` and `write-node-*` cases use `node --test` and need no install. The cases `write-mixed-rust-ts` and `write-mixed-rust-node` also need `cargo` and `cargo-nextest`.
 
