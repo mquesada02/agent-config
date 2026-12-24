@@ -44,7 +44,7 @@ Review never starts a service. It never runs a "test that review does not run" (
 6. When the status after the run differs from the status before it, a runner wrote a file. Remove nothing, discard the durations of that run, and make the `RUN-04` entry of note line (e) say `the run wrote files, left in place: <paths>`. A rewrite of a file that was already modified or untracked does not show in the status.
 7. Compare the duration of each in-scope sized test case with the limit of its size. A finding needs a duration strictly over the limit. Skip a large or unsized test case and a test case that has no duration. A run that ends with failing tests still gives durations.
 
-`RUN-04` is not checked, and note line (e) says why, when: there are no sizes; no test command is known; the command is a watch command; the command includes an update mode; the run lasts more than 10 minutes; the run wrote files; `git status --porcelain` fails (the folder is not a git repository); or no in-scope sized test case has a duration (this reason covers a command that cannot start; it states the exit code).
+`RUN-04` is not checked, and note line (e) says why, when: there are no sizes; no test command is known; the command is a watch command; the command includes an update mode; the command runs a large test or needs a service; the run lasts more than 10 minutes; the run wrote files; `git status --porcelain` fails (the folder is not a git repository); or no in-scope sized test case has a duration (this reason covers a command that cannot start; it states the exit code).
 
 ## Report contract
 
