@@ -89,7 +89,7 @@ A **re-run** builds a numbered table with the columns `# | Key | Recorded | Dete
 - The recorded value differs (JSON equality) from a detected value whose status is `detected`.
 - The recorded file lacks the key, and detection has a value whose status is `detected` or `default`.
 
-A detected language that the recorded `[[languages]]` does not list gets one **language row**. Its key is `languages.<name>`, its Recorded cell is empty and its Detected cell is the name and the root. It gets no key row. The `root` of a recorded group of an added kind is not offered as a language. Its approval adds the `[[languages]]` table and the per-language tables of that language (see rule (f) of step 5).
+A detected language that the recorded `[[languages]]` does not list gets one **language row**. Its key is `languages.<name>`, its Recorded cell is empty and its Detected cell is the name and the root. It gets no key row. The `root` of a recorded group of an added kind is not offered as a language. The approval of a language row adds the `[[languages]]` table and the per-language tables of that language (see rule (f) of step 5).
 
 The row order is fixed: the language rows first, in the order of `detected.languages`. Then the sections in the order `commands`, `runner`, `layout`, `libraries`, then the languages in the order of `detected.languages`, then the keys in the order of `detected.facts`.
 

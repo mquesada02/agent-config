@@ -51,7 +51,7 @@ python3 <skill folder>/scripts/intake.py <repo root> [file ...]
 
 It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has five keys:
 
-- `languages`: a list of `{name, root, manifest}` for `rust`, `typescript` and `python`. The `manifest` is `null` when the root holds none. The manifests of `python` are `pyproject.toml`, `setup.py` and `setup.cfg`. A folder of a browser tool is no TypeScript root (see below).
+- `languages`: a list of `{name, root, manifest}` for `rust`, `typescript` and `python`. The `manifest` is `null` when the root holds none. The manifests of `python` are `pyproject.toml`, `setup.py` and `setup.cfg`. A folder of a browser tool is no TypeScript root (see below). The manifest in the `root` of a recorded group of an added kind, other than the repo root, gives no language root.
 - `entries`: for each `[file ...]` argument, the language entry to load: `rust`, `typescript`, `python` or `general`. In a folder with manifests of two or more languages, the file extension decides. A path outside the repo root is a usage error (exit code 2).
 - `roles`: for each `[file ...]` argument, its role (see "File roles").
 - `facts`: for each listed language, the detected test facts. Each fact is `{value, status, source}`. The `status` is `detected`, `default` or `unknown`. The script always prints them. Use them when the rules file is missing or malformed.

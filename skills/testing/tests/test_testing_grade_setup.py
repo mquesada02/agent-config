@@ -369,6 +369,13 @@ class LargeGroupTest(GradeSetupCase):
                 self.repo.write(helper.doc(large_block(groups)))
                 self.assert_fail("settings", expect=expect, before_text=before)
 
+    def test_a_recorded_group_that_is_gone_or_doubled_fails_settings(self):
+        before = helper.doc(large_block(UNIT))
+        for groups in (SERVICE, UNIT + "\n" + UNIT):
+            with self.subTest(groups):
+                self.repo.write(helper.doc(large_block(groups)))
+                self.assert_fail("settings", expect={"set": {"groups.service.kind": "e2e-service"}}, before_text=before)
+
     def test_a_new_group_that_is_approved_by_its_name_passes(self):
         before = helper.doc(large_block(UNIT))
         self.repo.write(helper.doc(large_block(UNIT + "\n" + SERVICE)))

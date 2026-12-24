@@ -1,6 +1,6 @@
 # Large tests
 
-This file holds the tool facts and the how-to of the added kinds (`e2e-browser`, `e2e-service`, `contract` and `load`). [general.md](general.md) holds the kinds, the sizes, the default paths and the rule text. This file holds neither.
+This file holds the tool facts and the how-to of the added kinds (`e2e-browser`, `e2e-service`, `contract` and `load`). [general.md](general.md) holds the kinds, the sizes, the default paths and the rule text. This file holds neither: it names a default path only where a tool needs it.
 
 ## Tools
 
@@ -58,6 +58,7 @@ The browsers of Playwright are no package of the repo. Setup does not download t
 A new large test must not run with the default test command of its language.
 
 - Vitest and Jest collect `*.test.*` and `*.spec.*` files by default ([Vitest](https://vitest.dev/config/include), [Jest](https://jestjs.io/docs/configuration)). So they do not collect the TypeScript default paths, and the command does not change. A config of the repo that sets `include`, `testMatch` or `roots` can collect them: then the command leaves the folder out.
+- `node --test` with no file operand collects `*.test.*`, `*-test.*`, `*_test.*`, `test-*` and `test.*` files and the files in a folder `test` ([node](https://nodejs.org/api/test.html)). So it does not collect the TypeScript default paths, and the command does not change.
 - pytest collects `test_*.py` and `*_test.py` by default ([pytest](https://docs.pytest.org/en/stable/reference/reference.html)). So it collects the Python default paths of `e2e-browser`, `e2e-service` and `contract`, and not the k6 scripts of `load`. The changed command adds `--ignore=<folder>` for each folder of a large test ([pytest](https://docs.pytest.org/en/stable/example/pythoncollection.html)), for example `pytest --ignore=tests/e2e --ignore=tests/service`.
 - A medium `contract` test that needs a service (a provider outside its test process) is left out in the same way.
 - `unittest`: discovery enters a subfolder only when it holds `__init__.py` ([unittest](https://docs.python.org/3/library/unittest.html)). Setup adds no `__init__.py` in the folder of a large test, so `python -m unittest` does not run it, and the command does not change. When that folder already holds `__init__.py`, `unittest` has no option to leave it out: keep the command, and name the open step in the report: the default command still runs these tests, so remove `__init__.py` from that folder or move the tests. The same holds for a medium `contract` test that needs a service.
@@ -128,7 +129,7 @@ A run whose answers are mostly 4xx can pass. `fail-on` under `[warnings]` in `sc
 - **Command**: `oasdiff breaking --fail-on ERR origin/<default branch>:<document> <document>` ([git revisions](https://github.com/oasdiff/oasdiff/blob/main/docs/GIT-REVISION.md)). The flag is needed: without it the exit code does not show a breaking change ([breaking changes](https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md)).
 - **Selects files**: none: the two operands are documents.
 - **Named files**: none: there is no test file.
-- **2 workers**: none: it has no worker flag.
+- **2 workers**: none: it has no worker flag ([oasdiff](https://github.com/oasdiff/oasdiff)).
 - **Free port**: none: it needs no service.
 - **Executed test**: exit code 0 with no breaking change, 1 with one ([breaking changes](https://github.com/oasdiff/oasdiff/blob/main/docs/BREAKING-CHANGES.md)).
 - **Collects**: no test files.
@@ -136,9 +137,9 @@ A run whose answers are mostly 4xx can pass. `fail-on` under `[warnings]` in `sc
 ## k6
 
 - **Command**: `k6 run`, recorded with no script ([running](https://grafana.com/docs/k6/latest/get-started/running-k6/)).
-- **Selects files**: k6 takes one script and collects no files. So a group command with no script (`k6 run`, with or without flags) selects each file at the recorded `load` pattern, else at the default path `tests/load/<stem>.js`. With a script, it selects each script in the folder of that script and below.
+- **Selects files**: k6 takes one script and collects no files ([running](https://grafana.com/docs/k6/latest/get-started/running-k6/)). So a group command with no script (`k6 run`, with or without flags) selects each file at the recorded `load` pattern, else at the default path `tests/load/<stem>.js`. With a script, it selects each script in the folder of that script and below.
 - **Named files**: one script in the command, in place of a recorded one. Each script is one run.
-- **2 workers**: none: k6 has no worker flag.
+- **2 workers**: none: k6 has no worker flag ([options](https://grafana.com/docs/k6/latest/using-k6/k6-options/reference/)).
 - **Free port**: the script reads the address of the service from `__ENV`, set with `-e NAME=value` ([variables](https://grafana.com/docs/k6/latest/using-k6/environment-variables/)).
 - **Executed test**: the summary shows at least one iteration ([summary](https://grafana.com/docs/k6/latest/results-output/end-of-test/)). A crossed threshold gives a non-zero exit code ([thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)).
 - **Collects**: no files; the command names the script.
