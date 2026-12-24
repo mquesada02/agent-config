@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import time
 import unittest
 
 import helper_testing_rules as helper
@@ -374,19 +375,120 @@ class RoleTest(Base):
             "./run-tests.sh web": [],
             "npm run service -- src/service": ["src/service"],
         }
-        for command, expected in operands.items():
-            with self.subTest(command=command):
-                self.assertEqual(intake.path_operands(command), expected)
+        self.assert_operands(operands)
 
     def test_a_string_that_holds_an_import_is_no_import(self):
         self.assert_roles({
             "src/gen.ts": ("export const a = \"import { test } from '@playwright/test'\"\n", "product"),
             "src/tpl.ts": ("export const b = `\nimport http from 'k6/http'\n`\n", "product"),
             "src/doc.py": ('TEXT = """\nimport locust\n"""\n', "product"),
+            "src/div.ts": ("const q = a / b // moved from 'k6'\n", "product"),
             "e2e/after.ts": ("const u = '//x'\nimport { test } from '@playwright/test'\n", "test"),
             "e2e/a.mts": ("import { test } from '@playwright/test'\n", "test"),
             "e2e/b.cts": ("const c = require('cypress')\n", "test"),
             "e2e/c.jsx": ("import http from 'k6/http'\n", "test"),
+        })
+
+    def assert_operands(self, expected):
+        for command, operands in expected.items():
+            with self.subTest(command=command):
+                self.assertEqual(intake.path_operands(command), operands)
+
+    def test_a_cd_in_a_subshell_ends_at_its_closing_parenthesis(self):
+        self.assert_operands({
+            "(cd web && npx vitest run src) && npx vitest run tests": ["web/src", "tests"],
+            "((cd web) && npx vitest run a)&&npx vitest run b": ["a", "b"],
+            "cd web && (npx vitest run a) && npx vitest run b": ["web/a", "web/b"],
+            "(cd web && case $1 in e2e) npx playwright test e2e;; esac)": ["web/e2e"],
+            "case $1 in a) (cd web && npx vitest run a) && npx vitest run b;; esac": ["web/a", "b"],
+            "(cd web && pytest -k \")\" tests)": ["web/tests"],
+            "(cd web && if true; then case $1 in a) npx vitest run a;; esac; fi) && npx vitest run b": ["web/a", "b"],
+            "(cd web && for s in x; do case $s in a) npx vitest run a;; esac; done)": ["web/a"],
+            "(cd web && { case $1 in a) npx vitest run a;; esac; })": ["web/a"],
+            "(cd web && ! case $1 in a) npx vitest run a;; esac)": ["web/a"],
+        })
+
+    def test_the_words_of_an_install_command_are_no_operands(self):
+        self.assert_operands({
+            "npm install vitest lodash && npx vitest run tests": ["tests"],
+            "pip install pytest requests && pytest tests": ["tests"],
+            "npm --prefix web isntall vitest lodash": [],
+            "pnpm add -D vitest lodash && pnpm i jest lodash": [],
+            "yarn add vitest lodash && yarn workspace web add jest lodash": [],
+            "bun a vitest lodash && bun i jest lodash": [],
+            "uv add pytest requests && uv pip install pytest requests": [],
+            "python -m pip install pytest requests && poetry add pytest requests": [],
+            "npm run i -- tests": ["tests"],
+        })
+
+    def test_an_empty_quoted_word_ends_no_command(self):
+        self.assert_operands({"pytest '' tests": ["tests"], "pytest -k '' tests/unit": ["tests/unit"]})
+
+    def test_the_source_files_of_a_related_run_are_no_operands(self):
+        self.assert_operands({
+            "npx vitest related src/a.ts --run": [],
+            "npx jest --findRelatedTests src/a.ts": [],
+            "pytest related": ["related"],
+        })
+        text = group(kind="e2e-browser", command="npx jest --findRelatedTests src/a.ts")
+        self.assert_roles({"src/a.ts": ("", "product")}, replace={"groups": text})
+
+    def test_pushd_and_a_folder_flag_move_the_operands(self):
+        self.assert_operands({
+            "pushd web && npx vitest run src && popd": ["web/src"],
+            "npm --prefix web test -- src": ["web/src"],
+            "npm test --prefix=web -- src": ["web/src"],
+            "pnpm -C web exec vitest run src": ["web/src"],
+            "pnpm --dir=web exec vitest run src": ["web/src"],
+            "yarn --cwd web vitest run src": ["web/src"],
+            "pushd web && popd && npx vitest run src": ["src"],
+            "npm --prefix web test -- a && npx vitest run b": ["web/a", "b"],
+            "npx vitest run --dir web src": ["src"],
+            "pushd web 2>/dev/null && npx vitest run src; popd 2>&1; npx vitest run t": ["web/src", "t"],
+        })
+
+    def test_a_type_only_import_gives_no_role(self):
+        module = "'@playwright/test'\n"
+        self.assert_roles({
+            "src/a.ts": ("import type { Page } from " + module, "product"),
+            "src/b.ts": ("import type {\n  Page,\n} from " + module, "product"),
+            "src/c.ts": ("import type * as pw from " + module, "product"),
+            "src/d.ts": ("import type Page from " + module, "product"),
+            "src/e.ts": ("export type { Page } from " + module, "product"),
+            "src/f.ts": ("import { type Page, test } from " + module, "test"),
+            "src/g.ts": ("import type { Page } from " + module + "import { test } from " + module, "test"),
+            "src/h.ts": ("import type from 'k6'\n", "test"),
+            "src/i.ts": ("import type /* c */ { Page } from " + module, "product"),
+            "src/j.ts": ("import type {\n  Page, // {page}\n} // from\nfrom " + module, "product"),
+        })
+
+    def test_many_block_comments_stall_no_import_search(self):
+        # A comment pattern that can run past `*/` takes seconds here, and twice that for each comment more.
+        start = time.monotonic()
+        self.assert_roles({"src/a.ts": ("export " + "/* c */ " * 24 + "const a = 1\n", "product")})
+        self.assertLess(time.monotonic() - start, 2)
+
+    def test_a_folder_named_like_an_install_word(self):
+        self.assert_operands({
+            "pnpm -C packages/add exec vitest run src": ["packages/add/src"],
+            "npm --prefix packages/install test -- src": ["packages/install/src"],
+            "yarn --cwd=apps/add vitest run src": ["apps/add/src"],
+            "pnpm --filter ./packages/add exec vitest run src": ["src"],
+            "pnpm --filter add exec vitest run src": ["src"],
+            "npm --workspace=packages/install test -- src": ["src"],
+            "npm -w packages/add test -- src": ["src"],
+            "yarn workspace @acme/add vitest run src": ["src"],
+            "pnpm --filter @acme/i test -- src": ["src"],
+            "bun --cwd packages/add vitest run src": ["src"],
+            "pnpm -w add vitest lodash": [],
+        })
+
+    def test_related_counts_only_as_the_vitest_subcommand(self):
+        self.assert_operands({
+            "npx vitest run -t related tests/unit": ["tests/unit"],
+            "npx vitest run --project related tests": ["tests"],
+            "npx vitest run related": ["related"],
+            "npx vitest --root web related src/a.ts": [],
         })
 
     def test_a_locust_import_after_another_statement(self):
