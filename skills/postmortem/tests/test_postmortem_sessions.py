@@ -2,7 +2,7 @@
 import json
 import os
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from helper_postmortem import CALLER, OTHER_PAIR, PostmortemCase, ago, date_ago, pr_link, process_start, row
 
@@ -236,6 +236,35 @@ class UsedRowsTest(MembershipCase):
         self.assertEqual(list(entries), ["one"])
         midnight = datetime.strptime(date_ago(30), "%Y-%m-%d").astimezone()
         self.assertEqual(datetime.fromisoformat(entries["one"]["from"].replace("Z", "+00:00")), midnight)
+
+    def test_a_row_at_the_from_time_is_not_used(self):
+        # The from time of a read session is the time of its last read row, so that row must not count again.
+        stored, marker = ago(3), ago(10)
+        self.session("by-state", [row(self.main, days=5), {**row(), "timestamp": stored}])
+        self.session("by-marker", [{**row(self.main), "timestamp": marker}])
+        self.state(marker=marker, sessions={"by-state": {"from": stored}})
+        self.assertEqual(self.collect(since=None)["sessions"]["read"], [])
+
+    def test_the_range_ends_when_collect_started(self):
+        self.session("one", [row(self.main, days=2), row(days=-1)])
+        self.session("later", [row(self.main, days=-1)])
+        self.state(marker=ago(10))
+        before = datetime.now(timezone.utc) - timedelta(seconds=1)
+        data = self.collect(since=None)
+        self.assertEqual(data["range"]["from"], ago(10))
+        ended = datetime.fromisoformat(data["range"]["to"].replace("Z", "+00:00"))
+        self.assertTrue(before <= ended <= datetime.now(timezone.utc))
+        self.assertEqual(self.entries(data)["one"]["last"], ago(2))
+        self.assertEqual(list(self.entries(data)), ["one"])
+
+    def test_a_parent_added_in_a_later_run_leaves_the_rows_before_the_marker_unread(self):
+        parent = os.path.join(self.root, "old", "widget-main")
+        self.session("before", [row(os.path.join(parent, "a"), days=12)])
+        self.session("across", [row(os.path.join(parent, "b"), days=12), row(days=2)])
+        self.state(marker=ago(10))
+        entries = self.entries(self.collect("--worktree-parent", parent, since=None))
+        self.assertEqual(list(entries), ["across"])
+        self.assertEqual(entries["across"]["from"], ago(10))
 
     def test_a_skipped_session_keeps_the_from_time_of_this_run(self):
         self.session("one", [row(self.main, days=2)])

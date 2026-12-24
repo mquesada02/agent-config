@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import unittest
 from datetime import datetime
 
@@ -114,6 +115,17 @@ class RefusalTest(PostmortemCase):
                 self.addCleanup(lambda link=path: os.path.islink(link) and os.unlink(link))
                 self.refused("cannot be read", "--out", self.out_folder(), "--since", date_ago(2))
                 os.unlink(path)
+
+    def test_the_state_folder_of_a_path_with_dots_spaces_and_underscores(self):
+        main = os.path.join(self.root, "repos", ".dot widget_v1.2")
+        self.init_repo(main)
+        folder = re.sub(r"[/. _]", "-", main.replace(self.root, "ROOT")).replace("ROOT", re.sub(r"[^A-Za-z0-9]", "-", self.root))
+        self.assertTrue(folder.endswith("-repos--dot-widget-v1-2"), folder)
+        state = {"marker": ago(3), "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None}
+        self.write(os.path.join(self.config, "projects", folder, "postmortem", "state.json"), json.dumps(state))
+        result = self.script("status", "--repo", main)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["marker"], ago(3))
 
     def test_a_path_outside_a_git_repo(self):
         for command in (("status",), ("collect", "--out", self.out_folder(), "--since", date_ago(2))):
@@ -247,6 +259,18 @@ class LocalOnlyTest(PostmortemCase):
         sources = {entry["source"] for entry in data["unavailable"]}
         self.assertEqual(sources, {"pull requests", "audit records", "ledgers"})
         self.assertIsNotNone(data["export"])
+
+    def test_the_ledgers_are_still_read(self):
+        origin = "local-only\0" + os.path.realpath(os.path.join(self.main, ".git"))
+        folder = os.path.join(self.tmp, "claude-workflow-audit")
+        os.makedirs(folder, mode=0o700)
+        name = hashlib.sha256(f"{origin}\nfeat/a".encode()).hexdigest()
+        event = {"kind": "link", "time": ago(1), "source": "feat/linked-source", "ticket": "T-1"}
+        os.chmod(self.write(os.path.join(folder, f"ledger-{name}.jsonl"), json.dumps(event) + "\n"), 0o600)
+        self.session("one", [row(self.main, branch="feat/a")])
+        data = self.collect()
+        self.assertEqual(data["export"]["branches"]["feat/a"]["events"][0]["source"], "feat/linked-source")
+        self.assertEqual({entry["source"] for entry in data["unavailable"]}, {"pull requests", "audit records"})
 
     def test_a_pr_link_row_names_another_repo(self):
         self.session("one", [row(os.path.join(self.main, "gone")), pr_link()])
