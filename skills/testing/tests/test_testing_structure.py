@@ -710,7 +710,8 @@ class LargeModuleTest(unittest.TestCase):
         fix = read(REVIEW_MD)
         for part in ("When a group of the kind cannot be read, it may select the file",
                      "with the command of the first such group",
-                     "A command that still selects a test that review does not run"):
+                     "A command that still selects a test that review does not run",
+                     "is not run either. The result of its files is the second one above"):
             with self.subTest(part):
                 self.assertIn(part, fix)
         self.assertIn("use the group with the smallest size, then the first one in the rules file",
