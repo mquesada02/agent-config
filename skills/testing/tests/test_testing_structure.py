@@ -12,7 +12,7 @@ import helper_testing_rules as helper
 
 SKILL_MD = os.path.join(helper.SKILL, "SKILL.md")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-ID = re.compile(r"^(ASSERT|RUN|PAR|DBL|GRP|RS|TS)-\d{2}$")
+ID = re.compile(r"^(ASSERT|RUN|PAR|DBL|GRP|RS|TS|LRG)-\d{2}$")
 SEVERITIES = ("critical", "required", "suggestion")
 TEST_FILE_NAMES = re.compile(r"^(test_testing_|helper_testing_|grade_testing_).+\.py$")
 
@@ -110,9 +110,13 @@ ROUTER_MARKERS = ("Scope", "Intake", "General", "Entries", "Review")
 RULE_TEXT_IDS = (
     "ASSERT-01", "ASSERT-02", "ASSERT-03", "RUN-01",
     "RUN-02", "RUN-03", "RUN-04", "RUN-05", "PAR-01", "PAR-02", "GRP-01", "DBL-01", "RS-01", "TS-01",
+    "LRG-01", "LRG-02",
 )
-RUST_RULE_IDS = tuple(rule_id for rule_id in RULE_TEXT_IDS if rule_id != "TS-01")
-TS_RULE_IDS = tuple(rule_id for rule_id in RULE_TEXT_IDS if rule_id != "RS-01")
+# The how-to of these ids is in large.md, for every language, so no entry has a subsection for them.
+LARGE_RULE_IDS = ("LRG-01", "LRG-02")
+ENTRY_RULE_IDS = tuple(rule_id for rule_id in RULE_TEXT_IDS if rule_id not in LARGE_RULE_IDS)
+RUST_RULE_IDS = tuple(rule_id for rule_id in ENTRY_RULE_IDS if rule_id != "TS-01")
+TS_RULE_IDS = tuple(rule_id for rule_id in ENTRY_RULE_IDS if rule_id != "RS-01")
 RULE_LABELS = ("**Finding when**", "**Not a finding when**", "**Fix**")
 CASE_ENTRIES = ("case.yaml", "expect.json", "prompt.md", "scaffold.sh", "repo", "graders")
 
@@ -673,8 +677,44 @@ class LargeModuleTest(unittest.TestCase):
 
     def test_large_md_holds_no_severity_and_no_rule_line(self):
         text = read(LARGE_MD)
-        self.assertEqual(ANY_ID.findall(text), [])
+        self.assertEqual(sorted(set(ANY_ID.findall(text)) - set(LARGE_RULE_IDS) - {"ASSERT-01"}), [])
         self.assertEqual([line for line in text.splitlines() if SEVERITY_WORDS.search(line)], [])
+        self.assertEqual(entry_violations(text), [])
+
+    def test_large_md_holds_the_how_to_of_each_lrg_id(self):
+        how_to = section(read(LARGE_MD), "## Review how-to")
+        for rule_id in LARGE_RULE_IDS:
+            with self.subTest(rule_id):
+                self.assertIn("**How to check**", subsection(how_to, f"### {rule_id}"))
+
+    def test_the_lrg_ids_have_the_area_and_severity_of_the_spec(self):
+        catalogue = ast.literal_eval(catalog_node())
+        self.assertEqual({rule_id: severity for rule_id, severity in catalogue.items()
+                          if rule_id.startswith("LRG-")}, {"LRG-01": "required", "LRG-02": "critical"})
+
+    def test_the_narrowed_run_for_each_group_is_in_the_general_file(self):
+        body = subsection(section(read(GENERAL_MD), "## Added kinds"), "### Command for a file of an added kind")
+        for part in ("Narrow the command to the files of the run", "use 2 workers", "one run for each group",
+                     "counts only for the files of that run"):
+            with self.subTest(part):
+                self.assertIn(part, body)
+
+    def test_review_md_names_the_ids_of_an_added_kind_and_the_results_after_a_fix(self):
+        text = read(REVIEW_MD)
+        ids = next(line for line in section(text, "## Files of an added kind") if "check only" in line)
+        self.assertEqual(ANY_ID.findall(ids.split("For a medium")[0]),
+                         ["ASSERT-01", "ASSERT-02", "ASSERT-03", "RUN-01", "RUN-02", "RUN-05", "PAR-01", "PAR-02",
+                          "GRP-01", "LRG-01", "LRG-02"])
+        for part in ("`not run (no group for kind <kind>)`", "`not run (large test or service needed)`",
+                     "`RUN-04 (files not run: <paths>)`", "`RUN-04 (command runs a large test or needs a service)`",
+                     "`LRG-01 (<command name> selection unreadable)`", "never starts a service"):
+            with self.subTest(part):
+                self.assertIn(part, text)
+
+    def test_general_md_gives_the_playwright_retries_and_the_k6_sleep(self):
+        rules = section(read(GENERAL_MD), "## Rules")
+        self.assertIn("failOnFlakyTests", subsection(rules, "### RUN-01"))
+        self.assertIn("k6 `sleep`", subsection(rules, "### RUN-02"))
 
     def test_each_covered_tool_has_the_seven_facts(self):
         text = read(LARGE_MD)
@@ -687,7 +727,7 @@ class LargeModuleTest(unittest.TestCase):
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
 CASE_NAME_AREAS = {"assert": "ASSERT", "run": "RUN", "par": "PAR", "dbl": "DBL", "grp": "GRP", "rs": "RS",
-                   "ts": "TS", "jest": "TS", "node": "TS"}
+                   "lrg": "LRG", "ts": "TS", "jest": "TS", "node": "TS"}
 GRADER_PATTERN = re.compile(r"^pattern: '(.*)'$", re.MULTILINE)
 GRADER_FLAGS = re.compile(r"^flags: (\w+)$", re.MULTILINE)
 
@@ -778,7 +818,8 @@ class EvalCaseTest(unittest.TestCase):
                     self.assertIn(rule_id, with_text)
 
     def test_cases_without_a_fresh_report_have_no_result_line_grader(self):
-        for case in ("no-files-in-scope", "review-named-product", "approve-1", "approve-invalid"):
+        for case in ("no-files-in-scope", "review-named-product", "approve-1", "approve-invalid",
+                     "approve-large-not-run", "approve-no-group-for-kind"):
             with self.subTest(case):
                 self.assertFalse(os.path.exists(os.path.join(EVALS, case, "graders", "section-summary.md")))
 
@@ -1965,7 +2006,7 @@ class TypeScriptEntryTest(unittest.TestCase):
 
 
 PYTHON_ENTRY = os.path.join(ENTRIES, "python.md")
-PYTHON_RULE_IDS = tuple(rule_id for rule_id in RULE_TEXT_IDS if rule_id not in ("RS-01", "TS-01"))
+PYTHON_RULE_IDS = tuple(rule_id for rule_id in ENTRY_RULE_IDS if rule_id not in ("RS-01", "TS-01"))
 
 
 class PythonEntryTest(unittest.TestCase):

@@ -39,6 +39,7 @@ CATALOG = {
     "ASSERT-03": "critical",
     "RUN-01": "critical",
     "RS-01": "critical",
+    "LRG-02": "critical",
     "RUN-02": "required",
     "RUN-03": "required",
     "RUN-04": "required",
@@ -46,6 +47,7 @@ CATALOG = {
     "PAR-02": "required",
     "GRP-01": "required",
     "TS-01": "required",
+    "LRG-01": "required",
     "RUN-05": "suggestion",
     "DBL-01": "suggestion",
 }
