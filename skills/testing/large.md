@@ -57,8 +57,8 @@ The browsers of Playwright are no package of the repo. Setup does not download t
 
 A new large test must not run with the default test command of its language. For Vitest, Jest, `node --test` and pytest, check what the command collects. The command collects the new test when all of these are true for its exact path:
 
-1. The command reaches the path. Its path operands and file filters limit the files. `roots` of a Jest config limits them too. `testpaths` of pytest limits them only when the command has no path operand.
-2. The path fits a pattern: a glob operand of `node --test` replaces the default patterns, else a pattern of the repo config (for example `include`, `testMatch`, `testRegex` or `python_files`), else a default pattern below.
+1. The command reaches the path. Its path operands and file filters limit the files. `roots` of a Jest config limits them too ([Jest](https://jestjs.io/docs/configuration)). `test.dir` or `--dir` of Vitest limits them too ([Vitest](https://vitest.dev/config/dir)). `testpaths` of pytest limits them only when the command has no path operand ([pytest](https://docs.pytest.org/en/stable/reference/reference.html)).
+2. The path fits a pattern: a glob operand of `node --test` replaces the default patterns ([node](https://nodejs.org/api/test.html)), else a pattern of the repo config (for example `include`, `testMatch`, `testRegex` or `python_files`), else a default pattern below.
 3. No exclude setting of the repo config or of the command leaves the path out.
 
 When the command collects the new test, the changed command leaves the folder out. Else the command does not change.
