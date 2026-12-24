@@ -312,9 +312,8 @@ CONTRACT = (
 
 def large_block(groups, test="npx vitest run"):
     return ('[[languages]]\nname = "typescript"\nroot = "."\n\n'
-            f'[commands.typescript]\ntest = "{test}"\n\n{groups}\n[runner]\n[layout]\n[libraries]\n'
-            .replace("[runner]\n[layout]\n[libraries]\n",
-                     "[runner.typescript]\n[layout.typescript]\n[libraries.typescript]\n"))
+            f'[commands.typescript]\ntest = "{test}"\n\n{groups}\n'
+            '[runner.typescript]\n[layout.typescript]\n[libraries.typescript]\n')
 
 
 def group(name, kind, command, **keys):

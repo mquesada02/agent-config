@@ -1631,11 +1631,8 @@ def manifest_tools(folder, names):
         data = data or {}
         deps = rust_dependencies(data)
         found |= {RUST_TOOL_PACKAGES[name] for name in deps if name in RUST_TOOL_PACKAGES}
-    if (any(name in names for name in KIND["python"]) or any("requirements" in name for name in names)
-            or os.path.isdir(os.path.join(folder, "requirements"))):
-        deps, _ = python_dependencies(folder)
-        found |= {PYTHON_TOOL_PACKAGES[name] for name in deps if name in PYTHON_TOOL_PACKAGES}
-    return found
+    deps, _ = python_dependencies(folder)
+    return found | {PYTHON_TOOL_PACKAGES[name] for name in deps if name in PYTHON_TOOL_PACKAGES}
 
 
 def import_tools(path, extension):
@@ -1672,9 +1669,11 @@ def large_tools(repo, settings, patterns, operands, python_files):
             extension = posixpath.splitext(name)[1]
             if extension not in PRODUCT_EXTENSIONS:
                 continue
+            tools = import_tools(os.path.join(current, name), extension)
+            # Only a file that can add a tool needs its role.
             rel = "/".join([*parts_of(current, repo), name])
-            if role(repo, patterns, operands, python_files, rel) == "test":
-                found |= import_tools(os.path.join(current, name), extension)
+            if tools - found and role(repo, patterns, operands, python_files, rel) == "test":
+                found |= tools
     return {
         kind: sorted(tool for tool in found if TOOL_KINDS[tool] == kind) for kind in sorted(ADDED_KINDS)
     }
