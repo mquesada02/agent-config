@@ -25,6 +25,7 @@ ORCA = ("orca", "orca-ide", "orca-dev")
 NAMING_ONLY = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "man")  # a segment of one of these only names a command
 SEPARATORS = "();<>|&\n"
 HANDOVER = "Worker handover:"
+HEREDOC = re.compile(r"<<<|<<-?[ \t]*(?P<quote>['\"]?)(?P<word>[A-Za-z_]\w*)(?P=quote)")
 MAIL_NOTICES = re.compile(r"(?:\s*You have \d+ orchestration messages?\. Run `?(?:orca|orca-ide|orca-dev) orchestration check"
                           r"(?: --(?:run|terminal) [\w-]+)*`?\.)+\s*")
 RECOMMENDED = re.compile(r"\(recommended\)", re.IGNORECASE)
@@ -105,6 +106,7 @@ class Row:
         self.time = parse_time(data.get("timestamp"))
         self.type = data.get("type")
         message = data.get("message")
+        self.message_id = message.get("id") if isinstance(message, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
         self.blocks = [{"type": "text", "text": content}] if isinstance(content, str) else \
             [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
@@ -113,6 +115,7 @@ class Row:
         self.origin = (attachment if self.queued else data).get("origin")
         self.kind = self.origin.get("kind") if isinstance(self.origin, dict) else None
         self.results = [block for block in self.blocks if block.get("type") == "tool_result"] if self.type == "user" else []
+        self.answered = False  # a command row that the model replies to
 
     @property
     def text(self):
@@ -128,9 +131,16 @@ class Row:
         """A user row that no tool wrote."""
         return self.type == "user" and not self.results and self.data.get("isCompactSummary") is not True
 
+    def is_marked(self):
+        """An input that says who or what sent it."""
+        return self.is_input() and (self.origin is not None or self.data.get("promptSource") is not None)
+
+    def is_command(self):
+        """The row of a local command: a slash command or a `!` command."""
+        return self.is_input() and self.text.startswith(COMMAND_ROW_STARTS)
+
     def starts_turn(self):
-        return self.is_input() and (self.origin is not None or self.data.get("promptSource") is not None
-                                    or self.text.startswith(COMMAND_ROW_STARTS))
+        return self.answered if self.is_command() else self.is_marked()
 
 
 def block_text(content):
@@ -184,9 +194,49 @@ def normal_command(command):
     return " ".join(command.split()).removesuffix(FAILED_SUFFIX)
 
 
+def code_of(command):
+    """The command without its comments and heredoc bodies: their text runs nothing."""
+    text = command.replace("\\\n", " ")
+    found, ends, quote, index = [], [], None, 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and quote != "'":
+            found.append(text[index:index + 2])
+            index += 2
+            continue
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (index == 0 or text[index - 1] in " \t" + SEPARATORS):
+            end = text.find("\n", index)
+            index = len(text) if end < 0 else end
+            continue
+        elif char == "<" and (heredoc := HEREDOC.match(text, index)):
+            if heredoc.group("word"):  # not a here string
+                ends.append(heredoc.group("word"))
+            found.append(heredoc.group())
+            index = heredoc.end()
+            continue
+        elif char == "\n" and ends:
+            index += 1
+            for end in ends:
+                line = None
+                while index < len(text) and line != end:
+                    stop = text.find("\n", index)
+                    stop = len(text) if stop < 0 else stop
+                    line, index = text[index:stop].lstrip("\t"), stop + 1
+            ends = []
+            found.append("\n")
+            continue
+        found.append(char)
+        index += 1
+    return "".join(found)
+
+
 def segments(command):
     """The words of each simple command of a shell command."""
-    text = command.replace("\\\n", " ")
+    text = code_of(command)
     lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATORS)
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
@@ -216,7 +266,7 @@ def orchestration_calls(command):
     """(subcommand, the words after it) of each `orca orchestration` call of a command."""
     found = []
     for words in segments(command):
-        if os.path.basename(words[0]) in NAMING_ONLY or words[0].startswith("#"):
+        if os.path.basename(words[0]) in NAMING_ONLY:
             continue
         for index in range(len(words) - 2):
             if os.path.basename(words[index]) in ORCA and words[index + 1] == "orchestration":
@@ -243,6 +293,11 @@ def stops(command):
                 yield None
 
 
+def tag(text, name):
+    found = re.search(rf"<{name}>\s*(.*?)\s*</{name}>", text)
+    return found.group(1) if found else None
+
+
 # ---- one transcript ----
 
 Call = collections.namedtuple("Call", "row name input")
@@ -251,8 +306,8 @@ Call = collections.namedtuple("Call", "row name input")
 class Transcript:
     """The rows of one transcript, with its calls, their results and the times that count."""
 
-    def __init__(self, path, from_time, until, main, worker):
-        self.path, self.from_time, self.until, self.main, self.worker = path, from_time, until, main, worker
+    def __init__(self, path, from_time, until, main):
+        self.path, self.from_time, self.until, self.main, self.worker = path, from_time, until, main, False
         self.rows = load(path)
         self.calls, self.results, self.notices = {}, {}, {}
         for index, row in enumerate(self.rows):
@@ -264,9 +319,24 @@ class Transcript:
                 if isinstance(block.get("tool_use_id"), str):
                     self.results.setdefault(block["tool_use_id"], (index, block))
             if row.kind == "task-notification" or (row.queued and row.data["attachment"].get("commandMode") == "task-notification"):
-                call_id = re.search(r"<tool-use-id>\s*(.*?)\s*</tool-use-id>", row.text)
-                if call_id:
-                    self.notices.setdefault(call_id.group(1), index)
+                for chunk in row.text.split("<task-notification>")[1:]:  # one row can hold several notices
+                    call_id = tag(chunk, "tool-use-id")
+                    if call_id:
+                        self.notices.setdefault(call_id, (index, tag(chunk, "status"), tag(chunk, "output-file")))
+        for index, row in enumerate(self.rows):
+            if row.is_command():
+                row.answered = self.has_reply(index)
+
+    def has_reply(self, index):
+        """True when the model replies to the command row at `index` before the next input."""
+        for row in self.rows[index + 1:]:
+            if row.type == "assistant":
+                message = row.data.get("message")
+                if not isinstance(message, dict) or message.get("model") != "<synthetic>":
+                    return True
+            elif row.is_marked() or row.is_command():
+                return False
+        return False
 
     def used(self, index):
         time = self.rows[index].time
@@ -286,7 +356,8 @@ class Transcript:
         found = self.results.get(call_id)
         if found is None or "backgroundTaskId" not in self.data(found[0]):
             return None
-        return self.notices.get(call_id)
+        notice = self.notices.get(call_id)
+        return None if notice is None else notice[0]
 
     def failure(self, call_id):
         """(the row that shows the failure of a Bash call, or None) and (the row that shows that its result is unknown, or None)."""
@@ -300,18 +371,15 @@ class Transcript:
             return index, None
         data = self.data(index)
         if "backgroundTaskId" in data:
-            end = self.notices.get(call_id)
-            if end is None:
+            if call_id not in self.notices:
                 return None, None
-            text = self.rows[end].text
-            status = re.search(r"<status>\s*(.*?)\s*</status>", text)
-            if status and status.group(1) == "failed":
+            end, status, path = self.notices[call_id]
+            if status == "failed":
                 return end, None
             if self.calls[call_id].input.get("run_in_background") is True:
                 return None, None
             # A call that moved to the background keeps the suffix of the redaction hook, so its exit code is 0.
-            path = re.search(r"<output-file>\s*(.*?)\s*</output-file>", text)
-            output, index = data.get("backgroundOutputPath") or (path and path.group(1)), end
+            output, index = data.get("backgroundOutputPath") or path, end
         else:
             output = data.get("persistedOutputPath")
         if isinstance(output, str) and output:
@@ -330,26 +398,30 @@ class Session:
     def __init__(self, entry, until, facts):
         self.id, self.facts = entry["id"], facts
         from_time = parse_time(entry["from"])
-        main = load(entry["files"][0]) if entry["files"] else []
-        # A worker session has an input that holds all markers (spec 6.10). Only a real input counts: a report or a notice that quotes
-        # them has another origin.
-        worker = bool(facts.markers) and any(
-            row.is_input() and row.data.get("isMeta") is not True and row.kind in (None, "human")
-            and all(marker in row.text for marker in facts.markers) for row in main)
-        self.transcripts = [Transcript(path, from_time, until, number == 0, worker) for number, path in enumerate(entry["files"])]
         self.events, self.unknown, self.handovers = [], 0, []
-        self.waiting = []
-        for transcript in self.transcripts:
+        waiting, worker = [], False
+        for number, path in enumerate(entry["files"]):  # one at a time: a transcript can be large
+            transcript = Transcript(path, from_time, until, number == 0)
+            if number == 0:
+                # A worker session has an input that holds all markers (spec 6.10). Only a real input counts: a report or a notice
+                # that quotes them has another origin.
+                worker = bool(facts.markers) and any(
+                    row.is_input() and row.data.get("isMeta") is not True and row.kind in (None, "human")
+                    and all(marker in row.text for marker in facts.markers) for row in transcript.rows)
+            transcript.worker = worker
             transcript.waiting = self.waits_for_owner(transcript)
-            self.waiting += transcript.waiting
-        self.waiting = merged(self.waiting)
-        for transcript in self.transcripts:
+            waiting += transcript.waiting
             transcript.counted = self.counted(transcript)
             self.handovers += [(row.time, row.handover) for row in transcript.rows if row.time and row.handover]
             self.denied_calls(transcript)
             self.repeated_commands(transcript)
             self.stopped_workers(transcript)
             self.owner_inputs(transcript)
+        self.waiting = merged(waiting)
+        for event in self.events:  # the wait for the owner can be in another transcript of the session
+            own = event.pop("background", None)
+            if own:
+                event["spans"] = merged(event["spans"] + without(own, self.waiting))
 
     # ---- time ----
 
@@ -424,7 +496,9 @@ class Session:
             call = transcript.calls.get(call_id)
             if "toolDenialKind" not in data or data["toolDenialKind"] in NO_CALL_DENIED or not transcript.used(index):
                 continue
-            reply = next((row for row in transcript.rows[index + 1:] if row.type == "assistant" and row.time), None)
+            made = None if call is None else transcript.rows[call.row].message_id
+            reply = next((row for row in transcript.rows[index + 1:] if row.type == "assistant" and row.time
+                          and (made is None or row.message_id != made)), None)
             spans = None
             if reply is not None and reply.time <= transcript.until:
                 spans = clipped(transcript.counted, transcript.time(index if call is None else call.row), reply.time)
@@ -447,12 +521,16 @@ class Session:
             last = max(index for index, _ in found)
             start = min(transcript.time(transcript.calls[call_id].row) for _, call_id in found)
             spans = clipped(transcript.counted, start, transcript.time(last))
+            written = next(transcript.calls[call_id].input["command"] for index, call_id in found if index == last)
+            own = []  # a background command has its own duration (spec 6.7, B19)
             for _, call_id in found:
                 end = transcript.background_end(call_id)
-                if end is not None:  # a background command has its own duration (spec 6.7, B19)
-                    own = [(transcript.time(transcript.calls[call_id].row), transcript.time(end))]
-                    spans += without(own, self.waiting + (transcript.idle if is_wait(command) else []))
-            self.add("command-repeated", transcript, last, command, merged(spans))
+                if end is not None:
+                    own.append((transcript.time(transcript.calls[call_id].row), transcript.time(end)))
+            if is_wait(written):
+                own = without(own, transcript.idle)
+            label = written.strip().removesuffix(FAILED_SUFFIX)
+            self.add("command-repeated", transcript, last, label, spans)["background"] = own
 
     def stopped_workers(self, transcript):
         for call_id, call in transcript.calls.items():
@@ -521,8 +599,21 @@ def not_recommended(questions, answers):
 
 # ---- samples and batches ----
 
-def value_text(value):
-    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+def masked(value):
+    """The value with each text in it masked alone."""
+    if isinstance(value, str):
+        return redact(value)
+    if isinstance(value, list):
+        return [masked(item) for item in value]
+    if isinstance(value, dict):
+        return {key: masked(item) for key, item in value.items()}
+    return value
+
+
+def field_text(key, value):
+    """One field of a tool input. A text is masked alone, then with its key: a rule can need the start of the text or the key."""
+    value = masked(value)
+    return redact(f"{key}: {value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)}")
 
 
 def row_parts(row):
@@ -536,7 +627,7 @@ def row_parts(row):
         elif block.get("type") == "tool_use":
             tool_input = block.get("input")
             fields = tool_input.items() if isinstance(tool_input, dict) else []
-            parts.append("\n".join([f"call {block.get('name')}"] + [redact(f"{key}: {value_text(value)}") for key, value in fields]))
+            parts.append("\n".join([f"call {block.get('name')}"] + [field_text(key, value) for key, value in fields]))
         elif block.get("type") == "tool_result":
             parts.append("result " + redact(block_text(block.get("content"))))
     return parts

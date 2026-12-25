@@ -532,6 +532,130 @@ class EdgeInputTest(EventCase):
         self.assertEqual(self.snapshot(), before)
 
 
+def of_message(row, message_id):
+    row["message"]["id"] = message_id
+    return row
+
+
+class ReviewFindingTest(EventCase):
+    """One test or more for each confirmed finding of review round 1."""
+
+    def stopped(self, command):
+        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
+
+    def test_a_trailing_comment_is_no_call(self):
+        self.assertEqual(self.stopped("ls  # then orca orchestration worker-stop --dispatch ctx_1"), [])
+        self.assertEqual(self.stopped("ls;# orca orchestration worker-stop --dispatch ctx_1\nls"), [])
+        self.assertEqual(len(self.stopped("orca orchestration send --type escalation --subject '#5 is blocked' # why")), 1)
+        self.assertEqual(len(self.stopped("echo a#b\norca orchestration worker-stop --dispatch ctx_1")), 1)
+
+    def test_a_heredoc_body_is_no_call(self):
+        call = "orca-ide orchestration send --type escalation --subject x"
+        for start, end in (("<<EOF", "EOF"), ("<<'EOF'", "EOF"), ('<< "END"', "END"), ("<<-EOF", "\tEOF")):
+            with self.subTest(start):
+                self.assertEqual(self.stopped(f"cat > b.md {start}\nit's text\n{call}\n{end}"), [])
+                self.assertEqual(len(self.stopped(f"cat > b.md {start}\n{call}\n{end}\n{call}")), 1)
+        self.assertEqual(len(self.stopped(f"wc <<< EOF\n{call}")), 1)
+
+    def test_every_notice_of_one_row_is_read(self):
+        rows = [typed(0, "go")]
+        for number in range(3):
+            start = 100 * number + 10
+            rows += [bash(start, f"c{number}", "make build", run_in_background=True), started(start + 1, f"c{number}")]
+        both = lambda number: notice_text(f"other{number}") + "\n" + notice_text(f"c{number}", status="failed", code=1)
+        rows += [typed(400 + number, both(number), origin="task-notification") for number in range(3)]
+        self.only(self.run_events(rows), "command-repeated")
+
+    def test_one_transcript_at_a_time_is_in_memory(self):
+        line = json.dumps({"type": "assistant", "timestamp": at(0), "cwd": self.main, "message": {"role": "assistant", "content": []}})
+        for number in range(12):
+            self.session(f"s{number}", [line] * 25000)
+        limit = 400 * 1024 * 1024
+        done = subprocess.run([sys.executable, "-I", SCRIPT, "collect", "--repo", self.main, "--out", self.out_folder(), "--since",
+                               date_ago(30)], env=self.env, capture_output=True, text=True, timeout=120,
+                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (limit, limit)))
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+
+    def test_a_secret_inside_a_value_of_a_tool_input_is_masked(self):
+        secret = "zqxjkvwpmf"
+        for tool_input in ({"content": f"password:\n  {secret}"}, {"edits": [{"new_string": f"password: {secret}"}]},
+                           {"edits": [{"password": secret}]}, {"password": secret}):
+            with self.subTest(tool_input):
+                self.run_events([typed(0, "go", origin="peer"), use(10, "c1", "Write", tool_input), denied(20, "c1", "permission-rule")])
+                self.assertNotIn(secret, self.batches())
+
+    def test_a_secret_of_a_repeated_command_on_two_lines_is_masked(self):
+        secret = "zqxjkvwpmf"
+        rows = [typed(0, "go", origin="peer")]
+        for number in range(3):
+            rows += [bash(10 + number * 10, f"c{number}", f"cat notes\npassword: {secret}"), failed(15 + number * 10, f"c{number}")]
+        data = self.run_events(rows)
+        self.only(data, "command-repeated")
+        self.assertNotIn(secret, self.batches() + json.dumps(data["groups"]))
+
+    def test_the_minutes_of_a_denied_call_go_to_the_next_message_of_the_model(self):
+        rows = [typed(0, "go", origin="peer"), of_message(bash(10, "c1", "make x"), "m1"), denied(12, "c1", "permission-rule"),
+                of_message(bash(14, "c2", "make y"), "m1"), result(40, "c2"), of_message(say(130), "m2")]
+        self.assertEqual(self.only(self.run_events(rows), "call-denied")["minutes"], 2.0)
+
+    def test_a_local_command_with_no_reply_starts_no_turn(self):
+        stdout = message(1262, "user", "<local-command-stdout>set</local-command-stdout>")
+        for command in ("<command-name>/model</command-name>", "<command-message>model</command-message>"):
+            with self.subTest(command):
+                data = self.run_events([typed(0, "go"), say(1200), message(1260, "user", command), stdout, typed(1300, "no")])
+                self.assertEqual(self.events(data, "owner-input")[-1]["minutes"], 20.0)
+
+    def test_a_command_with_a_reply_starts_a_turn(self):
+        for command in ("<command-name>/x</command-name>", "<bash-input>ls</bash-input>"):
+            with self.subTest(command):
+                rows = [typed(0, "go"), say(60), message(600, "user", command), message(601, "user", "text of the skill", isMeta=True),
+                        say(660), typed(700, "no")]
+                self.assertEqual(self.events(self.run_events(rows), "owner-input")[-1]["minutes"], 1.0)
+
+    def test_owner_inputs_and_stopped_workers_come_from_used_rows_only(self):
+        self.state(marker=at(500))
+        questions = [{"question": "Which?", "options": [{"label": "A (Recommended)"}, {"label": "B"}]}]
+        rows = [typed(0, "no, not that"), queued(5, "stop"), bash(10, "c1", "orca orchestration worker-stop --dispatch d"),
+                denied(20, "c1", "user-rejected"), use(30, "q1", "AskUserQuestion", {"questions": questions}),
+                result(40, "q1", data={"answers": {"Which?": "B"}}), bash(50, "c2", "orca orchestration worker-stop --dispatch d"),
+                result(60, "c2"), say(600)]
+        self.session("s1", self.place(rows))
+        self.assertEqual(self.collected(since=None)["events"], [])
+
+    def test_a_failed_stop_counts_and_each_call_of_a_command_is_one_event(self):
+        data = self.run_events([typed(0, "go"), bash(10, "c1", "orca orchestration worker-stop --dispatch d"), failed(20, "c1")])
+        self.only(data, "worker-stopped")
+        two = "orca orchestration worker-stop --dispatch a && orca orchestration worker-abandon --dispatch b"
+        self.assertEqual(len(self.stopped(two)), 2)
+
+    def test_with_no_export_an_ask_is_not_idle(self):
+        rows = [typed(0, WORKER_PREAMBLE), bash(10, "c0", "make build"), failed(20, "c0"),
+                bash(20, "a1", "orca orchestration ask --question x"), result(120, "a1"), bash(120, "c1", "make build"),
+                failed(130, "c1"), bash(130, "c2", "make build"), failed(140, "c2")]
+        self.assertEqual(self.only(self.run_events(rows, branch=None), "command-repeated")["minutes"], round(130 / 60, 4))
+
+    def test_the_interrupt_marker_moves_the_time(self):
+        marker = message(120, "user", [{"type": "text", "text": "[Request interrupted by user]"}])
+        data = self.run_events([typed(0, "go"), say(60), marker, typed(600, "no")])
+        self.assertEqual(self.events(data, "owner-input")[-1]["minutes"], 2.0)
+        self.assertEqual(data["waiting_minutes"], 8.0)
+
+    def test_a_notice_with_another_status_fails_nothing(self):
+        rows = [typed(0, "go")]
+        for number in range(3):
+            start = 100 * number + 10
+            rows += [bash(start, f"c{number}", "make build", run_in_background=True), started(start + 1, f"c{number}"),
+                     notice(start + 70, f"c{number}", status="killed")]
+        self.assertEqual(self.events(self.run_events(rows), "command-repeated"), [])
+
+    def test_a_meta_row_a_summary_and_a_queued_quote_make_no_worker_session(self):
+        for row in (message(5, "user", WORKER_PREAMBLE, isMeta=True), message(5, "user", WORKER_PREAMBLE, isCompactSummary=True),
+                    queued(5, WORKER_PREAMBLE)):
+            with self.subTest(row):
+                data = self.run_events([typed(0, "go"), row])
+                self.assertIn("go", [group["label"] for group in data["groups"]])
+
+
 class BatchTest(EventCase):
     def denial(self, number, command="git push", text="denied"):
         start = number * 100
