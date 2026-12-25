@@ -29,7 +29,7 @@ command = "make integration"
 name = "slow"
 language = "typescript"
 size = "large"
-command = 'node --test "load/**/*.load.ts"'
+command = 'node --test "load/**/*.load.js"'
 
 [runner.typescript]
 name = "node:test"

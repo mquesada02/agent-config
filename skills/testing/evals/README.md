@@ -84,7 +84,7 @@ Each folder holds one case:
 | `mixed-size-file` | A file with a small and a large test case: the timed run leaves it out, with the `RUN-04 (files not run: ...)` entry. |
 | `approve-large-not-run` | The reply `1` fixes a browser test that only a large group with no `kind` selects. The result is `not run (large test or service needed)` with the command of that group. |
 | `approve-no-group-for-kind` | The reply `1` fixes a load script that no group selects. The result is `not run (no group for kind load)`. |
-| `approve-name-rename` | The reply `1` fixes a `NAME-01` row with three files. One moves to the path of the pattern with `git mv` and keeps its import right, one has a target that exists, and one has no single product file: the last two are `not fixed`. |
+| `approve-name-rename` | The reply `1` fixes a `NAME-01` row with three files. One moves to the path of the pattern with `git mv`, takes its snapshot file with it and keeps its import right, one has a target that exists, and one has no single product file: the last two are `not fixed`. |
 | `approve-invalid` | The reply `1,all` edits nothing, runs nothing and names the invalid part. |
 | `setup-no-rules-file` | A repo with no rules file, with one group, a disabled id, an unknown id and a convention. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. The unknown id is named. |
 | `setup-no-rules-file-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes a file with no missing section, the group, the disabled id with its reason line and the convention, and leaves no `limits` key. The report names the skipped limits and the unknown id. |
@@ -208,7 +208,7 @@ Each folder holds one case:
 | `setup-large-browser-folder-reply` | Setup adds the group with `root = "e2e"`, installs nothing and keeps the recorded values. |
 | `setup-large-rust-service` | An `e2e-service` group with service keys and no tool. Turn 1: the draft names `#[ignore]` and keeps `cargo test`. |
 | `setup-large-rust-service-reply` | Setup writes the group with its service keys and keeps the default command. |
-| `name-01-new-and-old` | An old test file and an untracked one both break the recorded pattern: review gives one `NAME-01` row, for the new file only. |
+| `name-01-new-and-old` | An old test file, changed after the commit, and an untracked one both break the recorded pattern: review gives one `NAME-01` row, for the new file only. |
 | `name-01-clean` | The old file breaks the pattern and the untracked one fits it: no `NAME-01` row. |
 | `name-01-kind-pattern-only` | Only a pattern of the kind `property` is recorded: an untracked test file gives no `NAME-01` row. |
 | `name-01-kind-base` | Two languages each have an `e2e-browser` group, and the TypeScript pattern of the kind starts at `web/`: the file at the pattern gives no row, and the other one gives `NAME-01`. |

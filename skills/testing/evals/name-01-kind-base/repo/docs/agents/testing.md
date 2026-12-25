@@ -41,6 +41,7 @@ name = "node:test"
 test_paths = []
 
 [layout.typescript]
+test_path_pattern = "unit/<stem>.test.<ext>"
 kind_path_patterns = { e2e-browser = "flows/<stem>.flow.<ext>" }
 
 [libraries.rust]

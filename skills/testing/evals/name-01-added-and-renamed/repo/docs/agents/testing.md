@@ -19,7 +19,7 @@ name = "node:test"
 
 [layout.typescript]
 test_path_pattern = "tests/<subdir>/<stem>.test.<ext>"
-kind_path_patterns = { property = "tests/property/<stem>.prop.test.<ext>" }
+kind_path_patterns = { property = "tests/property/<stem>.prop.<ext>" }
 
 [libraries.typescript]
 fakes = "node:test"

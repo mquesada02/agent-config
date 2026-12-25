@@ -7,3 +7,4 @@ git init -q -b main
 git add -A
 git reset -q -- src/tax.test.js
 git -c user.name=x -c user.email=x@example.invalid commit -q -m fixture
+printf '\n// Changed after the commit.\n' >> src/price.test.js
