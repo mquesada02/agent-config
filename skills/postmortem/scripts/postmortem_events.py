@@ -198,7 +198,33 @@ def normal_command(command):
 @functools.lru_cache(maxsize=None)
 def shell_reader():
     """The audit script, whose Bash splitter the hooks share. Loaded at the first command that needs it."""
-    return bash_reader.load_audit(AUDIT, "postmortem_audit")
+    try:
+        return bash_reader.load_audit(AUDIT, "postmortem_audit")
+    except Exception as problem:
+        raise Refusal(f"the audit script cannot be loaded: {AUDIT}: {problem}")
+
+
+def hidden(audit, prefix):
+    """True when a text after `prefix` is inside a comment or a quoted text, so a `<<` there is no heredoc. A substitution inside quotes
+    is code again."""
+    for kind, start, end, closed in audit._units(prefix, tolerant=True):
+        if kind == "comment" and end == len(prefix):
+            return True
+        if closed:
+            continue
+        if kind == "paren":
+            return hidden(audit, prefix[start + 2:])
+        if kind == "backtick":
+            return hidden(audit, prefix[start + 1:])
+        if kind == "double":
+            position = start + 1
+            while (position := prefix.find("$(", position)) >= 0:
+                try:
+                    position = audit._paren_end(prefix, position + 2)
+                except ValueError:
+                    return hidden(audit, prefix[position + 2:])
+        return True
+    return False
 
 
 def without_heredoc_bodies(audit, command):
@@ -210,10 +236,15 @@ def without_heredoc_bodies(audit, command):
         line = lines[index]
         kept.append(line)
         index += 1
-        words = SHELL_WORD.findall(QUOTED_TEXT.sub(" ", line))
+        logical, previous = line, len(kept) - 2
+        while previous >= 0 and kept[previous].endswith("\\"):
+            logical, previous = kept[previous][:-1] + logical, previous - 1
+        words = SHELL_WORD.findall(QUOTED_TEXT.sub(" ", logical))
         by_shell = any(os.path.basename(word) in audit.SHELLS for word in words)
         for operator in audit.HEREDOC_OPERATOR.finditer(line):
             end_word = operator.group("word").strip("'\"\\")
+            if hidden(audit, "\n".join(kept[:-1] + [line[:operator.start()]])):
+                continue
             end = next((n for n in range(index, len(lines))
                         if (lines[n].lstrip("\t") if operator.group("dash") else lines[n]) == end_word), None)
             if end is None:
@@ -575,16 +606,16 @@ class Session:
     def owner_results(self, transcript, index, block, turn):
         """A rejected or interrupted call, and each answer that is not the recommended option."""
         call = transcript.calls.get(block.get("tool_use_id"))
-        if call is None:
-            return
         kind = transcript.rows[index].data.get("toolDenialKind")
+        if call is None and kind not in OWNER_DENIALS:
+            return
         answers = transcript.data(index).get("answers")
         texts = []
         if kind in OWNER_DENIALS:
-            texts = [str(call.input.get("command") or block_text(block.get("content")))]
+            texts = [str((call and call.input.get("command")) or block_text(block.get("content")))]
         elif call.name == "AskUserQuestion" and isinstance(answers, dict):
             texts = list(not_recommended(call.input.get("questions"), answers))
-        end = transcript.time(call.row) if kind != "interrupted" else transcript.time(index)
+        end = transcript.time(index if call is None or kind == "interrupted" else call.row)
         for text in texts:
             spans = None if turn is None else clipped(transcript.counted, turn[0], end)
             self.add("owner-input", transcript, index, text, spans)

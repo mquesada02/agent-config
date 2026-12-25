@@ -3,11 +3,12 @@
 import json
 import os
 import resource
+import shutil
 import subprocess
 import sys
 import unittest
 
-from helper_postmortem import (SCRIPT, PostmortemCase, at, bash, date_ago, denied, failed, message, notice, notice_text, queued, result, say, started,
+from helper_postmortem import (SCRIPT, SKILL, PostmortemCase, at, bash, date_ago, denied, failed, message, notice, notice_text, queued, result, say, started,
                                typed, use)
 
 WORKER_PREAMBLE = "You are a dispatched worker. Report with --dispatch-id ctx_1."
@@ -741,6 +742,58 @@ class TimeInsideTurnTest(EventCase):
                      started(start + 1, f"a{number}"), say(start + 2), notice(start + 100, f"a{number}", status="failed", code=1)]
         # The time between the three asks counts, the time of each ask does not.
         self.assertEqual(self.only(self.run_events(rows), "command-repeated")["minutes"], round(200 / 60, 4))
+
+
+class ReviewRoundFourTest(EventCase):
+    STOP = "orca orchestration worker-stop --dispatch ctx_1"
+
+    def stopped(self, command):
+        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
+
+    def test_a_heredoc_operator_in_a_comment_or_a_quoted_text_is_none(self):
+        for first in ("# write it with <<EOF below", 'git commit -m "explain the <<EOF form"', "echo 'use <<EOF here'",
+                      'echo "$(date) use <<EOF here"'):
+            with self.subTest(first):
+                self.assertEqual(len(self.stopped(f"{first}\n{self.STOP}\ncat > f <<EOF\nx\nEOF")), 1)
+
+    def test_a_heredoc_inside_a_substitution_in_quotes_is_one(self):
+        self.assertEqual(self.stopped(f'git commit -m "$(cat <<\'EOF\'\n`{self.STOP}`\nit\'s data\nEOF\n)"'), [])
+
+    def test_a_continued_line_of_a_shell_keeps_its_heredoc(self):
+        self.assertEqual(len(self.stopped(f"bash \\\n <<EOF\n{self.STOP}\nEOF")), 1)
+
+    def test_a_part_of_the_recommended_options_of_a_multi_select_is_a_correction(self):
+        labels = ("Alpha (Recommended)", "Beta (recommended)")
+        question = {"question": "Which?", "multiSelect": True, "options": [{"label": label} for label in (*labels, "Gamma")]}
+        rows = [typed(0, "go"), use(10, "q1", "AskUserQuestion", {"questions": [question]}),
+                result(20, "q1", data={"answers": {"Which?": labels[0]}})]
+        self.assertEqual(len(self.events(self.run_events(rows), "owner-input")), 2)
+
+    def test_a_task_notice_starts_a_turn(self):
+        rows = [typed(0, "go"), say(60), typed(1000, "<task-notification></task-notification>", origin="task-notification"),
+                say(1060), typed(1100, "no")]
+        # The turn before the last input runs from the notice at 1000 s to 1060 s.
+        self.assertEqual(self.events(self.run_events(rows), "owner-input")[-1]["minutes"], 1.0)
+
+    def test_a_rejected_and_an_interrupted_result_with_no_call_row_are_events(self):
+        for kind in ("user-rejected", "interrupted"):
+            with self.subTest(kind):
+                data = self.run_events([typed(0, "go"), say(5), denied(20, "c9", kind)])
+                self.assertEqual(len(self.events(data, "owner-input")), 2)
+
+    def test_an_audit_script_that_cannot_be_loaded_refuses(self):
+        self.session("s1", self.place([typed(0, "go"), bash(10, "c1", self.STOP), result(20, "c1")]))
+        work = os.path.join(self.root, "copy")
+        for part in ("skills/postmortem/scripts", "hooks"):
+            shutil.copytree(os.path.join(SKILL, "..", "..", part), os.path.join(work, part))
+        self.write(os.path.join(work, "hooks", "workflow-audit", "audit"), "def broken(:\n")
+        script = os.path.join(work, "skills", "postmortem", "scripts", "postmortem.py")
+        out = self.out_folder()
+        done = subprocess.run([sys.executable, "-I", script, "collect", "--repo", self.main, "--out", out, "--since", date_ago(30)],
+                              capture_output=True, text=True, env=self.env)
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn("the audit script cannot be loaded", done.stderr)
+        self.assertEqual(os.listdir(out) if os.path.isdir(out) else [], [])
 
 
 class BatchTest(EventCase):
