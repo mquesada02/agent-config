@@ -2,9 +2,12 @@
 # and `owner-input` (ticket #1339), with the edge cases B18, B19, B23, B26, C44 and C45 of section 12.
 import json
 import os
+import resource
+import subprocess
+import sys
 import unittest
 
-from helper_postmortem import (PostmortemCase, at, bash, denied, failed, message, notice, notice_text, queued, result, say, started,
+from helper_postmortem import (SCRIPT, PostmortemCase, at, bash, date_ago, denied, failed, message, notice, notice_text, queued, result, say, started,
                                typed, use)
 
 WORKER_PREAMBLE = "You are a dispatched worker. Report with --dispatch-id ctx_1."
@@ -498,6 +501,35 @@ class MinutesTest(EventCase):
                 bash(160, "c1", "orca orchestration worker-stop --dispatch ctx_1")]
         self.session("s1", self.place(rows))
         self.assertEqual(self.events(self.collected(since=None), "worker-stopped"), [])
+
+
+class EdgeInputTest(EventCase):
+    def test_a_denied_result_with_no_call_row_is_still_an_event(self):
+        data = self.run_events([typed(0, "go", origin="peer"), denied(20, "c1", "permission-rule", "Denied here"), say(30)])
+        self.assertEqual(self.only(data, "call-denied")["minutes"], round(10 / 60, 4))
+        self.assertEqual(data["groups"][0]["label"], "Denied here")
+
+    def test_a_queued_input_with_an_image(self):
+        prompt = [{"type": "text", "text": "not that file"}, {"type": "image", "source": {}}]
+        self.run_events([typed(0, "go", origin="peer"), queued(30, prompt), say(60)])
+        self.assertIn("not that file", self.batches())
+
+    def test_an_input_that_is_typed_into_a_worker_is_not_found(self):
+        data = self.run_events([typed(0, WORKER_PREAMBLE), say(10), typed(20, "typed by the owner")])
+        self.assertEqual(data["events"], [])
+
+    def test_a_write_of_the_run_data_that_fails_after_a_batch_leaves_nothing(self):
+        self.run_events([typed(0, "go")])
+        limit = os.path.getsize(os.path.join(self.out, "events-1.md")) + 10
+        self.assertGreater(os.path.getsize(os.path.join(self.out, "run.json")), limit)
+        out = self.out_folder()
+        before = self.snapshot()
+        done = subprocess.run([sys.executable, "-I", SCRIPT, "collect", "--repo", self.main, "--out", out, "--since", date_ago(30)],
+                              env=self.env, capture_output=True, text=True, timeout=120,
+                              preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit)))
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn("cannot be written", done.stderr)
+        self.assertEqual(self.snapshot(), before)
 
 
 class BatchTest(EventCase):

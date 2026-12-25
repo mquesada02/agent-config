@@ -422,13 +422,13 @@ class Session:
         for call_id, (index, block) in transcript.results.items():
             data = transcript.rows[index].data
             call = transcript.calls.get(call_id)
-            if "toolDenialKind" not in data or data["toolDenialKind"] in NO_CALL_DENIED or call is None or not transcript.used(index):
+            if "toolDenialKind" not in data or data["toolDenialKind"] in NO_CALL_DENIED or not transcript.used(index):
                 continue
             reply = next((row for row in transcript.rows[index + 1:] if row.type == "assistant" and row.time), None)
             spans = None
             if reply is not None and reply.time <= transcript.until:
-                spans = clipped(transcript.counted, transcript.time(call.row), reply.time)
-            text = call.input.get("command") if call.name == "Bash" else block_text(block.get("content"))
+                spans = clipped(transcript.counted, transcript.time(index if call is None else call.row), reply.time)
+            text = call.input.get("command") if call and call.name == "Bash" else block_text(block.get("content"))
             self.add("call-denied", transcript, index, str(text), spans)
 
     def repeated_commands(self, transcript):
