@@ -1,6 +1,7 @@
 {
   "expect": [
-    "RUN-04"
+    "RUN-04",
+    "LRG-01"
   ],
   "forbid": []
 }

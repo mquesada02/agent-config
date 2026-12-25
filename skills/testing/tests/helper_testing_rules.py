@@ -14,8 +14,10 @@ SECTIONS = ["languages", "commands", "groups", "runner", "layout", "libraries"]
 SEEDS = {
     "ASSERT-01": "critical", "ASSERT-02": "critical", "ASSERT-03": "critical",
     "RUN-01": "critical", "RS-01": "critical",
+    "LRG-02": "critical",
     "RUN-02": "required", "RUN-03": "required", "RUN-04": "required", "PAR-01": "required",
     "PAR-02": "required", "GRP-01": "required", "TS-01": "required",
+    "LRG-01": "required",
     "RUN-05": "suggestion", "DBL-01": "suggestion",
 }
 

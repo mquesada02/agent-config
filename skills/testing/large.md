@@ -1,6 +1,6 @@
 # Large tests
 
-This file holds the tool facts and the how-to of the added kinds (`e2e-browser`, `e2e-service`, `contract` and `load`). [general.md](general.md) holds the kinds, the sizes, the default paths and the rule text. This file holds neither: it names a default path only where a tool needs it.
+This file holds the tool facts and the how-to of the added kinds (`e2e-browser`, `e2e-service`, `contract` and `load`). [general.md](general.md) holds the kinds, the sizes, the default paths and the rule text. This file holds neither: it names a default path only where a tool needs it. It does hold the how-to of `LRG-01` and `LRG-02`.
 
 ## Tools
 
@@ -153,6 +153,8 @@ A run whose answers are mostly 4xx can pass. `fail-on` under `[warnings]` in `sc
 - **Executed test**: the summary shows at least one iteration ([summary](https://grafana.com/docs/k6/latest/results-output/end-of-test/)). A crossed threshold gives a non-zero exit code ([thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)).
 - **Collects**: no files; the command names the script.
 
+For `ASSERT-01`, a threshold or a check is an assertion of a k6 script.
+
 ## Cypress
 
 A repo that has Cypress keeps it. Setup does not propose it.
@@ -164,3 +166,25 @@ A repo that has Cypress keeps it. Setup does not propose it.
 - **Free port**: the config or the variable `CYPRESS_baseUrl` gives the address of the server ([configuration](https://docs.cypress.io/app/references/configuration)).
 - **Executed test**: the default `spec` reporter names each test ([reporters](https://docs.cypress.io/app/tooling/reporters)).
 - **Collects**: `specPattern`, by default `cypress/e2e/**/*.cy.{js,jsx,ts,tsx}` ([configuration](https://docs.cypress.io/app/references/configuration)).
+
+## Review how-to
+
+### LRG-01
+
+**How to check**
+
+- List each large test in scope ("Sizes of the added kinds" in [general.md](general.md)).
+- For what a command with no selector collects, see "The default command".
+- The `Where` cell holds the `file:line` of the test case and of the command that also runs it.
+
+### LRG-02
+
+**How to check**
+
+- **k6**: read the script, the modules that it imports and the group command. A threshold is in `options.thresholds`, or in the JSON file that `--config` names ([options](https://grafana.com/docs/k6/latest/using-k6/k6-options/how-to/)). A crossed threshold gives a non-zero exit code ([thresholds](https://grafana.com/docs/k6/latest/using-k6/thresholds/)). `--no-thresholds` runs none ([options](https://grafana.com/docs/k6/latest/using-k6/k6-options/reference/)). A failed check alone does not change the exit status ([checks](https://grafana.com/docs/k6/latest/using-k6/checks/)). `exec.test.abort()` and `exec.test.fail()` are other failing exits ([execution](https://grafana.com/docs/k6/latest/javascript-api/k6-execution/)).
+- **Pact, TypeScript**: `new Verifier(options).verifyProvider()` returns a promise ([pact-js](https://docs.pact.io/implementation_guides/javascript/docs/provider)). The test returns or awaits it ([Jest](https://jestjs.io/docs/asynchronous)). Under `node --test`, a rejection that arrives after the test case ended still fails the run ([node](https://nodejs.org/api/test.html#extraneous-asynchronous-activity)), so a missing `await` alone does not hide the result there. A `catch` that does not throw again hides it.
+- **Pact, Python**: `verify()` of a `Verifier` raises `RuntimeError` when the verification fails ([source](https://github.com/pact-foundation/pact-python/blob/main/pact-python-ffi/src/pact_ffi/__init__.py), [exit values](https://github.com/pact-foundation/pact-reference/blob/master/rust/pact_ffi/src/verifier/handle.rs)). An `except` block that swallows it hides the result.
+- **Pact, Rust**: `verify_provider` returns `Ok(false)` for a failed verification, and `verify_provider_async` returns `Ok` with `result: false` ([source](https://github.com/pact-foundation/pact-reference/blob/master/rust/pact_verifier/src/lib.rs)). The test asserts that value. `unwrap` or `?` alone does not check it.
+- **No pact**: a provider test with no pact source verifies nothing. The sources are, for example, `pactUrls` or a broker ([pact-js](https://docs.pact.io/implementation_guides/javascript/docs/provider)), and `add_source` or `broker_source` ([pact-python](https://pact-foundation.github.io/pact-python/provider/)).
+- **Group command**: `|| true` and `; true` give the exit status of the last command that ran, and a pipe gives the status of its rightmost command ([shell](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)). So each one can hide a failed test. A pipe with `pipefail` set keeps the failure.
+- The `Where` cell holds the `file:line` of the script or the test, or of the group command.

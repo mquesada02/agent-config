@@ -1,6 +1,6 @@
 # General rules
 
-This file is always loaded. It holds every rule id of the skill with its severity, and the rule text of each id that review checks. It also holds three sections of rule text that have no id: `## Kinds of tests`, `## Test points` and `## Design topics`. Write follows them. Language entries (`entries/<language>.md`) hold only how-to and check details. They name ids, but they hold no severity and no rule line.
+This file is always loaded. It holds every rule id of the skill with its severity, and the rule text of each id that review checks. It also holds three sections of rule text that have no id: `## Kinds of tests`, `## Test points` and `## Design topics`. Write follows them. Language entries (`entries/<language>.md`) hold only how-to and check details. They name ids, but they hold no severity and no rule line. The how-to of `LRG-01` and `LRG-02` is in [large.md](large.md), for every language.
 
 Severities are fixed per rule. Critical: the test can give a false result (it passes when the code is broken, or it fails at random). Required: the test breaks a runnable property (speed, isolation, parallel safety, grouping). Suggestion: style and maintainability.
 
@@ -15,6 +15,7 @@ The script constant `CATALOG` in [scripts/intake.py](scripts/intake.py) lists th
 | ASSERT-03 | critical | A snapshot holds a nondeterministic value without a redaction, or a snapshot run writes new snapshots without failing. |
 | RUN-01 | critical | A retry or rerun hides a flaky test. |
 | RS-01 | critical | Doc tests are not run when nextest is the runner, so the run can pass while they never ran. |
+| LRG-02 | critical | A large test that cannot fail. |
 | RUN-02 | required | A real sleep or wall-clock wait. |
 | RUN-03 | required | Real network in a small or medium test. |
 | RUN-04 | required | A small test is over `small_ms`, or a medium test is over `medium_ms`. |
@@ -22,6 +23,7 @@ The script constant `CATALOG` in [scripts/intake.py](scripts/intake.py) lists th
 | PAR-02 | required | Shared state between tests (global or static state, shared files, working directory, environment variables). |
 | GRP-01 | required | A test that no group selects, or a test in a small group that uses I/O or a sleep. |
 | TS-01 | required | A watch-mode command is used as the single-run command. |
+| LRG-01 | required | A small or medium group, or the default test command, also runs a large test. |
 | RUN-05 | suggestion | An ignored or skipped test has no reason. |
 | DBL-01 | suggestion | A mock asserts call order where a fake would do. |
 
@@ -162,6 +164,23 @@ The language of a file of an added kind is the `language` of the group that sele
 - A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`, when its command runs Schemathesis, or when a contract test calls a provider outside its test process. An oasdiff group needs none. A group whose target is remote needs none either: a contract test that calls a remote service, and a load run whose remote target the user names.
 - Something else starts the service when the tool config does (Playwright `webServer`), when the test does (Testcontainers, or a server in the test process), or when both sides of a contract test run in the test process.
 
+### Test that review does not run
+
+A **test that review does not run** is a test case for which one of these holds:
+
+- It is large by kind.
+- Its size is `large` by the smallest-size rule of "Size and group of a test case".
+- Its group needs a service that neither the tool nor the test starts ("Services").
+- It is in a file of an added kind that no recorded group selects.
+
+A test case of the four present kinds that a small group and a large group both run has the size small, so review runs it.
+
+A command **still selects** such a test when it runs it with the file paths that the run gives it, also a test in a file that is not in scope: the command cannot name files, or its own path operand, glob or directory selects the test.
+
+### Command for a file of an added kind
+
+A file of an added kind runs with the command of its group, not with the default command. Narrow the command to the files of the run, and use 2 workers. [large.md](large.md) names both forms for each tool. There is one run for each group. A failure that names no test case counts only for the files of that run. When several readable groups select the file, use the group with the smallest size, then the first one in the rules file. A file of no added kind runs as before: one run for each language.
+
 ## Test points
 
 The test points are the public interface (what a caller can reach) and the system boundaries (the file system, the network, the clock, a process, a database and other services).
@@ -216,9 +235,9 @@ Review checks an id only when this section holds a subsection for it. A catalogu
 
 ### RUN-01
 
-**Finding when**: a retry hides a flaky test. This is a retry setting in the runner config (for example nextest `retries`, Vitest `retry` or a `retry` option on a test) or a retry or rerun wrapper in test code (a loop that runs the check again until it passes, or a script that reruns failed tests). The check is by reading the config and the code.
+**Finding when**: a retry hides a flaky test. This is a retry setting in the runner config (for example nextest `retries`, Vitest `retry` or a `retry` option on a test, or Playwright `retries` in a config with no `failOnFlakyTests` ([Playwright](https://playwright.dev/docs/test-retries))) or a retry or rerun wrapper in test code (a loop that runs the check again until it passes, or a script that reruns failed tests). The check is by reading the config and the code.
 
-**Not a finding when**: the run still fails on a test that passes only after a retry. For example, nextest `retries` together with `flaky-result = "fail"` hides nothing. A retry inside the code under test (a retry policy that the test checks) is not a retry of the test.
+**Not a finding when**: the run still fails on a test that passes only after a retry. For example, nextest `retries` together with `flaky-result = "fail"` hides nothing, and so do Playwright `retries` together with `failOnFlakyTests: true` ([Playwright](https://playwright.dev/docs/api/class-testconfig)). A retry inside the code under test (a retry policy that the test checks) is not a retry of the test.
 
 **Fix**: remove the retry and find the cause of the flaky test (shared state, a real clock, a fixed port, an ordering assumption). When the retry must stay for a known outside cause, set the runner so that a test that passes only after a retry still fails the run.
 
@@ -226,7 +245,7 @@ Review checks an id only when this section holds a subsection for it. A catalogu
 
 **Finding when**: a fixed-duration wait in test code: a sleep, a timer wait, a poll loop that sleeps a fixed step, or a loop that spins until the wall clock passes a time. The sleep call is the finding, even when the loop ends early. This holds at every size. A sleep inside the code under test that no fake clock controls is not test code. It is not a `RUN-02` finding, and the slow test shows in `RUN-04`.
 
-**Not a finding when**: time is fake or paused. Also not a finding: a call that blocks on the event itself (a channel receive, a join, an awaited promise, a wait helper of the test framework that polls inside the framework), and a sleep inside code under test that a fake clock controls.
+**Not a finding when**: time is fake or paused. Also not a finding: a call that blocks on the event itself (a channel receive, a join, an awaited promise, a wait helper of the test framework that polls inside the framework), and a sleep inside code under test that a fake clock controls. Also not a finding: a pause between requests in a load script (k6 `sleep`, [k6](https://grafana.com/docs/k6/latest/javascript-api/k6/sleep/)), which is the think time of a virtual user.
 
 **Fix**: fake or pause time, or wait for the event.
 
@@ -307,3 +326,25 @@ A Rust group command that starts with neither `cargo test` nor `cargo nextest` i
 **Not a finding when**: the single-run command runs once (a run subcommand or a run flag); the command is a list or benchmark command; the runner is not covered by a loaded entry (it is not checked and gets no `Not checked:` entry); or no file of the language is in scope.
 
 **Fix**: record a single-run command that runs once and does not watch, and put no watch command in a group.
+
+### LRG-01
+
+**Finding when**: a large test ("Sizes of the added kinds") that a readable small or medium group of its language, or the default command of its language, also runs. Read the selection of each of these commands as "Size and group of a test case" says. An ignored test case that the command does not run is not selected. A list command that a loaded entry confirms can decide the selection. The smallest-size rule stays: the test case still has the smallest size, and the other rules still apply to it.
+
+When the selection of one of these commands cannot be read and the files in scope hold a large test, `Not checked:` gets the entry `LRG-01 (<command name> selection unreadable)`. The command name is `test` for the default command, else the name of the group. There is one entry for each such command.
+
+**Not a finding when**: the test case is not a large test, or only large groups run it.
+
+**Fix**: leave the large test out of the command: narrow the group or the default command, or move the test file to its own folder.
+
+### LRG-02
+
+**Finding when**: a large test, or its group command, gives a pass whatever the service does. There are exactly three cases:
+
+1. A load script with no threshold and no other failing exit.
+2. A provider contract test that verifies no pact, or whose result is not checked.
+3. A group command that hides the exit code (for example `|| true`).
+
+**Not a finding when**: the test fails on a wrong result of the service. A test with no assertion is `ASSERT-01`, not this id.
+
+**Fix**: add a threshold, or verify a pact and check the result, or remove the part of the command that hides the exit code.

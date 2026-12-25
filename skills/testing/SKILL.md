@@ -1,6 +1,6 @@
 ---
 name: testing
-description: Use when writing or reviewing automated tests in a product repo, or when the user calls `/testing setup`, `/testing write` or `/testing review`. Setup writes the repo test rules file, write writes runnable tests for a change, and review judges existing tests against a rule catalogue.
+description: Use when writing or reviewing automated tests in a product repo, or when the user calls `/testing setup`, `/testing write` or `/testing review`. Setup writes the repo test rules file, write writes runnable tests for a change, and review judges existing tests against a rule catalogue. Load it again before you apply a reply to a `testing review` report.
 ---
 
 # Testing
@@ -10,7 +10,7 @@ This skill helps write and judge runnable tests: fast, isolated, safe to run in 
 ## Modes
 
 - `/testing setup`: detect the repo test facts, ask a short interview and write the repo rules file. See [setup.md](setup.md) and the setup flow below.
-- `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. See [review.md](review.md) and the review flow below.
+- `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. Review knows the kind of each test file and checks large tests. It never runs a "test that review does not run" ([general.md](general.md)). See [review.md](review.md) and the review flow below.
 - `/testing write`: write runnable tests for a change, run them and report. See [write.md](write.md) and the write flow below.
 
 ## Setup flow
@@ -95,7 +95,7 @@ The role from a command is read from the usual command forms of the known test t
 ## Modules
 
 - [general.md](general.md): the always-loaded general file. It holds the rule catalogue, the rule text of each checked rule id, and three sections of rule text without an id (kinds of tests, test points, design topics).
-- [large.md](large.md): the tool facts and the how-to of the added kinds. Setup loads it always. Review and write load it for a recorded group of the size `large` or an added kind, or a file of an added kind.
+- [large.md](large.md): the tool facts and the how-to of the added kinds, and the how-to of `LRG-01` and `LRG-02`. Setup loads it always. Review and write load it for a recorded group of the size `large` or an added kind, or a file of an added kind.
 - [entries/rust.md](entries/rust.md): the Rust entry. It holds the Rust commands, the group selector table, the confirmed runner facts, the layout and path derivation, the library how-to, and the how-to and check details of each rule id.
 - [entries/typescript.md](entries/typescript.md): the TypeScript/Node entry (Vitest, Jest and `node:test` runners). It holds the command forms of each runner, the group selector tables, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to TypeScript.
 - [entries/python.md](entries/python.md): the Python entry (pytest, and `unittest` in a short section). It holds the commands, the group selector table, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to Python.

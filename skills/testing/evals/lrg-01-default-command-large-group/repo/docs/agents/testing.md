@@ -1,0 +1,34 @@
+# Testing rules
+
+```toml
+[[languages]]
+name = "typescript"
+root = "."
+
+[commands.typescript]
+test = 'node --test "tests/**/*.js"'
+
+[[groups]]
+name = "unit"
+language = "typescript"
+size = "small"
+command = 'node --test tests/unit.test.js'
+
+[[groups]]
+name = "load"
+language = "typescript"
+size = "large"
+command = 'k6 run'
+kind = "load"
+
+[runner.typescript]
+name = "node:test"
+
+[layout.typescript]
+test_paths = ["tests"]
+
+[libraries.typescript]
+fakes = "node:test"
+```
+
+## Reasons
