@@ -54,6 +54,8 @@ The `.gitignore` file ignores everything and then allows these files:
 | `skills/testing/*.md` | The `testing` skill: the router (`SKILL.md`) and its Markdown modules |
 | `skills/testing/scripts/*` | The `testing` skill scripts (Python 3.11 or newer, for `tomllib`) |
 | `skills/testing/tests/*` | The `testing` skill unit tests. The declared test command runs them |
+| `skills/postmortem/scripts/*` | The `postmortem` skill script: `status` prints the stored state of the postmortems of a repo, and `collect` finds the sessions of the repo since the last postmortem and writes the run data. It changes no stored state |
+| `skills/postmortem/tests/*` | The `postmortem` skill unit tests. The declared test command runs them |
 | `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` | This file and the license texts |
 
 Everything else stays local. This includes session logs, credentials, caches,

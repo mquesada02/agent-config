@@ -1,0 +1,617 @@
+#!/usr/bin/env python3
+"""The script of the postmortem skill (spec #1330). Run it with `python3 -I`.
+
+    status  --repo <path>
+    collect --repo <path> --out <folder> [--since <YYYY-MM-DD>] [--worktree-parent <folder>]...
+
+Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and nothing written.
+
+The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (spec 5.1, 5.2):
+
+    marker            an ISO time, or null before the first finished run
+    worktree_parents  folders
+    sessions          {session id: {"from": ISO time, "skipped": true for a skipped session}}
+    proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null)
+    pending           null, or {"run": id, "sessions": {...}, "marker": ISO time}
+
+The private names of each run (spec 5.2) are also part of the state. No command here reads them.
+"""
+import argparse
+import contextlib
+import datetime
+import functools
+import getpass
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+
+PROPOSAL_FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue",
+                   "text", "answer", "answered", "note", "result", "link")
+PENDING_STATES = {None: "open", "change": "to-rewrite", "accept": "answered", "reject": "answered"}
+ALLOWED_NAMES = ("main", "master", "develop", "HEAD")
+DEFAULT_CLEANUP_DAYS = 30
+EXPORT_KEYS = ("declared_test_command", "base_caps", "worker_markers", "successor_prompts", "branches", "unreadable_records")
+AUDIT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks", "workflow-audit", "audit")
+GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
+# What stands before the path of a remote: a scheme and a host, or the host of the scp form (a colon before the first slash).
+REMOTE_HOST = re.compile(r"\w+://[^/]*/|[^/]+:")
+TIMEOUT_SECONDS = 120
+
+
+class Refusal(Exception):
+    """The command refuses: the message is the reason."""
+
+
+def config_folder():
+    return os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
+
+
+def parse_time(value):
+    """The aware time of an ISO text, else None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return moment if moment.tzinfo else None
+
+
+def iso(moment):
+    return moment.astimezone(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def within(path, folder):
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+# ---- the repo ----
+
+def absent(path):
+    """True when nothing is at `path`. A folder above it that cannot be searched raises OSError: that is not the same as absent."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    return False
+
+
+def repo_env():
+    """The environment with no variable that would point git at another repo."""
+    return {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
+
+
+def git(folder, *args):
+    """The output of a git command in `folder`, or None when it fails."""
+    try:
+        result = subprocess.run(["git", "-C", folder, *args], env=repo_env(), stdin=subprocess.DEVNULL, capture_output=True,
+                                timeout=TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.decode("utf-8", "surrogateescape").rstrip("\n") if result.returncode == 0 else None
+
+
+@functools.lru_cache(maxsize=None)  # many sessions start in the same few folders
+def common_dir(folder):
+    """The git folder that all worktrees of the repo of `folder` share, or None outside a git repo."""
+    found = git(folder, "rev-parse", "--git-common-dir")
+    return None if found is None else os.path.realpath(os.path.join(folder, found))
+
+
+class Repo:
+    def __init__(self, path):
+        folder = os.path.dirname(os.path.abspath(path)) if os.path.isfile(path) else path
+        listing = git(folder, "worktree", "list", "--porcelain") if os.path.isdir(folder) else None
+        self.common = common_dir(folder) if listing is not None else None
+        if self.common is None:
+            raise Refusal(f"not inside a git repo: {path}")
+        self.worktrees, self.branches = [], []
+        for line in listing.splitlines():
+            if line == "bare":
+                raise Refusal(f"the repo has no main checkout: {path}")
+            if line.startswith("worktree "):
+                self.worktrees.append(line[len("worktree "):])
+            elif line.startswith("branch "):
+                self.branches.append(line[len("branch "):].removeprefix("refs/heads/"))
+        if os.path.realpath(self.worktrees[0]) == self.common:
+            self.worktrees[0] = self.checkout_of_the_git_folder(folder, path)
+        else:  # a separate git folder named .git: git lists the folder that holds it, not the checkout
+            # Limit (F18 of #1338, spec section 12): from a linked worktree of that layout git names no checkout, so the listed folder stays.
+            self.worktrees[0] = self.own_checkout(folder) or self.worktrees[0]
+        self.main = self.worktrees[0]
+        remotes = (git(self.main, "remote") or "").split()
+        self.has_remote = bool(remotes)
+        self.remote_urls = [url for url in (git(self.main, "remote", "get-url", name) for name in remotes) if url]
+        origin = git(self.main, "remote", "get-url", "origin") or ""
+        match = GITHUB_REMOTE.fullmatch(origin)
+        self.pair = match.group(1).lower() if match else None
+
+    def checkout_of_the_git_folder(self, folder, path):
+        """The main checkout of a submodule or a --separate-git-dir repo: `git worktree list` gives its git folder instead."""
+        found = git(self.common, "rev-parse", "--show-toplevel")  # a submodule: the git folder names its checkout
+        if found is None:  # a separate git folder names no checkout, so only a path inside the main checkout can give it
+            found = self.own_checkout(folder)
+        if found is None:
+            raise Refusal(f"git gives no main checkout for this path: give a path inside the main checkout: {path}")
+        return found
+
+    def own_checkout(self, folder):
+        """The checkout that holds `folder`, when it is the main checkout, else None."""
+        own = git(folder, "rev-parse", "--git-dir")
+        if own is None or os.path.realpath(os.path.join(folder, own)) != self.common:
+            return None
+        return git(folder, "rev-parse", "--show-toplevel")
+
+    def state_path(self):
+        project = re.sub(r"[^A-Za-z0-9]", "-", self.main)
+        return os.path.join(config_folder(), "projects", project, "postmortem", "state.json")
+
+
+# ---- the stored state ----
+
+def _need(condition, what):
+    if not condition:
+        raise ValueError(what)
+
+
+def _check_sessions(sessions):
+    _need(isinstance(sessions, dict), "sessions is not an object")
+    for entry in sessions.values():
+        _need(isinstance(entry, dict) and parse_time(entry.get("from")), "a session entry has no from time")
+
+
+def read_state(path):
+    state = {"marker": None, "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None}
+    try:
+        if absent(path):
+            return state
+        with open(path, encoding="utf-8") as handle:
+            stored = json.load(handle)
+        _need(isinstance(stored, dict), "it is not a JSON object")
+        state.update(stored)
+        _need(state["marker"] is None or parse_time(state["marker"]), "the marker is no time")
+        parents = state["worktree_parents"]
+        _need(isinstance(parents, list) and all(isinstance(item, str) for item in parents), "worktree_parents is not a list of folders")
+        _check_sessions(state["sessions"])
+        _need(isinstance(state["proposals"], list), "proposals is not a list")
+        for proposal in state["proposals"]:
+            _need(isinstance(proposal, dict) and isinstance(proposal.get("id"), str), "a proposal has no id")
+            _need(proposal.get("answer") in list(PENDING_STATES), "a proposal has an unknown answer")  # a list compares, a dict hashes
+        pending = state["pending"]
+        if pending is not None:
+            _need(isinstance(pending, dict) and isinstance(pending.get("run"), str) and parse_time(pending.get("marker")),
+                  "the pending run has no run or no marker")
+            _check_sessions(pending.get("sessions"))
+    except (OSError, ValueError, RecursionError) as problem:
+        raise Refusal(f"the state file cannot be read: {path}: {problem}")
+    return state
+
+
+def command_status(args):
+    state = read_state(Repo(args.repo).state_path())
+    proposals = [{**{name: None for name in PROPOSAL_FIELDS}, **proposal} for proposal in state["proposals"]]
+    pending = None
+    if state["pending"] is not None:
+        pending = {"run": state["pending"]["run"], "open": [], "to-rewrite": [], "answered": []}
+        for proposal in proposals:
+            if proposal["run"] == pending["run"]:
+                pending[PENDING_STATES[proposal["answer"]]].append(proposal)
+    to_apply = [proposal for proposal in proposals if proposal["answer"] == "accept" and proposal["result"] in (None, "failed")]
+    return {"marker": state["marker"], "pending": pending, "to_apply": to_apply, "proposals": proposals}
+
+
+# ---- the sessions ----
+
+def is_alive(pid, start):
+    """True when the process `pid` runs and started at `start`, the start time of /proc/<pid>/stat."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            stat = handle.read()
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    return stat.rsplit(b")", 1)[1].split()[19].decode() == start
+
+
+def running_sessions():
+    """The ids of the sessions that run (spec 4.5)."""
+    calling = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not calling:
+        raise Refusal("CLAUDE_CODE_SESSION_ID is not set, so the calling session cannot be named")
+    running = {calling}
+    folder = os.path.join(config_folder(), "sessions")
+    try:
+        names = os.listdir(folder)
+    except FileNotFoundError:
+        return running
+    except OSError as problem:
+        raise Refusal(f"cannot read {folder}: {problem}")
+    for name in sorted(names):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            _need(isinstance(data, dict) and type(data.get("pid")) is int and isinstance(data.get("sessionId"), str)
+                  and isinstance(data.get("procStart"), str), "no pid, sessionId or procStart")
+            alive = is_alive(data["pid"], data["procStart"])
+        except FileNotFoundError:
+            continue  # the session ended
+        except (OSError, ValueError, RecursionError) as problem:
+            raise Refusal(f"a session file cannot be read: {path}: {problem}")
+        if alive:
+            running.add(data["sessionId"])
+    return running
+
+
+def cannot_list(problem):
+    """Raises the refusal for a transcript folder that is there and cannot be listed."""
+    if not isinstance(problem, (FileNotFoundError, NotADirectoryError)):
+        raise Refusal(f"a transcript folder cannot be read: {problem.filename}: {problem}")
+
+
+def listed(folder):
+    try:
+        return sorted(os.listdir(folder))
+    except OSError as problem:
+        cannot_list(problem)
+        return []
+
+
+def transcripts():
+    """{session id: [the main transcripts, then the subagent transcripts]}."""
+    sessions = {}
+    projects = os.path.join(config_folder(), "projects")
+    for project in listed(projects):
+        for name in listed(os.path.join(projects, project)):
+            if name.endswith(".jsonl"):
+                sessions.setdefault(name[:-len(".jsonl")], []).append(os.path.join(projects, project, name))
+    for files in sessions.values():
+        for main in list(files):
+            subagents = os.path.join(main[:-len(".jsonl")], "subagents")
+            files.extend(sorted(os.path.join(folder, name) for folder, _, names in os.walk(subagents, onerror=cannot_list)
+                                for name in names if name.startswith("agent-") and name.endswith(".jsonl")))
+    return sessions
+
+
+class Scan:
+    """What one session says, read line by line: its start folder, its pull request links and its used rows."""
+
+    def __init__(self, files, from_time, until):
+        self.start = None
+        self.pr_repos = set()
+        self.last = None
+        self.branches, self.cwds = set(), set()
+        self.invalid = 0
+        for path in files:  # the main transcripts first, so their first cwd is the start folder
+            try:
+                with open(path, "rb") as handle:
+                    for line in handle:
+                        self.read(line, from_time, until)
+            except FileNotFoundError:
+                continue  # removed since the listing
+            except OSError as problem:
+                raise Refusal(f"a transcript cannot be read: {path}: {problem}")
+
+    def read(self, line, from_time, until):
+        if not line.strip():
+            return
+        try:
+            row = json.loads(line.decode("utf-8"))
+            _need(isinstance(row, dict), "no object")
+        except (ValueError, RecursionError):
+            self.invalid += 1
+            return
+        cwd = row.get("cwd") if isinstance(row.get("cwd"), str) and row.get("cwd") else None
+        if self.start is None:
+            self.start = cwd
+        if row.get("type") == "pr-link":
+            self.pr_repos.add(str(row.get("prRepository") or "").lower())
+        moment = parse_time(row.get("timestamp"))
+        if moment is None or not from_time < moment <= until:
+            return
+        self.last = moment if self.last is None else max(self.last, moment)
+        if isinstance(row.get("gitBranch"), str) and row["gitBranch"]:
+            self.branches.add(row["gitBranch"])
+        if cwd:
+            self.cwds.add(cwd)
+
+
+def nearest_folder(path):
+    """The path, or its nearest parent that is a folder."""
+    while not os.path.isdir(path) and os.path.dirname(path) != path:
+        path = os.path.dirname(path)
+    return path
+
+
+def holds_other_repo(parent, repo):
+    """True when a folder of `parent` is a checkout of another repo."""
+    try:
+        return any(entry.is_dir() and not absent(os.path.join(entry.path, ".git")) and common_dir(entry.path) != repo.common
+                   for entry in os.scandir(parent))
+    except FileNotFoundError:
+        return False
+    except OSError:  # what cannot be read can be a checkout of another repo
+        return True
+
+
+def folder_exists(path):
+    """False only when there is surely no folder at `path`: one that cannot be reached may be there."""
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+
+
+def attribute(scan, repo, parents):
+    """"ours", "unattributed" or None (spec 4.2 and 4.4)."""
+    start = scan.start
+    if start is None:
+        return None
+    exists = folder_exists(start)
+    if any(within(start, worktree) for worktree in repo.worktrees):
+        nearest = nearest_folder(start)
+        # A removed repo that was nested here leaves no trace: only a pr-link row can tell it apart (spec review CM48).
+        if common_dir(nearest) == repo.common and (exists or scan.pr_repos <= {repo.pair}):
+            return "ours"
+    if exists:
+        return None
+    if scan.pr_repos and scan.pr_repos == {repo.pair}:
+        return "ours"
+    parent = os.path.realpath(os.path.dirname(start))
+    if not scan.pr_repos and parent in parents and not holds_other_repo(parent, repo):
+        return "ours"
+    if repo.pair in scan.pr_repos or parent in parents or os.path.basename(parent) == os.path.basename(repo.main):
+        return "unattributed"
+    return None
+
+
+def find_sessions(repo, state, parents, range_from, until):
+    """(read, skipped, unattributed by parent, the scans of the read sessions)."""
+    running = running_sessions()
+    read, skipped, unattributed, scans = [], [], {}, []
+    for session_id, files in transcripts().items():
+        stored = state["sessions"].get(session_id)
+        from_time = parse_time(stored["from"]) if stored else range_from
+        scan = Scan(files, from_time, until)
+        if scan.last is None:
+            continue
+        kind = attribute(scan, repo, parents)
+        if kind == "unattributed":
+            parent = os.path.realpath(os.path.dirname(scan.start))
+            entry = unattributed.setdefault(parent, {"parent": parent, "sessions": 0, "question": False, "ids": []})
+            entry["sessions"] += 1
+            entry["ids"].append(session_id)
+            entry["question"] = entry["question"] or (parent not in parents and not scan.pr_repos)
+        elif kind == "ours" and session_id in running:
+            skipped.append({"id": session_id, "from": iso(from_time)})
+        elif kind == "ours":
+            read.append({"id": session_id, "from": iso(from_time), "last": iso(scan.last), "files": files})
+            scans.append(scan)
+    return read, skipped, [unattributed[parent] for parent in sorted(unattributed)], scans
+
+
+# ---- the ledgers and the lost periods ----
+
+def export(repo, branches, unavailable):
+    """The output of `audit export` for `branches`, or None. Adds the sources that are not available."""
+    def missing(source, reason):
+        unavailable.append({"source": source, "reason": reason})
+
+    def none_of_the_export(reason):
+        for source in ("ledgers", "audit records", "declared test command", "worker markers"):
+            missing(source, reason)
+
+    if not repo.has_remote:
+        missing("pull requests", "the repo has no remote")
+        missing("audit records", "the repo has no remote")
+    if not branches:  # the command refuses a call with no branch
+        none_of_the_export("no used row names a branch")
+        return None
+    command = [sys.executable, "-I", AUDIT, "export", "--worktree", repo.main, "--branch", *branches]
+    try:
+        result = subprocess.run(command, env=repo_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                errors="replace", timeout=TIMEOUT_SECONDS)
+        _need(result.returncode == 0, f"exit code {result.returncode}: {result.stderr.strip()[:300]}")
+        data = json.loads(result.stdout)
+        _need(isinstance(data, dict) and all(key in data for key in EXPORT_KEYS), "the output lacks a key")
+        json.dumps({"export": data})  # it must also be writable at the depth that run.json holds it
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired) as problem:
+        none_of_the_export(f"the export failed: {problem}")
+        return None
+    events = {branch: entry["events"] for branch, entry in data["branches"].items()}
+    if all(value == [] for value in events.values()):
+        missing("ledgers", "no branch has a ledger")
+    for branch, value in events.items():
+        if isinstance(value, str):
+            missing("ledgers", f"branch {branch}: {value}")
+    if data["unreadable_records"]:  # the files can belong to other repos, so they are counted and not named
+        missing("audit records", f"{len(data['unreadable_records'])} record files cannot be read")
+    return data
+
+
+def cleanup_days():
+    path = os.path.join(config_folder(), "settings.json")
+    if not os.path.lexists(path):
+        return DEFAULT_CLEANUP_DAYS
+    try:
+        with open(path, encoding="utf-8") as handle:
+            settings = json.load(handle)
+        _need(isinstance(settings, dict), "it is not a JSON object")
+        days = settings.get("cleanupPeriodDays", DEFAULT_CLEANUP_DAYS)
+        _need(type(days) is int and 0 <= days <= 36500, "cleanupPeriodDays is not a number of days")
+    except (OSError, ValueError, RecursionError) as problem:
+        raise Refusal(f"settings.json cannot be read: {path}: {problem}")
+    return days
+
+
+def boot_time():
+    with open("/proc/stat", "rb") as handle:
+        seconds = next(int(line.split()[1]) for line in handle if line.startswith(b"btime "))
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+
+
+# ---- the private names ----
+
+def worktree_folders(path, parents, checkouts):
+    """The names of the worktree folders that `path` can be in, for the folders that `git worktree list` may not give."""
+    real = os.path.realpath(path)
+    names = []
+    for parent in sorted(parents, key=len, reverse=True):
+        if within(real, parent) and real != parent:
+            first = os.path.relpath(real, parent).split(os.sep)[0]
+            # A worktree inside a checkout makes that checkout a known parent: its own folders are no worktree folders.
+            top = git(os.path.join(parent, first), "rev-parse", "--show-toplevel")  # None for a removed folder
+            names = [] if top is not None and os.path.realpath(top) in checkouts else [first]
+            break
+    # A removed folder can be a removed worktree at any depth, and nothing says which part was the worktree: each removed part counts.
+    if not os.path.isdir(path):
+        names += os.path.relpath(real, nearest_folder(real)).split(os.sep)
+    return names
+
+
+def private_names(repo, parents, scans, session_ids, exported):
+    """The names that no text for the config repo may hold (spec 10.5). The closed pull requests are not read here."""
+    names = set(session_ids)
+    names.update(repo.branches)
+    names.update(os.path.basename(worktree) for worktree in repo.worktrees)
+    owners_and_repos = set()
+    for url in repo.remote_urls:
+        names.add(url)
+        trimmed = url.rstrip("/").removesuffix(".git")
+        host = None if trimmed.startswith("file://") else REMOTE_HOST.match(trimmed)  # a file URL is a local path
+        # A hosted path is the owner, with each group of a nested one, and the repo. A local path gives only the repo name.
+        owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
+    for scan in scans:
+        names.update(scan.branches)
+    checkouts = {os.path.realpath(worktree) for worktree in repo.worktrees}  # their base names are private above
+    for folder in set().union(*(scan.cwds for scan in scans)):
+        names.update(worktree_folders(folder, parents, checkouts))
+    for branch, entry in (exported or {}).get("branches", {}).items():
+        names.add(branch)
+        for record in entry["records"]:
+            names.add(record.get("base"))
+        if isinstance(entry["events"], list):
+            names.update(event.get("source") for event in entry["events"])
+    names.add(os.path.expanduser("~"))
+    names.add(getpass.getuser())
+    allowed = {name.lower() for name in (*ALLOWED_NAMES, os.path.basename(config_folder()))}
+    if os.path.realpath(repo.main) == config_folder():  # a run on the config repo
+        allowed.update(name.lower() for name in owners_and_repos)
+        allowed.update(path.lower() for path in (git(repo.main, "ls-files", "-z") or "").split("\0"))
+    else:
+        names.update(owners_and_repos)
+    return sorted(name for name in names if isinstance(name, str) and name and name.lower() not in allowed)
+
+
+# ---- collect ----
+
+def check_out(folder):
+    if not os.path.lexists(folder):
+        if not os.path.isdir(os.path.dirname(os.path.abspath(folder))):
+            raise Refusal(f"the parent of the --out folder does not exist: {folder}")
+    elif not os.path.isdir(folder):
+        raise Refusal(f"--out is not a folder: {folder}")
+    else:
+        try:
+            found = os.listdir(folder)
+        except OSError as problem:
+            raise Refusal(f"the --out folder cannot be read: {folder}: {problem}")
+        if found:
+            raise Refusal(f"the --out folder is not empty: {folder}")
+
+
+def start_of_date(text):
+    try:
+        _need(re.fullmatch(r"\d{4}-\d{2}-\d{2}", text), "form")
+        return datetime.datetime.strptime(text, "%Y-%m-%d").astimezone()
+    except (ValueError, OverflowError):
+        raise Refusal(f"--since needs a date of the form YYYY-MM-DD: {text!r}")
+
+
+def command_collect(args):
+    started = datetime.datetime.now(datetime.timezone.utc)
+    repo = Repo(args.repo)
+    state = read_state(repo.state_path())
+    if state["pending"] is not None:
+        raise Refusal("a run is pending: answer its proposals first")
+    if state["marker"] is None and args.since is None:
+        raise Refusal("there is no marker yet: give the start date with --since")
+    if state["marker"] is not None and args.since is not None:
+        raise Refusal("there is a marker, so --since is not allowed")
+    since = None if args.since is None else start_of_date(args.since)
+    check_out(args.out)
+    days = cleanup_days()
+    parents = {os.path.realpath(os.path.dirname(worktree)) for worktree in repo.worktrees[1:]}
+    parents.update(os.path.realpath(folder) for folder in (*state["worktree_parents"], *args.worktree_parent))
+    range_from = parse_time(state["marker"]) if state["marker"] else since
+    read, skipped, unattributed, scans = find_sessions(repo, state, parents, range_from, started)
+
+    unavailable = []
+    exported = export(repo, sorted({branch for scan in scans for branch in scan.branches}), unavailable)
+    session_ids = [entry["id"] for entry in (*read, *skipped)] + [session for entry in unattributed for session in entry.pop("ids")]
+    kept_from = started - datetime.timedelta(days=days)
+    boot = boot_time()
+    run = {
+        "range": {"from": iso(range_from), "to": iso(started)},
+        "repo": repo.main,
+        "worktrees": repo.worktrees,
+        "sessions": {"read": read, "skipped": skipped, "unattributed": unattributed},
+        "invalid_rows": sum(scan.invalid for scan in scans),
+        "unavailable": unavailable,
+        "lost": {"from": iso(range_from), "to": iso(kept_from)} if range_from < kept_from else None,
+        "lost_at_boot": iso(boot) if boot > range_from else None,  # the ledgers and the audit records before this time are lost
+        "export": exported,
+        "private_names": private_names(repo, parents, scans, session_ids, exported),
+    }
+    run_data = os.path.join(os.path.abspath(args.out), "run.json")
+    text = json.dumps(run)  # in one piece and before any write: json.dump recurses in Python and stops much sooner than the reader
+    made = not os.path.isdir(args.out)
+    try:
+        os.makedirs(args.out, mode=0o700, exist_ok=True)
+        descriptor = os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with open(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(text)
+        except OSError:
+            os.unlink(run_data)  # a refusal leaves nothing written
+            raise
+    except OSError as problem:
+        if made:
+            with contextlib.suppress(OSError):
+                os.rmdir(args.out)
+        raise Refusal(f"the --out folder cannot be written: {args.out}: {problem}")
+    return {"run_data": run_data, "range": run["range"], "read": [entry["id"] for entry in read],
+            "skipped": [entry["id"] for entry in skipped], "unattributed": unattributed, "invalid_rows": run["invalid_rows"],
+            "unavailable": unavailable, "lost": run["lost"], "lost_at_boot": run["lost_at_boot"]}
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="postmortem.py", allow_abbrev=False)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, function in (("status", command_status), ("collect", command_collect)):
+        command = commands.add_parser(name, allow_abbrev=False)
+        command.add_argument("--repo", required=True, help="a path inside the repo")
+        command.set_defaults(function=function)
+    collect = commands.choices["collect"]
+    collect.add_argument("--out", required=True, help="a new, empty folder")
+    collect.add_argument("--since", help="the start date of a first run, YYYY-MM-DD")
+    collect.add_argument("--worktree-parent", action="append", default=[], help="a folder that holds worktrees of this repo")
+    args = parser.parse_args(argv)
+    try:
+        output = args.function(args)
+    except Refusal as refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+    print(json.dumps(output))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
