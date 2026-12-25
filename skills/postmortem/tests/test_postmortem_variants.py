@@ -178,7 +178,8 @@ class CommandVariantTest(VariantCase):
         self.assertEqual(data["worktrees"], [self.main, self.linked])
 
     def test_the_script_imports_the_standard_library_only(self):
-        own = {"postmortem_events", "redact_rules"}  # the second file of the script, and the one set of masking rules (spec 7.3)
+        # The second file of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
+        own = {"postmortem_events", "redact_rules", "bash_reader"}
         names = []
         for path in (SCRIPT, os.path.join(os.path.dirname(SCRIPT), "postmortem_events.py")):
             with open(path) as handle:
@@ -263,8 +264,9 @@ class ExportAnswerVariantTest(VariantCase):
     def collect_with(self, answer, code=0, stub=None):
         script = os.path.join(self.root, "copy", "skills", "postmortem", "scripts", "postmortem.py")
         shutil.copytree(os.path.dirname(SCRIPT), os.path.dirname(script), dirs_exist_ok=True)
-        rules = os.path.join("hooks", "redact-secrets", "redact_rules.py")
-        self.write(os.path.join(self.root, "copy", rules), "def redact(text):\n    return text\n")
+        for rules, content in (("redact-secrets/redact_rules.py", "def redact(text):\n    return text\n"),
+                               ("bash-reader/bash_reader.py", "")):  # the sessions of these tests run no command
+            self.write(os.path.join(self.root, "copy", "hooks", *rules.split("/")), content)
         self.write(os.path.join(self.root, "copy", "hooks", "workflow-audit", "audit"),
                    stub or f"import sys\nprint({answer!r})\nsys.exit({code})\n")
         out = self.out_folder()

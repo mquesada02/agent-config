@@ -7,13 +7,16 @@ minutes as `spans` (the intervals of its transcript, so that one minute can coun
 """
 import collections
 import datetime
+import functools
 import json
 import os
 import re
-import shlex
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks", "redact-secrets"))
+HOOKS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks")
+AUDIT = os.path.join(HOOKS, "workflow-audit", "audit")
+sys.path[:0] = [os.path.join(HOOKS, "redact-secrets"), os.path.join(HOOKS, "bash-reader")]
+import bash_reader  # noqa: E402  (the one reader of Bash commands of this repo)
 from redact_rules import redact  # noqa: E402  (spec 7.3: the one set of rules)
 
 FAILED_LINE = "command-failed"  # the last line that hooks/redact-secrets/redact_pre.py gives a failed Bash call
@@ -22,12 +25,10 @@ NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the ro
 OWNER_DENIALS = ("user-rejected", "interrupted")  # spec 6, the row `owner-input`
 REPEATS = 3
 ORCA = ("orca", "orca-ide", "orca-dev")
-NAMING_ONLY = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "man")  # a segment of one of these only names a command
-SEPARATORS = "();<>|&\n"
 HANDOVER = "Worker handover:"
-HEREDOC = re.compile(r"<<<|<<-?[ \t]*(?P<quote>['\"]?)(?P<word>[A-Za-z_]\w*)(?P=quote)")
 MAIL_NOTICES = re.compile(r"(?:\s*You have \d+ orchestration messages?\. Run `?(?:orca|orca-ide|orca-dev) orchestration check"
                           r"(?: --(?:run|terminal) [\w-]+)*`?\.)+\s*")
+UNQUOTED_END_WORD = re.compile(r"(?<!<)<<(-?)[ \t]*([A-Za-z_][\w-]*)")
 RECOMMENDED = re.compile(r"\(recommended\)", re.IGNORECASE)
 COMMAND_ROW_STARTS = ("<command-message>", "<command-name>", "<bash-input>")
 INTERRUPTED_START = "[Request interrupted"
@@ -194,62 +195,53 @@ def normal_command(command):
     return " ".join(command.split()).removesuffix(FAILED_SUFFIX)
 
 
-def code_of(command):
-    """The command without its comments and heredoc bodies: their text runs nothing."""
-    text = command.replace("\\\n", " ")
-    found, ends, quote, index = [], [], None, 0
-    while index < len(text):
-        char = text[index]
-        if char == "\\" and quote != "'":
-            found.append(text[index:index + 2])
-            index += 2
-            continue
-        if quote:
-            quote = None if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif char == "#" and (index == 0 or text[index - 1] in " \t" + SEPARATORS):
-            end = text.find("\n", index)
-            index = len(text) if end < 0 else end
-            continue
-        elif char == "<" and (heredoc := HEREDOC.match(text, index)):
-            if heredoc.group("word"):  # not a here string
-                ends.append(heredoc.group("word"))
-            found.append(heredoc.group())
-            index = heredoc.end()
-            continue
-        elif char == "\n" and ends:
-            index += 1
-            for end in ends:
-                line = None
-                while index < len(text) and line != end:
-                    stop = text.find("\n", index)
-                    stop = len(text) if stop < 0 else stop
-                    line, index = text[index:stop].lstrip("\t"), stop + 1
-            ends = []
-            found.append("\n")
-            continue
-        found.append(char)
-        index += 1
-    return "".join(found)
+@functools.lru_cache(maxsize=None)
+def shell_reader():
+    """The Bash reader that the hooks share, and the audit script whose splitter it uses. Loaded at the first command that needs them."""
+    return bash_reader, bash_reader.load_audit(AUDIT, "postmortem_audit")
 
 
-def segments(command):
-    """The words of each simple command of a shell command."""
-    text = code_of(command)
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=SEPARATORS)
-    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+class OrcaCalls:
+    """The rules of one walk of the shared reader: they give no reason, they collect each `orca orchestration` call."""
+
+    def __init__(self):
+        reader, self.audit = shell_reader()
+        self.bodies = functools.partial(reader.substitution_bodies, self.audit)
+        self.walk = reader.Walk(self.audit, self)
+        self.found = {}  # the reader can give the body of a substitution twice, so equal calls of one command count once
+
+    def command_reason(self, command, depth):
+        # A gate keeps the body of an unquoted heredoc and of an interpreter heredoc. Neither runs a plain `orca` line as a call.
+        quoted = UNQUOTED_END_WORD.sub(r"<<\1'\2'", command)
+        command = self.audit.strip_data_heredocs(quoted, self.audit.S9_HEREDOC_READERS)
+        if depth <= self.audit.MAX_SHELL_DEPTH:
+            self.walk.read_reason(command, depth)
+
+    def substitution_bodies(self, word):
+        return self.bodies(word)
+
+    def first_word_reason(self, words):
+        return None
+
+    def word_reason(self, words, index, items, position, depth):
+        if os.path.basename(words[index]) in ORCA and words[index + 1:index + 2] == ["orchestration"] and len(words) > index + 2:
+            self.found[(words[index + 2], tuple(words[index + 3:]))] = None
+
+
+def orchestration_calls(command):
+    """(subcommand, the words after it) of each `orca orchestration` call of a command."""
+    if "orchestration" not in command:
+        return []
+    calls = OrcaCalls()
     try:
-        words = list(lexer)
-    except ValueError:  # a quote with no end, for example an apostrophe in a comment
-        words = [word for line in text.split("\n") for word in (*line.split(), "\n")]
-    found = [[]]
-    for word in words:
-        if word and all(char in SEPARATORS for char in word):
-            found.append([])
-        else:
-            found[-1].append(word)
-    return [segment for segment in found if segment]
+        calls.command_reason(command, 0)
+    except ValueError:  # the reader cannot split the text: read each line at white space, so that no call is lost
+        for line in command.split("\n"):
+            words = line.split()
+            if words and os.path.basename(words[0]) not in calls.audit.NAMING_ONLY_COMMANDS:
+                for index in range(len(words)):
+                    calls.word_reason(words, index, None, None, 0)
+    return [(name, list(words)) for name, words in calls.found]
 
 
 def option(words, name):
@@ -260,19 +252,6 @@ def option(words, name):
         if word.startswith(name + "="):
             return word[len(name) + 1:]
     return None
-
-
-def orchestration_calls(command):
-    """(subcommand, the words after it) of each `orca orchestration` call of a command."""
-    found = []
-    for words in segments(command):
-        if os.path.basename(words[0]) in NAMING_ONLY:
-            continue
-        for index in range(len(words) - 2):
-            if os.path.basename(words[index]) in ORCA and words[index + 1] == "orchestration":
-                found.append((words[index + 2], words[index + 3:]))
-                break
-    return found
 
 
 def is_wait(command):
@@ -392,6 +371,13 @@ class Transcript:
         return (index, None) if line == FAILED_LINE else (None, None)
 
 
+def holds_worker_input(rows, markers):
+    """A worker session has an input that holds all markers (spec 6.10). Only a real input counts: a report or a notice that quotes
+    them has another origin."""
+    return bool(markers) and any(row.is_input() and row.data.get("isMeta") is not True and row.kind in (None, "human")
+                                 and all(marker in row.text for marker in markers) for row in rows)
+
+
 class Session:
     """What the transcripts of one session give: its events, the waiting time for the owner and the unknown results."""
 
@@ -399,15 +385,12 @@ class Session:
         self.id, self.facts = entry["id"], facts
         from_time = parse_time(entry["from"])
         self.events, self.unknown, self.handovers = [], 0, []
-        waiting, worker = [], False
-        for number, path in enumerate(entry["files"]):  # one at a time: a transcript can be large
-            transcript = Transcript(path, from_time, until, number == 0)
-            if number == 0:
-                # A worker session has an input that holds all markers (spec 6.10). Only a real input counts: a report or a notice
-                # that quotes them has another origin.
-                worker = bool(facts.markers) and any(
-                    row.is_input() and row.data.get("isMeta") is not True and row.kind in (None, "human")
-                    and all(marker in row.text for marker in facts.markers) for row in transcript.rows)
+        waiting = []
+        # A session can have a main transcript in more than one project folder. A subagent transcript has another name.
+        mains = [path for path in entry["files"] if os.path.basename(path) == f"{self.id}.jsonl"]
+        worker = any(holds_worker_input(load(path), facts.markers) for path in mains)
+        for path in entry["files"]:  # one at a time: a transcript can be large
+            transcript = Transcript(path, from_time, until, path in mains)
             transcript.worker = worker
             transcript.waiting = self.waits_for_owner(transcript)
             waiting += transcript.waiting

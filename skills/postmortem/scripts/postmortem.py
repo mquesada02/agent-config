@@ -30,7 +30,7 @@ import sys
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from postmortem_events import Refusal, find_events, iso, parse_time  # noqa: E402
+from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time  # noqa: E402
 
 PROPOSAL_FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue",
                    "text", "answer", "answered", "note", "result", "link")
@@ -38,7 +38,6 @@ PENDING_STATES = {None: "open", "change": "to-rewrite", "accept": "answered", "r
 ALLOWED_NAMES = ("main", "master", "develop", "HEAD")
 DEFAULT_CLEANUP_DAYS = 30
 EXPORT_KEYS = ("declared_test_command", "base_caps", "worker_markers", "successor_prompts", "branches", "unreadable_records")
-AUDIT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks", "workflow-audit", "audit")
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
 # What stands before the path of a remote: a scheme and a host, or the host of the scp form (a colon before the first slash).
 REMOTE_HOST = re.compile(r"\w+://[^/]*/|[^/]+:")

@@ -656,6 +656,47 @@ class ReviewFindingTest(EventCase):
                 self.assertIn("go", [group["label"] for group in data["groups"]])
 
 
+class ShellReaderTest(EventCase):
+    """Review round 2: the calls of a command are read with the Bash reader that the hooks share."""
+
+    STOP = "orca orchestration worker-stop --dispatch ctx_1"
+
+    def stopped(self, command):
+        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
+
+    def test_the_heredoc_and_comment_forms_of_bash(self):
+        for command in (f"cat > n <<\\EOF\n{self.STOP}\nEOF", f"python3 - <<'EOF'\n{self.STOP}\nEOF"):
+            with self.subTest(command):
+                self.assertEqual(self.stopped(command), [])
+        for command in (f"cat > n <<END-MSG\ntext\nEND-MSG\n{self.STOP}", f"x=$((1<<shift))\n{self.STOP}",
+                        f"# a note \\\n{self.STOP}"):
+            with self.subTest(command):
+                self.assertEqual(len(self.stopped(command)), 1)
+
+    def test_a_call_in_a_substitution_or_a_shell_text(self):
+        for command in (f"out=$({self.STOP} --json)", f'echo "$({self.STOP})"', f"bash -c '{self.STOP}'", f"eval {self.STOP}"):
+            with self.subTest(command):
+                self.assertEqual(len(self.stopped(command)), 1)
+
+    def test_a_command_that_only_names_a_call(self):
+        for command in (f"which {self.STOP}", f"ag {self.STOP}", f"type {self.STOP}"):
+            with self.subTest(command):
+                self.assertEqual(self.stopped(command), [])
+
+    def test_a_command_that_the_reader_cannot_split(self):
+        self.assertEqual(len(self.stopped(f"echo $'a\\'b' \"\n{self.STOP}")), 1)
+
+    def test_every_main_transcript_of_a_session_is_a_main_transcript(self):
+        self.session("s1", self.place([typed(0, "first")]), project="p")
+        self.session("s1", self.place([typed(5, "second")]), project="q")
+        self.assertEqual(len(self.events(self.collected(), "owner-input")), 2)
+
+    def test_the_worker_markers_of_the_second_main_transcript(self):
+        self.session("s1", self.place([typed(0, "first")]), project="p")
+        self.session("s1", self.place([typed(5, WORKER_PREAMBLE)]), project="q")
+        self.assertEqual(self.events(self.collected(), "owner-input"), [])
+
+
 class BatchTest(EventCase):
     def denial(self, number, command="git push", text="denied"):
         start = number * 100
