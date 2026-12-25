@@ -79,7 +79,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ## Layout
 
-- A recorded path pattern comes before rows 2 to 4 of the table below ("Test location" in [write.md](../write.md)). A file with the role `support` has no test location with a pattern too.
+- An existing test file comes first, as item (b) of "Test location" in [write.md](../write.md) says. A recorded path pattern comes before rows 3 and 4 of the table below. A file with the role `support` has no test location with a pattern too.
 - Path derivation (the path that a loaded entry derives for a product file `P`). All paths are relative to the language root `R`. The path that write reports is the derived path prefixed with `R` (no prefix when `R` is the repo root). `<stem>` is the file name without `.py`, `<dir>` is the folder of `P`, and `<subdir>` is `<dir>` without its first folder. The first row that applies decides.
 
 | # | State of `P` | Derived path |
@@ -183,7 +183,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ### NAME-01
 
-**How to write**: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the pytest config: when pytest does not collect the file, the run result says so ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html)).
+**How to write**: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the pytest config, so the config still decides what the default run collects ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html)).
 
 **Check details**: compare the path of the file from the language root with each pattern that counts. `conftest.py` and a helper module with no test case are not checked.
 

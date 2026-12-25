@@ -364,7 +364,7 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 17)
+        self.assertEqual(len(cases), 18)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))

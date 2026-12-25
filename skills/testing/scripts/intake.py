@@ -1830,8 +1830,10 @@ PATH_CANDIDATES = {
 
 
 def rust_place(base, rel):
-    """(package folder, stem) of a Rust product file, as "Path derivation" of the Rust entry says,
-    else None. rel and the package folder are paths from the language root `base`."""
+    """(package folder, stem) of a Rust product file, with the stem of the Rust entry, else None.
+    It skips the no-path cases of "Path derivation" that depend on the file. It does not check the
+    test layout of the crate or a tests/<stem>/ folder: those are for write, and detection counts
+    files that exist. rel and the package folder are paths from the language root `base`."""
     folder = posixpath.dirname(rel)
     while folder and not os.path.isfile(os.path.join(base, folder, "Cargo.toml")):
         folder = posixpath.dirname(folder)

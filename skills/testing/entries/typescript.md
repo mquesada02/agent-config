@@ -261,7 +261,7 @@ Confirmed on 2026-11-20 (Node.js 22.23.3; facts marked `hand-run` were also run 
 
 - The layout facts come from `layout.typescript.test_paths` (recorded, else detected: first path segments under the language root that hold test files), `file_pattern` and `setup_files`. `file_pattern` and `setup_files` are read for detection only.
 - All paths below are relative to the language root `R`. The path that write reports is the derived path prefixed with `R` (no prefix when `R` is the repo root).
-- A recorded path pattern comes before rows 2 to 5 of each location table below ("Test location" in [write.md](../write.md)). Row 1 holds with a pattern too. The `<stem>` of a pattern is the file name of the product file without its extension.
+- An existing test file comes first, as item (b) of "Test location" in [write.md](../write.md) says. A recorded path pattern comes before rows 3 to 5 of each location table below. Row 1 holds with a pattern too. The `<stem>` of a pattern is the file name of the product file without its extension.
 
 ### Vitest
 
@@ -581,9 +581,9 @@ Examples:
 ### NAME-01
 
 **How to write**:
-- Vitest: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the Vitest config: when the runner does not collect the file, the run result says so.
-- Jest: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the Jest config: when the runner does not collect the file, the run result says so.
-- node:test: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the operands of the command: when the runner does not collect the file, the run result says so.
+- Vitest: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the Vitest config, so the config still decides what the default run collects ([vitest.dev page](https://vitest.dev/config/include)).
+- Jest: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the Jest config, so the config still decides what the default run collects ([jestjs.io page](https://jestjs.io/docs/configuration#testmatch-arraystring)).
+- node:test: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the operands of the command, so they still decide what the default run collects ([nodejs.org page](https://nodejs.org/api/test.html#running-tests-from-the-command-line)).
 
 **Check details**:
 - Vitest: compare the path of the file from the language root with each pattern that counts. A setup file or a fixture file with no test case is not checked.

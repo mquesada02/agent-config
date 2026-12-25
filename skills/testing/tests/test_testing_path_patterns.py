@@ -135,6 +135,11 @@ class RustTest(PathPatternCase):
                  "cart/tests/main.rs", "cart/tests/tool.rs", "cart/tests/bin_tool.rs", "cart/tests/common.rs")
         self.assertEqual(self.patterns("rust"), [])
 
+    def test_an_existing_target_folder_does_not_stop_the_count(self):
+        # Write derives no path when tests/<stem>/ exists. Detection counts files that exist.
+        self.put("cart/src/tax.rs", "cart/tests/tax.rs", "cart/tests/tax/helpers.rs")
+        self.assertEqual(self.patterns("rust"), [("<package>/tests/<stem>.rs", 1)])
+
     def test_a_crate_with_no_library_gives_no_stem(self):
         self.repo.put("cli/Cargo.toml", '[package]\nname = "cli"\n')
         self.put("cli/src/run.rs", "cli/tests/run.rs")
