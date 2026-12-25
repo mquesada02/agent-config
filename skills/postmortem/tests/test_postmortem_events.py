@@ -696,6 +696,52 @@ class ShellReaderTest(EventCase):
         self.session("s1", self.place([typed(5, WORKER_PREAMBLE)]), project="q")
         self.assertEqual(self.events(self.collected(), "owner-input"), [])
 
+    def test_quoted_backticks_and_substitutions_are_no_call(self):
+        for command in (f"echo 'run `{self.STOP}`'", f"git commit -m 'docs: use `{self.STOP}` to stop'",
+                        f"gh issue comment 1 --body 'Stop it with $({self.STOP}).'",
+                        f"orca-ide orchestration send --type status --subject s --body 'use `{self.STOP}`'"):
+            with self.subTest(command):
+                self.assertEqual(self.stopped(command), [])
+
+    def test_the_body_of_a_heredoc_that_no_shell_reads_is_no_call(self):
+        for command in (f"git commit -F - <<'EOF'\n{self.STOP}\nEOF", f"git commit -F - <<EOF\n{self.STOP}\nEOF",
+                        f"gh issue create --title t --body-file - <<'EOF'\n{self.STOP}\nEOF",
+                        f"cat <<EOF | tee f\n{self.STOP}\nEOF", f"cat <<-'EOF' | tee f\n\t{self.STOP}\n\tEOF",
+                        f'git commit -m "use bash" -F - <<EOF\n{self.STOP}\nEOF'):
+            with self.subTest(command):
+                self.assertEqual(self.stopped(command), [])
+
+    def test_the_body_of_a_heredoc_that_a_shell_reads_holds_calls(self):
+        for command in (f"bash <<'EOF'\n{self.STOP}\nEOF", f"cat <<EOF | sh\n{self.STOP}\nEOF",
+                        f"cat <<A\ntext\nA\n{self.STOP}"):
+            with self.subTest(command):
+                self.assertEqual(len(self.stopped(command)), 1)
+
+    def test_two_equal_calls_of_one_command_are_two_events(self):
+        for command in (f"{self.STOP}; {self.STOP}", f"{self.STOP} && {self.STOP}", f"echo $({self.STOP}); {self.STOP}"):
+            with self.subTest(command):
+                self.assertEqual(len(self.stopped(command)), 2)
+
+
+class TimeInsideTurnTest(EventCase):
+    """Review round 3."""
+
+    def test_the_time_outside_a_turn_does_not_count(self):
+        rows = [typed(0, "go", origin="peer"), bash(10, "c0", "make build"), failed(20, "c0"),
+                typed(1000, "next", origin="peer"), bash(1010, "c1", "make build"), failed(1020, "c1"),
+                bash(1020, "c2", "make build"), failed(1030, "c2")]
+        # 10 s to 20 s and 1000 s to 1030 s. The time from 20 s to the next input is outside a turn.
+        self.assertEqual(self.only(self.run_events(rows), "command-repeated")["minutes"], round(40 / 60, 4))
+
+    def test_a_repeated_background_ask_of_a_worker_is_idle(self):
+        rows = [typed(0, WORKER_PREAMBLE)]
+        for number in range(3):
+            start = 200 * number + 10
+            rows += [bash(start, f"a{number}", "orca orchestration ask --question x", run_in_background=True),
+                     started(start + 1, f"a{number}"), say(start + 2), notice(start + 100, f"a{number}", status="failed", code=1)]
+        # The time between the three asks counts, the time of each ask does not.
+        self.assertEqual(self.only(self.run_events(rows), "command-repeated")["minutes"], round(200 / 60, 4))
+
 
 class BatchTest(EventCase):
     def denial(self, number, command="git push", text="denied"):

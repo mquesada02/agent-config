@@ -24,11 +24,11 @@ FAILED_SUFFIX = " || echo " + FAILED_LINE
 NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the row `call-denied`
 OWNER_DENIALS = ("user-rejected", "interrupted")  # spec 6, the row `owner-input`
 REPEATS = 3
-ORCA = ("orca", "orca-ide", "orca-dev")
 HANDOVER = "Worker handover:"
 MAIL_NOTICES = re.compile(r"(?:\s*You have \d+ orchestration messages?\. Run `?(?:orca|orca-ide|orca-dev) orchestration check"
                           r"(?: --(?:run|terminal) [\w-]+)*`?\.)+\s*")
-UNQUOTED_END_WORD = re.compile(r"(?<!<)<<(-?)[ \t]*([A-Za-z_][\w-]*)")
+QUOTED_TEXT = re.compile(r"'[^']*'|\"[^\"]*\"")
+SHELL_WORD = re.compile(r"[^\s;&|()<>'\"]+")
 RECOMMENDED = re.compile(r"\(recommended\)", re.IGNORECASE)
 COMMAND_ROW_STARTS = ("<command-message>", "<command-name>", "<bash-input>")
 INTERRUPTED_START = "[Request interrupted"
@@ -197,51 +197,77 @@ def normal_command(command):
 
 @functools.lru_cache(maxsize=None)
 def shell_reader():
-    """The Bash reader that the hooks share, and the audit script whose splitter it uses. Loaded at the first command that needs them."""
-    return bash_reader, bash_reader.load_audit(AUDIT, "postmortem_audit")
+    """The audit script, whose Bash splitter the hooks share. Loaded at the first command that needs it."""
+    return bash_reader.load_audit(AUDIT, "postmortem_audit")
 
 
-class OrcaCalls:
-    """The rules of one walk of the shared reader: they give no reason, they collect each `orca orchestration` call."""
+def without_heredoc_bodies(audit, command):
+    """The command without the body of each heredoc that no shell reads: such a body is data, so bash runs none of its lines. A heredoc
+    with no end line stays."""
+    lines = command.split("\n")
+    kept, index = [], 0
+    while index < len(lines):
+        line = lines[index]
+        kept.append(line)
+        index += 1
+        words = SHELL_WORD.findall(QUOTED_TEXT.sub(" ", line))
+        by_shell = any(os.path.basename(word) in audit.SHELLS for word in words)
+        for operator in audit.HEREDOC_OPERATOR.finditer(line):
+            end_word = operator.group("word").strip("'\"\\")
+            end = next((n for n in range(index, len(lines))
+                        if (lines[n].lstrip("\t") if operator.group("dash") else lines[n]) == end_word), None)
+            if end is None:
+                break
+            if by_shell:
+                kept.extend(lines[index:end + 1])
+            index = end + 1
+    return "\n".join(kept)
 
-    def __init__(self):
-        reader, self.audit = shell_reader()
-        self.bodies = functools.partial(reader.substitution_bodies, self.audit)
-        self.walk = reader.Walk(self.audit, self)
-        self.found = {}  # the reader can give the body of a substitution twice, so equal calls of one command count once
 
-    def command_reason(self, command, depth):
-        # A gate keeps the body of an unquoted heredoc and of an interpreter heredoc. Neither runs a plain `orca` line as a call.
-        quoted = UNQUOTED_END_WORD.sub(r"<<\1'\2'", command)
-        command = self.audit.strip_data_heredocs(quoted, self.audit.S9_HEREDOC_READERS)
-        if depth <= self.audit.MAX_SHELL_DEPTH:
-            self.walk.read_reason(command, depth)
+def calls_in(audit, command, depth):
+    """Each `orca orchestration` call of a command text, in order. Raises ValueError for a text that the splitter cannot split."""
+    if depth > audit.MAX_SHELL_DEPTH:
+        return
+    # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
+    for segment in audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str):
+        if not isinstance(segment, list):
+            continue
+        words = audit._command_words(segment)
+        if not words or os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
+            continue
+        for index, word in enumerate(words):
+            name, rest = os.path.basename(word), words[index + 1:]
+            script = " ".join(rest) if name == "eval" else \
+                bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
+            if script:
+                yield from calls_in(audit, script, depth + 1)
+                break
+        else:
+            yield from orca_call(audit, words)
 
-    def substitution_bodies(self, word):
-        return self.bodies(word)
 
-    def first_word_reason(self, words):
-        return None
-
-    def word_reason(self, words, index, items, position, depth):
-        if os.path.basename(words[index]) in ORCA and words[index + 1:index + 2] == ["orchestration"] and len(words) > index + 2:
-            self.found[(words[index + 2], tuple(words[index + 3:]))] = None
+def orca_call(audit, words):
+    """(subcommand, the words after it) of the first `orca orchestration` call of one segment, if it has one."""
+    for index, word in enumerate(words):
+        if os.path.basename(word) in audit.ORCA_COMMANDS and words[index + 1:index + 2] == ["orchestration"] and len(words) > index + 2:
+            yield words[index + 2], [str(item) for item in words[index + 3:]]
+            return
 
 
 def orchestration_calls(command):
     """(subcommand, the words after it) of each `orca orchestration` call of a command."""
     if "orchestration" not in command:
         return []
-    calls = OrcaCalls()
+    audit = shell_reader()
     try:
-        calls.command_reason(command, 0)
-    except ValueError:  # the reader cannot split the text: read each line at white space, so that no call is lost
+        return list(calls_in(audit, command, 0))
+    except ValueError:  # the splitter cannot split the text: read each line at white space, so that no call is lost
+        found = []
         for line in command.split("\n"):
             words = line.split()
-            if words and os.path.basename(words[0]) not in calls.audit.NAMING_ONLY_COMMANDS:
-                for index in range(len(words)):
-                    calls.word_reason(words, index, None, None, 0)
-    return [(name, list(words)) for name, words in calls.found]
+            if words and os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS:
+                found += orca_call(audit, words)
+        return found
 
 
 def option(words, name):
