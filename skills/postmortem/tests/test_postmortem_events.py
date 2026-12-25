@@ -796,6 +796,49 @@ class ReviewRoundFourTest(EventCase):
         self.assertEqual(os.listdir(out) if os.path.isdir(out) else [], [])
 
 
+class ReviewRoundFiveTest(EventCase):
+    STOP = "orca orchestration worker-stop --dispatch ctx_1"
+
+    def stopped(self, command):
+        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
+
+    def test_only_a_shell_that_reads_the_heredoc_keeps_its_body(self):
+        for first in ("bash check.sh && cat > brief.md <<'EOF'", "grep -c bash x || cat > brief.md <<'EOF'",
+                      "sh setup.sh; cat <<'EOF' > brief.md", "bash check.sh | cat <<'EOF' > brief.md"):
+            with self.subTest(first):
+                self.assertEqual(self.stopped(f"{first}\n{self.STOP}\nEOF"), [])
+        for first in ("cd /tmp && bash <<'EOF'", "bash 2>&1 <<'EOF'", "cat <<'EOF' |& sh", "bash <<'EOF'; echo done"):
+            with self.subTest(first):
+                self.assertEqual(len(self.stopped(f"{first}\n{self.STOP}\nEOF")), 1)
+
+    def test_a_denial_with_no_call_row_adds_no_waiting_time(self):
+        for kind in ("user-rejected", "interrupted"):
+            with self.subTest(kind):
+                data = self.run_events([typed(0, "go"), say(5), denied(20, "c9", kind)])
+                self.assertEqual(data["waiting_minutes"], 0)
+
+    def test_the_masking_is_the_one_of_the_redaction_rules(self):
+        self.session("s1", self.place([typed(0, "go")]))
+        work = os.path.join(self.root, "copy")
+        for part in ("skills/postmortem/scripts", "hooks"):
+            shutil.copytree(os.path.join(SKILL, "..", "..", part), os.path.join(work, part))
+        self.write(os.path.join(work, "hooks", "redact-secrets", "redact_rules.py"), "def redact(text):\n    return 'STUBBED'\n")
+        script = os.path.join(work, "skills", "postmortem", "scripts", "postmortem.py")
+        out = self.out_folder()
+        done = subprocess.run([sys.executable, "-I", script, "collect", "--repo", self.main, "--out", out, "--since", date_ago(30)],
+                              capture_output=True, text=True, env=self.env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.out = out
+        self.assertIn("label: STUBBED", self.batches())
+
+    def test_the_answers_of_a_multi_select_in_another_order_are_a_correction(self):
+        labels = ("Alpha (Recommended)", "Beta (recommended)")
+        question = {"question": "Which?", "multiSelect": True, "options": [{"label": label} for label in labels]}
+        rows = [typed(0, "go"), use(10, "q1", "AskUserQuestion", {"questions": [question]}),
+                result(20, "q1", data={"answers": {"Which?": f"{labels[1]}, {labels[0]}"}})]
+        self.assertEqual(len(self.events(self.run_events(rows), "owner-input")), 2)
+
+
 class BatchTest(EventCase):
     def denial(self, number, command="git push", text="denied"):
         start = number * 100

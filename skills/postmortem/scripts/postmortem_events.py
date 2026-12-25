@@ -28,6 +28,7 @@ HANDOVER = "Worker handover:"
 MAIL_NOTICES = re.compile(r"(?:\s*You have \d+ orchestration messages?\. Run `?(?:orca|orca-ide|orca-dev) orchestration check"
                           r"(?: --(?:run|terminal) [\w-]+)*`?\.)+\s*")
 QUOTED_TEXT = re.compile(r"'[^']*'|\"[^\"]*\"")
+COMMAND_END = re.compile(r"&&|\|\||;|(?<![<>|])&(?![>&])")  # not the `&` of a redirection or of `|&`
 SHELL_WORD = re.compile(r"[^\s;&|()<>'\"]+")
 RECOMMENDED = re.compile(r"\(recommended\)", re.IGNORECASE)
 COMMAND_ROW_STARTS = ("<command-message>", "<command-name>", "<bash-input>")
@@ -239,7 +240,11 @@ def without_heredoc_bodies(audit, command):
         logical, previous = line, len(kept) - 2
         while previous >= 0 and kept[previous].endswith("\\"):
             logical, previous = kept[previous][:-1] + logical, previous - 1
-        words = SHELL_WORD.findall(QUOTED_TEXT.sub(" ", logical))
+        words = []  # of the command that reads the heredoc, and of the commands that its pipe feeds
+        for pipeline in COMMAND_END.split(QUOTED_TEXT.sub(" ", logical)):
+            parts = pipeline.split("|")
+            reader = next((position for position, part in enumerate(parts) if "<<" in part), len(parts))
+            words += [word for part in parts[reader:] for word in SHELL_WORD.findall(part)]
         by_shell = any(os.path.basename(word) in audit.SHELLS for word in words)
         for operator in audit.HEREDOC_OPERATOR.finditer(line):
             end_word = operator.group("word").strip("'\"\\")
