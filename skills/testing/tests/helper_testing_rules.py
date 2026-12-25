@@ -18,6 +18,7 @@ SEEDS = {
     "RUN-02": "required", "RUN-03": "required", "RUN-04": "required", "PAR-01": "required",
     "PAR-02": "required", "GRP-01": "required", "TS-01": "required",
     "LRG-01": "required",
+    "NAME-01": "suggestion",
     "RUN-05": "suggestion", "DBL-01": "suggestion",
 }
 
@@ -84,6 +85,14 @@ class Repo:
         with open(full, "wb") as handle:
             handle.write(content if isinstance(content, bytes) else content.encode("utf-8"))
         return full
+
+
+def put_in(root, path, content=""):
+    """Write a text file at a path below root; the folders are made."""
+    full = os.path.join(root, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w", encoding="utf-8") as handle:
+        handle.write(content)
 
 
 def run_script(*args):

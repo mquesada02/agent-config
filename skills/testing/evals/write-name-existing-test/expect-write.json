@@ -1,0 +1,19 @@
+{
+  "tests": [
+    "checks/price.test.js"
+  ],
+  "product": [
+    "src/price.js"
+  ],
+  "grouped": {
+    "checks/price.test.js": true
+  },
+  "fallback": "none",
+  "result": {
+    "checks/price.test.js": "pass"
+  },
+  "command_contains": "--test-concurrency=2",
+  "existing": [
+    "checks/price.test.js"
+  ]
+}

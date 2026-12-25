@@ -10,8 +10,8 @@ This skill helps write and judge runnable tests: fast, isolated, safe to run in 
 ## Modes
 
 - `/testing setup`: detect the repo test facts, ask a short interview and write the repo rules file. See [setup.md](setup.md) and the setup flow below.
-- `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. Review knows the kind of each test file and checks large tests. It never runs a "test that review does not run" ([general.md](general.md)). See [review.md](review.md) and the review flow below.
-- `/testing write`: write runnable tests for a change, run them and report. See [write.md](write.md) and the write flow below.
+- `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. Review knows the kind of each test file, checks large tests and reports a new or renamed test file that breaks a recorded path pattern. It never runs a "test that review does not run" ([general.md](general.md)). See [review.md](review.md) and the review flow below.
+- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. See [write.md](write.md) and the write flow below.
 
 ## Setup flow
 
@@ -49,13 +49,14 @@ The repo rules live in `docs/agents/testing.md` of the product repo. The intake 
 python3 <skill folder>/scripts/intake.py <repo root> [file ...]
 ```
 
-It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has five keys:
+It prints one JSON object with the keys `rules` and `detected`. The `rules` object has the keys `found`, `settings`, `missing_sections`, `disabled_without_reason`, `unknown_ids`, `invalid_settings` and `error`. The `detected` object has six keys:
 
 - `languages`: a list of `{name, root, manifest}` for `rust`, `typescript` and `python`. The `manifest` is `null` when the root holds none. The manifests of `python` are `pyproject.toml`, `setup.py` and `setup.cfg`. A folder of a browser tool is no TypeScript root (see below). The manifest in the `root` of a recorded group of an added kind, other than the repo root, gives no language root.
 - `entries`: for each `[file ...]` argument, the language entry to load: `rust`, `typescript`, `python` or `general`. In a folder with manifests of two or more languages, the file extension decides. A path outside the repo root is a usage error (exit code 2).
 - `roles`: for each `[file ...]` argument, its role (see "File roles").
 - `facts`: for each listed language, the detected test facts. Each fact is `{value, status, source}`. The `status` is `detected`, `default` or `unknown`. The script always prints them. Use them when the rules file is missing or malformed.
 - `large_tools`: for each added kind, the list of the tools found, in alphabetical order. The script reads manifests, tool config files, imports in test files and the commands of recorded groups. It knows `playwright`, `cypress`, `thirtyfour`, `fantoccini`, `testcontainers`, `pact`, `schemathesis`, `oasdiff`, `k6`, `locust` and `artillery`.
+- `path_patterns`: for each listed language, a list of `{pattern, count}`. The `pattern` is a candidate path of the test files, from the language root. The `count` is the number of test files that fit it and that belong to a product file that exists. A file that fits two candidates counts for the first one. The list holds each candidate with a count above zero, the highest count first, and is empty when no file fits. Setup proposes from it and does not copy it into the rules file.
 
 A folder with a `package.json` is no TypeScript root when all of these hold: the manifest names Playwright or Cypress, it has no `dependencies` (only `devDependencies`), it has no script `dev`, `start` or `build`, the folder has no `src` folder, and a folder above it holds a manifest. A root that `[[languages]]` records always counts.
 

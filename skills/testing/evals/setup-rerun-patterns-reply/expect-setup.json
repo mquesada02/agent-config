@@ -1,0 +1,9 @@
+{
+  "set": {
+    "layout.typescript.test_path_pattern": "tests/<subdir>/<stem>.test.<ext>",
+    "layout.typescript.kind_path_patterns.snapshot": "snapshots/<stem>.test.<ext>"
+  },
+  "contains": [
+    "- Keep tests small."
+  ]
+}

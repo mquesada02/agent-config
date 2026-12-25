@@ -12,7 +12,7 @@ import helper_testing_rules as helper
 
 SKILL_MD = os.path.join(helper.SKILL, "SKILL.md")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-ID = re.compile(r"^(ASSERT|RUN|PAR|DBL|GRP|RS|TS|LRG)-\d{2}$")
+ID = re.compile(r"^(ASSERT|RUN|PAR|DBL|GRP|RS|TS|LRG|NAME)-\d{2}$")
 SEVERITIES = ("critical", "required", "suggestion")
 TEST_FILE_NAMES = re.compile(r"^(test_testing_|helper_testing_|grade_testing_).+\.py$")
 
@@ -110,7 +110,7 @@ ROUTER_MARKERS = ("Scope", "Intake", "General", "Entries", "Review")
 RULE_TEXT_IDS = (
     "ASSERT-01", "ASSERT-02", "ASSERT-03", "RUN-01",
     "RUN-02", "RUN-03", "RUN-04", "RUN-05", "PAR-01", "PAR-02", "GRP-01", "DBL-01", "RS-01", "TS-01",
-    "LRG-01", "LRG-02",
+    "LRG-01", "LRG-02", "NAME-01",
 )
 # The how-to of these ids is in large.md, for every language, so no entry has a subsection for them.
 LARGE_RULE_IDS = ("LRG-01", "LRG-02")
@@ -364,12 +364,35 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 14)
+        self.assertEqual(len(cases), 17)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
                 self.assertIsInstance(data, dict)
                 self.assertLessEqual(set(data), SETUP_EXPECT_KEYS)
+
+
+class FileNameTextTest(unittest.TestCase):
+    def test_write_holds_the_location_order_a_to_g(self):
+        text = read(WRITE_MD).split("## Test location\n")[1].split("\n## ")[0]
+        self.assertEqual(re.findall(r"^- \*\*\(([a-z])\)", text, re.MULTILINE), list("abcdefg"))
+        states = text.split("**(g)")[1]
+        self.assertEqual(re.findall(r"^  (\d)\. ", states, re.MULTILINE), ["2", "3", "4", "5"])
+
+    def test_review_runs_the_git_commands_that_list_the_new_files(self):
+        text = read(REVIEW_MD)
+        for command in ("git diff --name-status -M --merge-base <default branch>",
+                        "git ls-files --others --exclude-standard"):
+            with self.subTest(command):
+                self.assertIn(command, section(text, "## New files"))
+        self.assertIn("the git commands that list the changed files", text)
+        self.assertIn("`NAME-01 (git cannot list the new files)`", text)
+
+    def test_setup_asks_the_file_name_question_and_warns(self):
+        text = read(SETUP_MD)
+        self.assertIn("Ask six questions", text)
+        self.assertIn("6. **File names.**", text)
+        self.assertIn("`No group selects <pattern>.`", text)
 
 
 WRITE_MARKERS = ("Scope", "Intake", "General", "Entries", "Write")
@@ -699,7 +722,7 @@ class LargeModuleTest(unittest.TestCase):
         ids = next(line for line in section(text, "## Files of an added kind") if "check only" in line)
         self.assertEqual(ANY_ID.findall(ids.split("For a medium")[0]),
                          ["ASSERT-01", "ASSERT-02", "ASSERT-03", "RUN-01", "RUN-02", "RUN-05", "PAR-01", "PAR-02",
-                          "GRP-01", "LRG-01", "LRG-02"])
+                          "GRP-01", "LRG-01", "LRG-02", "NAME-01"])
         for part in ("`not run (no group for kind <kind>)`", "`not run (large test or service needed)`",
                      "`RUN-04 (files not run: <paths>)`", "`RUN-04 (command runs a large test or needs a service)`",
                      "`LRG-01 (<command name> selection unreadable)`", "never starts a service"):
@@ -738,7 +761,7 @@ class LargeModuleTest(unittest.TestCase):
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
 CASE_NAME_AREAS = {"assert": "ASSERT", "run": "RUN", "par": "PAR", "dbl": "DBL", "grp": "GRP", "rs": "RS",
-                   "lrg": "LRG", "ts": "TS", "jest": "TS", "node": "TS"}
+                   "lrg": "LRG", "name": "NAME", "ts": "TS", "jest": "TS", "node": "TS"}
 GRADER_PATTERN = re.compile(r"^pattern: '(.*)'$", re.MULTILINE)
 GRADER_FLAGS = re.compile(r"^flags: (\w+)$", re.MULTILINE)
 

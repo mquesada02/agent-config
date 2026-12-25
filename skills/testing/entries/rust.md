@@ -63,6 +63,7 @@ Each fact below is confirmed from the docs on 2026-11-20, or is marked as unconf
 - Integration tests are in `<crate root>/tests/`. They use the public interface only: each file is its own crate. Put shared helpers in `tests/common/mod.rs`, never in `tests/common.rs` (that file would be a test crate with no tests).
 - Inline `#[cfg(test)] mod tests` units stay in the product file. They are out of reach of write, which edits no product file. Write never writes a doc test either.
 - The `layout.rust.test_paths` and `file_pattern` settings are read for detection only. They do not decide a test location.
+- A recorded path pattern comes before the derivation below ("Test location" in [write.md](../write.md)). The stem below is the `<stem>` of a pattern, and a case below that derives no path gives no test location with a pattern too.
 - Path derivation (the path that a loaded entry derives for a product file). The path is `<crate root>/tests/<stem>.rs`. The crate root is the nearest crate folder up the tree from the product file; a nearer binary-only crate is the crate root, so it gives no path. Derive a path only when the product file is under `<crate root>/src/` and the crate has `src/lib.rs` and the default test layout.
   - The stem is the path under `src/` without `.rs`, with `/` replaced by `_` and a trailing `/mod` dropped.
   - Derive no path when `tests/<stem>/` already exists, for `main.rs`, `build.rs`, a file under `src/bin/`, `src/mod.rs`, a stem `common` and a file outside every crate.
@@ -162,6 +163,12 @@ These facts come from the research file named above. The detected library facts 
 **How to write**: a doc test is a fenced block in a `///` or `//!` comment of the library target. Write the example so that it compiles and runs; hide setup lines with a leading `#`; end an example that uses `?` with a hidden `Ok::<(), E>(())` line. Use `text` or a hidden line, not `ignore`, for a block that must not run. Run doc tests with the doc command `cargo test --doc`, and record it in `commands.rust.doc`. Add a group whose command runs it when the language has groups. Write adds no doc test.
 
 **Check details**: read the three conditions of the rule in the general file this way. (1) The runner: the `name` key of the rules-file table `[runner.rust]`, else `detected.facts.rust.runner.name`; both absent means not nextest. (2) Doc tests exist: a crate under the root has `src/lib.rs` and no `doctest = false` in `[lib]`, and a `.rs` file under that crate's `src/` has a fenced block (a line that starts with three backticks or three tildes) in a `///` or `//!` comment that rustdoc compiles (no attribute that starts with `ignore`, no `text` or other-language tag; `no_run`, `compile_fail` and `should_panic` blocks count). Do not scan `/** */` comments, `#[doc]` attributes or indented blocks. (3) The doc tests are not run: with at least one Rust group, no group command runs doc tests; with none, the effective doc command is null or an empty string. A group of an added kind is no Rust group for this check, and its command is not read. A group command runs doc tests when it is a `cargo test` command that has `--doc`, or has no token of the unreadable selector class and no `--test`. A command of the class Only ignored does not count. A `cargo nextest` command never does. A group command that starts with neither `cargo test` nor `cargo nextest` is not decided. The `Where` cell lists the rules-file line of the `doc` key and the line of the first Rust `[[groups]]` table; when neither exists, it lists `<root>/Cargo.toml:1` of each failing root (`Cargo.toml:1` for a root of `.`).
+
+### NAME-01
+
+**How to write**: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern of a present kind or of the language names the folder `tests` before the file name.
+
+**Check details**: read the pattern from the language root, with `<package>` as the folder of the crate. Only a file with a test case counts: `tests/common/mod.rs` holds helpers and no test case.
 
 ## Design how-to
 

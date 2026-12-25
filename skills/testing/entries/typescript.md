@@ -261,6 +261,7 @@ Confirmed on 2026-11-20 (Node.js 22.23.3; facts marked `hand-run` were also run 
 
 - The layout facts come from `layout.typescript.test_paths` (recorded, else detected: first path segments under the language root that hold test files), `file_pattern` and `setup_files`. `file_pattern` and `setup_files` are read for detection only.
 - All paths below are relative to the language root `R`. The path that write reports is the derived path prefixed with `R` (no prefix when `R` is the repo root).
+- A recorded path pattern comes before rows 2 to 5 of each location table below ("Test location" in [write.md](../write.md)). Row 1 holds with a pattern too. The `<stem>` of a pattern is the file name of the product file without its extension.
 
 ### Vitest
 
@@ -576,6 +577,18 @@ Examples:
 - Example: `node --test --test-update-snapshots` => row 3
 
 - Not checked entry forms for Jest and `node:test`: `TS-01 (command of <names> is not a plain Jest command)` and `TS-01 (command of <names> is not a plain node:test command)`. The Vitest form stays. There is one `Not checked:` bullet in all, with the form of the runner. Each entry is written only for its own runner.
+
+### NAME-01
+
+**How to write**:
+- Vitest: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the Vitest config: when the runner does not collect the file, the run result says so.
+- Jest: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the Jest config: when the runner does not collect the file, the run result says so.
+- node:test: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the operands of the command: when the runner does not collect the file, the run result says so.
+
+**Check details**:
+- Vitest: compare the path of the file from the language root with each pattern that counts. A setup file or a fixture file with no test case is not checked.
+- Jest: compare the path of the file from the language root with each pattern that counts. A manual mock under `__mocks__` holds no test case and is not checked.
+- node:test: compare the path of the file from the language root with each pattern that counts. A helper file that a test file imports, with no test case, is not checked.
 
 ## Design how-to
 

@@ -281,5 +281,46 @@ class ReplyCaseTest(unittest.TestCase):
                 self.assertTrue(matches(case, "reload-line", block["text"]))
 
 
+def draft_trace(text):
+    return "\n".join([say("Looking."), say("## Draft before writing\n\n" + text)])
+
+
+class FileNameCaseTest(unittest.TestCase):
+    PATTERN = "e2e/<stem>.flow.<ext>"
+
+    def test_the_new_tool_config_must_collect_the_recorded_pattern(self):
+        right = draft_trace("testDir: \x27e2e\x27 and testMatch: \x27**/*.flow.ts\x27, " + self.PATTERN)
+        wrong = draft_trace("testDir: \x27tests/e2e\x27 and testMatch: \x27**/*.e2e.ts\x27, " + self.PATTERN)
+        case = "setup-pattern-new-tool"
+        self.assertTrue(matches(case, "config-collects-the-pattern", right))
+        self.assertTrue(matches(case, "default-path-not-collected", right))
+        self.assertFalse(matches(case, "config-collects-the-pattern", wrong))
+        self.assertFalse(matches(case, "default-path-not-collected", wrong))
+
+    def test_a_tool_of_the_unit_runner_gets_no_kind_pattern(self):
+        case = "setup-pattern-unit-runner"
+        language = "test_path_pattern = \"<dir>/<stem>.test.<ext>\""
+        self.assertTrue(matches(case, "language-pattern-proposed", draft_trace(language)))
+        self.assertTrue(matches(case, "no-kind-pattern", draft_trace(language + "\nNo kind_path_patterns.")))
+        for proposed in ("kind_path_patterns = { contract = \"x\" }", "[layout.typescript.kind_path_patterns]"):
+            self.assertFalse(matches(case, "no-kind-pattern", draft_trace(language + "\n" + proposed)))
+
+    def test_the_draft_shows_both_patterns_with_their_counts(self):
+        case = "setup-rerun-patterns"
+        right = draft_trace("- `tests/<subdir>/<stem>.test.<ext>`: 2\n- `<dir>/<stem>.test.<ext>`: 1")
+        self.assertTrue(matches(case, "both-patterns-with-counts", right))
+        self.assertFalse(matches(case, "both-patterns-with-counts",
+                                 draft_trace("- `tests/<subdir>/<stem>.test.<ext>`: 2")))
+
+    def test_the_warning_line_is_for_the_pattern_that_no_group_selects(self):
+        case = "setup-rerun-patterns-reply"
+        right = "No group selects snapshots/<stem>.test.<ext>."
+        self.assertTrue(matches(case, "warning-for-the-kind-pattern", right))
+        self.assertFalse(matches(case, "warning-for-the-kind-pattern", "No group selects it."))
+        self.assertFalse(matches(case, "no-warning-for-the-language-pattern", right))
+        self.assertTrue(matches(case, "no-warning-for-the-language-pattern",
+                                "No group selects `tests/<subdir>/<stem>.test.<ext>`."))
+
+
 if __name__ == "__main__":
     unittest.main()

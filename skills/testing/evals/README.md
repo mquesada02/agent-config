@@ -19,7 +19,7 @@ claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --s
 - `--keep-temp` keeps the trace of each run. Plugin eval prints the kept folders (`/tmp/claude-eval-*`, read-only). Move them to a dated backup folder under `/tmp` when you are done. Never delete them recursively.
 - Add `--case <glob>` to run one case.
 
-Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply`, `setup-rerun-add-python-open-step-reply`, `setup-large-e2e-reply`, `setup-large-e2e-declined-reply` (first turn `setup-large-e2e`), `setup-large-rerun-contract-reply` and `setup-large-browser-folder-reply`, each with the folder of its first turn):
+Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply`, `setup-rerun-add-python-open-step-reply`, `setup-large-e2e-reply`, `setup-large-e2e-declined-reply` (first turn `setup-large-e2e`), `setup-large-rerun-contract-reply`, `setup-large-browser-folder-reply`, `setup-rerun-patterns-reply` and `setup-pattern-new-tool-reply`, each with the folder of its first turn):
 
 ```
 python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>-reply/expect-setup.json [--before <rules file as it was before the run>]
@@ -207,6 +207,20 @@ Each folder holds one case:
 | `setup-large-browser-folder-reply` | Setup adds the group with `root = "e2e"`, installs nothing and keeps the recorded values. |
 | `setup-large-rust-service` | An `e2e-service` group with service keys and no tool. Turn 1: the draft names `#[ignore]` and keeps `cargo test`. |
 | `setup-large-rust-service-reply` | Setup writes the group with its service keys and keeps the default command. |
+| `name-01-new-and-old` | An old test file and an untracked one both break the recorded pattern: review gives one `NAME-01` row, for the new file only. |
+| `name-01-clean` | The old file breaks the pattern and the untracked one fits it: no `NAME-01` row. |
+| `name-01-kind-pattern-only` | Only a pattern of the kind `property` is recorded: an untracked test file gives no `NAME-01` row. |
+| `name-01-kind-base` | Two languages each have an `e2e-browser` group, and the TypeScript pattern of the kind starts at `web/`: the file at the pattern gives no row, and the other one gives `NAME-01`. |
+| `write-name-language-pattern` | A recorded pattern of the language: the new test file is at the pattern. |
+| `write-name-kind-pattern` | A pattern of the language and one of the kind `unit`: the new test file is at the pattern of the kind. |
+| `write-name-existing-test` | A test file exists at the recorded pattern: the new test cases go into it. |
+| `write-name-user-path` | The user names a path that breaks the recorded pattern: the test is written there. The case with no recorded pattern is `write-node-derived-path`. |
+| `setup-rerun-patterns` | A re-run on a file with no pattern keys. Turn 1: the draft shows the two detected patterns with their counts and the two answers. |
+| `setup-rerun-patterns-reply` | Setup adds the pattern of the language and the pattern of a kind, keeps every other value, and warns `No group selects <pattern>.` for the pattern of the kind only. |
+| `setup-pattern-new-tool` | A new browser tool and a pattern for its kind in one interview. Turn 1: the config of the draft collects the pattern and not the default path. |
+| `setup-pattern-new-tool-reply` | The reply `no` to the same draft: setup installs nothing and changes no file. |
+| `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
+| `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`. |
 
 The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 
