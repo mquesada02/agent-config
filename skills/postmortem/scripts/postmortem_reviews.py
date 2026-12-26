@@ -6,7 +6,7 @@ import datetime
 import json
 import subprocess
 
-from postmortem_events import parse_time
+from postmortem_events import parse_time, redact
 
 PULL_LIMIT = 1000
 PULL_FIELDS = {"number": int, "title": str, "headRefName": str, "url": str, "isCrossRepository": bool}
@@ -57,7 +57,7 @@ def rounds_of(exported):
                 cap_event = "cap-passed"
             found.append({"loop": event["loop"], "phase": event["phase"], "reviewers": event["reviewers"],
                           "time": parse_time(event["time"]), "end": max(ends[phase]), "event": cap_event,
-                          "findings": [f"finding {item['id']} {item['loc']}: {reasons[item['id']]}" for item in blocking]})
+                          "findings": [f"finding {item['id']} {item['loc']}: {redact(reasons[item['id']])}" for item in blocking]})
     return found
 
 

@@ -173,6 +173,12 @@ class AuditFailedTest(WorkCase):
         data = self.run_events(self.calls((RECORD, FAIL)))
         self.assertNotIn(token, self.batches() + json.dumps(data["events"]))
 
+    def test_a_secret_of_an_evidence_block_is_masked(self):
+        value = "Synthetic" + "Value-12345"
+        self.record(30, [{"id": "S2", "result": "fail", "evidence": f"password: |\n  {value}"}])
+        data = self.run_events(self.calls((RECORD, FAIL)))
+        self.assertNotIn(value, self.batches() + json.dumps(data["events"]))
+
     def test_a_background_audit_call_reads_the_output_of_its_notice(self):
         path = self.write(os.path.join(self.root, "output.txt"), FAIL + "\n")
         rows = [typed(0, "go"), bash(10, "c1", CHECK, run_in_background=True), started(11, "c1"),
@@ -225,6 +231,17 @@ class CapTest(WorkCase):
         self.assertEqual(group["label"], "code-review correctness")
         self.assertIn("finding F1 a.py:1: breaks the rule here", self.batches())
         self.minutes(self.only(data, "cap-passed"), 100)
+
+    def test_a_secret_at_the_start_of_a_finding_reason_is_masked(self):
+        values = ["Synthetic" + "Value-12345", "Synthetic" + "Value-67890"]
+        reasons = [f"password: {values[0]}", f"- api_key: {values[1]}"]  # a ledger reason is one line
+        self.review(5, [finding(5, f"F{number}", reason=reason) for number, reason in enumerate(reasons)]
+                    + [verdict("F0", "confirmed")])
+        data = self.collected()
+        self.only(data, "cap-reached")
+        self.assertIn("finding F1 ", self.batches())
+        for value in values:
+            self.assertNotIn(value, self.batches() + json.dumps(data["events"]))
 
     def test_the_cap_event_uses_the_main_transcript_that_holds_the_reviewers(self):
         self.review(7, [finding(5, "F1"), verdict("F1", "confirmed")])
@@ -700,6 +717,23 @@ class WorkDiscardedTest(WorkCase):
     def test_a_failing_search_after_a_discard_is_the_failing_step(self):
         for command in ("git reset --hard x && grep -q TODO a.py", "git revert abc; rg TODO",
                         f"{self.CLEANUP} --abandon /w/a && which nothing && echo done"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command, ok=False))), 1)
+
+    def test_a_redirection_or_a_substitution_is_no_command_after_the_discard(self):
+        for command in ("git reset --hard x 2>&1", "git reset --hard x >&2", "git reset --hard x &> log", "git reset --hard x >| log",
+                        "git reset --hard x > log 2>&1", '(git reset --hard x) 2>&1', "{ git reset --hard x; }",
+                        "if true; then git reset --hard x; fi", "for a in b; do git reset --hard x; done",
+                        "git reset --hard $(git merge-base HEAD origin/main)", 'git reset --hard "$(cat ref)"',
+                        "git revert `git log -1 --format=%h`", "git reset --hard x < <(cat ref)",
+                        f'{self.CLEANUP} --abandon "$(git rev-parse --show-toplevel)"', 'git reset --hard x && echo "$(date)"'):
+            with self.subTest(command):
+                self.assertEqual(self.discarded(self.command(command, ok=False)), [])
+
+    def test_a_discard_before_the_last_command_counts_with_redirections_and_substitutions(self):
+        for command in ("git reset --hard x 2>&1 | tail -3", "git reset --hard x >&2 && make $(cat f)", "x=$(git reset --hard y) && make",
+                        "make && x=$(git reset --hard y) && false", "git reset --hard x && (cd a && make test)",
+                        'bash -c "git reset --hard x && make"'):
             with self.subTest(command):
                 self.assertEqual(len(self.discarded(self.command(command, ok=False))), 1)
 

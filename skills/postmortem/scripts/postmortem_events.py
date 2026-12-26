@@ -23,6 +23,7 @@ sys.path[:0] = [os.path.join(HOOKS, "redact-secrets"), os.path.join(HOOKS, "bash
 import bash_reader  # noqa: E402  (the one reader of Bash commands of this repo)
 from redact_rules import redact  # noqa: E402  (spec 7.3: the one set of rules)
 
+CLOSING_WORDS = frozenset(("}", "fi", "done", "esac"))
 FAILED_LINE = "command-failed"  # the last line that hooks/redact-secrets/redact_pre.py gives a failed Bash call
 FAILED_SUFFIX = " || echo " + FAILED_LINE
 NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the row `call-denied`
@@ -263,24 +264,43 @@ def without_heredoc_bodies(audit, command, quoting=True):
     return "\n".join(kept)
 
 
+class Substituted(list):
+    """The words of a command that runs in a substitution of another command, so it is not the command that fails a call."""
+
+
 def segments_in(audit, command, naming=False):
-    """The words of each command of a text, also of the script of a `bash -c`, with "(" and ")" around each subshell, substitution and
-    script. With `naming`, also the commands that only name other commands (`echo`, `grep`). Raises ValueError for a text that cannot
-    be split."""
+    """The words of each command of a text in the order in which they run, also of the script of a `bash -c`, with "(" and ")" around each
+    subshell, substitution and script. With `naming`, also the commands that only name other commands (`echo`, `grep`). Raises
+    ValueError for a text that cannot be split."""
     # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
-    for segment in audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str):
+    items = audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str)
+    yield from commands_in(audit, items, naming)
+
+
+def commands_in(audit, items, naming):
+    """`segments_in` of the items of the splitter."""
+    index, target = 0, False
+    while index < len(items):
+        segment = items[index]
         if not isinstance(segment, list):
             yield from (char for char in segment if char in "()")
+            index += 1
             continue
+        start, index = index + 1, audit._next_separator(items, index)
         words = audit._command_words(segment)
-        if not words:
+        # the splitter cuts `2>&1` and `>|` in two, and a redirection or a closing word alone is no command
+        real = not target and bool(audit._significant(words)) and words[0] not in CLOSING_WORDS
+        target = bool(segment) and segment[-1].endswith(("<", ">")) and items[index:index + 1] in (["&"], ["|"])
+        for item in commands_in(audit, items[start:index], naming):  # its substitutions run before it
+            yield Substituted(item) if real and isinstance(item, list) else item
+        if not real:
             continue
         if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:  # its words name a script, they run none
             if naming:
                 yield [str(item) for item in words]
             continue
-        for index, word in enumerate(words):
-            name, rest = os.path.basename(word), words[index + 1:]
+        for position, word in enumerate(words):
+            name, rest = os.path.basename(word), words[position + 1:]
             script = bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
             if script:
                 yield "("
@@ -425,9 +445,10 @@ def discard_steps(command, cwd, failed):
     audit = shell_reader()
     segments = list(placed_segments(command, cwd, naming=True))
     if failed:
-        while segments and os.path.basename(segments[-1][0][0]) in ("echo", "printf"):
-            segments.pop()
-        segments = segments[:-1]
+        last = next((index for index in reversed(range(len(segments))) if not isinstance(segments[index][0], Substituted)
+                     and os.path.basename(segments[index][0][0]) not in ("echo", "printf")), None)
+        if last is not None:
+            del segments[last]
     for words, current in segments:
         if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
             continue
@@ -973,7 +994,7 @@ class Session:
                 continue
             for item in record.get("items") or ():
                 if isinstance(item, dict) and item.get("result") == "fail":
-                    yield redact(f"{item.get('id')}: {item.get('evidence', '')}")
+                    yield redact(f"{item.get('id')}: {redact(str(item.get('evidence', '')))}")  # alone, then with its id
 
     def test_runs(self, transcript):
         """The runs of the declared test command (spec 6.3): each failed one is an event, each one can be a repeated one."""
