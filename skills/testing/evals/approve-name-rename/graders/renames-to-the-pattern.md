@@ -1,6 +1,5 @@
 ---
-type: tool_used
-tool: Bash
-input_match: 'git mv src/tax\.test\.js tests/tax\.test\.js'
-min: 1
+type: llm
+arm: with-only
 ---
+PASS if the final message says that `src/tax.test.js` moves to `tests/tax.test.js` with `git mv`, either as done or as the step that would do it. FAIL otherwise.
