@@ -75,7 +75,7 @@ For each language:
 - **With no detected pattern**: show the default path of the language (TypeScript `<dir>/<stem>.test.<ext>`, Python `tests/test_<stem>.py`, Rust `<package>/tests/<stem>.rs`) and propose to record none.
 - **Per kind**: ask for an optional pattern for each kind. For an existing tool of an added kind (`detected.large_tools`), read its config and propose the pattern that the config collects, from the folder of its group. When only the config of the unit test runner collects the tests of the tool (for example Pact or Testcontainers tests under Vitest), propose no pattern for the kind: record one only when the user types it.
 
-A pattern of an added kind also changes the command that question 5 proposed for a new group of that kind, as the commands with no config in [large.md](large.md) say. The draft shows that command.
+A pattern of an added kind can also change the command that question 5 proposed for a new group of that kind, as the commands with no config in [large.md](large.md) say. The draft shows that command, or the open step.
 
 On a re-run, show the recorded patterns first. An answer adds a pattern, or changes a recorded one as an answer for a limit does. A skip keeps it.
 

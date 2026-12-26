@@ -40,13 +40,12 @@ A development dependency is added with the package manager of the repo:
 
 The smallest config puts the tests of a kind in their own folder and collects the default path of [general.md](general.md). When the user records a pattern for the kind, the config collects that pattern instead.
 
-Some commands of this file name the default folder or glob, and no config stands behind them: `pytest tests/e2e` of pytest-playwright, and the `node --test`, `pytest` and `unittest` commands of "Testcontainers" and "Pact". When a pattern is recorded for the kind, setup proposes such a command of a new group with the pattern in its place. A command that the user types is kept. `<folder>` is the part of the pattern before its first placeholder, up to the last slash, else `.`. `<glob>` is the file name of the pattern with each placeholder replaced by `*`.
+Some commands of this file name the default folder or glob, and no config stands behind them: `pytest tests/e2e` of pytest-playwright, and the `node --test`, `pytest` and `unittest` commands of "Testcontainers" and "Pact". A recorded pattern of the kind changes such a command of a new group only when the pattern has its own folder and a file name that the runner collects. A command that the user types is kept.
 
-- `node --test "<path glob>"`, where the path glob is the pattern with `<dir>`, `<subdir>` and `<package>` replaced by `**`, and `<stem>` and `<ext>` by `*` ([node](https://nodejs.org/api/test.html)).
-- `pytest <folder> -o 'python_files=<glob>'` ([pytest](https://docs.pytest.org/en/stable/reference/reference.html)). A default glob (`test_*.py` or `*_test.py`) needs no `-o`.
-- `python -m unittest discover -s <folder> -p '<glob>'` ([unittest](https://docs.python.org/3/library/unittest.html)). A glob that starts with `test` and ends with `.py` needs no `-p`.
-
-When `<folder>` is `.` and the command has no `-o` and no `-p`, it also runs other tests: say so in the report.
+- **Own folder**: the part of the pattern before its first placeholder names a folder that holds no product file. That folder is `<folder>`.
+- **Collected file name**: for pytest, it fits `python_files` (the repo setting, else the default patterns of "The default command"). For `unittest`, it fits `test*.py`. `node --test` collects each file that its glob matches.
+- **The command**: `pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test "<folder>/**/<glob>"`, where `<glob>` is the file name of the pattern with each placeholder replaced by `*`. "The default command" then applies to the recorded pattern.
+- **Every other pattern**: keep the command of the group and the default command, and name both in the report as an open step for the user.
 
 | Tool | Packages | Files that setup adds |
 |---|---|---|

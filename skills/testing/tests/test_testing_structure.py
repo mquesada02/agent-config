@@ -364,7 +364,7 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 21)
+        self.assertEqual(len(cases), 23)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -2188,10 +2188,13 @@ class SetupExpectTest(unittest.TestCase):
 
     def test_a_command_with_no_config_takes_the_pattern_of_its_kind(self):
         large = read(os.path.join(helper.SKILL, "large.md"))
-        for part in ("`pytest <folder> -o 'python_files=<glob>'`", "`python -m unittest discover -s <folder> -p '<glob>'`",
-                     "`node --test \"<path glob>\"`", "A command that the user types is kept."):
+        for part in ("only when the pattern has its own folder and a file name that the runner collects",
+                     "holds no product file", "it fits `python_files` (the repo setting", "it fits `test*.py`",
+                     "`pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test \"<folder>/**/<glob>\"`",
+                     "keep the command of the group and the default command", "A command that the user types is kept."):
             self.assertIn(part, large)
-        self.assertIn("changes the command that question 5 proposed", read(os.path.join(helper.SKILL, "setup.md")))
+        self.assertNotIn("-o 'python_files=", large)
+        self.assertIn("change the command that question 5 proposed", read(os.path.join(helper.SKILL, "setup.md")))
 
     def test_the_python_location_gives_no_path_that_breaks_collection(self):
         layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]

@@ -234,8 +234,12 @@ Each folder holds one case:
 | `setup-pattern-warning-groups-reply` | The warning appears for the pattern of a kind that only a group of a present kind selects. It does not appear when a group that counts is unreadable, or when a group with no `kind` selects the pattern. |
 | `setup-pattern-kind-config` | A browser tool with its own config and no unit test. Turn 1: the draft shows the default path, records no pattern of the language and proposes the pattern that the config collects. |
 | `setup-pattern-kind-config-reply` | Setup writes the pattern of the kind and no pattern of the language. |
-| `setup-pattern-named-command` | pytest-playwright with a pattern for `e2e-browser`, in one interview. Turn 1: the proposed group command collects the pattern, and the default command leaves its folder out. |
-| `setup-pattern-named-command-reply` | Setup writes the command of the pattern and the pattern of the kind. |
+| `setup-pattern-named-command` | pytest-playwright with a pattern that has its own folder, in one interview. Turn 1: the group command and the default command follow the pattern. |
+| `setup-pattern-named-command-reply` | Setup writes both commands and the pattern of the kind. |
+| `setup-pattern-named-command-no-folder` | The pattern sits beside the product file. Turn 1: both commands stay and the draft names the open step. |
+| `setup-pattern-named-command-no-folder-reply` | Setup writes the two unchanged commands and the pattern, and reports the open step. |
+| `setup-pattern-named-command-uncollected` | The pattern has a file name that pytest does not collect. Turn 1: both commands stay and the draft names the open step. |
+| `setup-pattern-named-command-uncollected-reply` | Setup writes the two unchanged commands and the pattern, and reports the open step. |
 | `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
 | `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`, and warns `No group selects <pattern>.` for the pattern of the language, because the only group has an added kind. |
 
