@@ -63,6 +63,10 @@ class AuditFailedTest(WorkCase):
         self.minutes(event, 60)  # from the failed result (40 s) to the end of the transcript (100 s)
         self.assertEqual([group["label"] for group in data["groups"] if group["event"] == "audit-failed"], ["S2 L1"])
 
+    def test_the_item_xc_is_a_failed_item(self):
+        data = self.run_events(self.calls((CHECK, "S1 pass\nXC fail\nresult fail")))
+        self.assertEqual([group["label"] for group in data["groups"] if group["event"] == "audit-failed"], ["XC"])
+
     def test_near_misses(self):
         for command, text in ((CHECK, OK), ("grep -c 'result fail' notes", FAIL), ("cat audit.txt", FAIL)):
             with self.subTest(command):
@@ -145,14 +149,14 @@ class AuditFailedTest(WorkCase):
 
     def test_two_audit_calls_in_one_bash_call_keep_their_worktrees(self):
         both = f"{CHECK}; {CHECK.replace('/w/a', '/w/b')}"
-        for text, items in ((f"{FAIL}\n{OK}", ["S2 L1"]), (f"{OK}\n{FAIL}", ["S2 L1"]),
-                            (f"{FAIL}\ndigest 2 bytes\n--- digest ---\nxx\nS3 fail\nresult fail", ["S2 L1", "S3"])):
+        for text in (f"{FAIL}\n{OK}", f"{OK}\n{FAIL}",
+                     f"{FAIL}\ndigest 2 bytes\n--- digest ---\nxx\nS3 fail\nresult fail"):
             with self.subTest(text):
                 data = self.run_events(self.calls((both, text), (CHECK, "S4 fail\nresult fail")))
                 labels = sorted(group["label"] for group in data["groups"] if group["event"] == "audit-failed")
                 # the later call of /w/a joins the event of /w/a
                 expected = {f"{FAIL}\n{OK}": ["S2 L1 S4"], f"{OK}\n{FAIL}": ["S2 L1", "S4"]}.get(text, ["S2 L1 S4", "S3"])
-                self.assertEqual(labels, expected, items)
+                self.assertEqual(labels, expected)
 
     def test_a_result_that_no_call_of_the_command_can_be_given_to(self):
         other = CHECK.replace('/w/a', '/w/b')
@@ -828,7 +832,7 @@ class WorkDiscardedTest(WorkCase):
         self.work_session("x1", foreign)
         self.assertIsNone(self.only(self.run_events([say(0)]), "work-discarded")["minutes"])
 
-    def work_session(self, name, folder, branch="feat/gone", days=None):
+    def work_session(self, name, folder, branch="feat/gone"):
         rows = [typed(0, "go"), say(30), typed(40, "more", origin="peer"), say(100)]
         self.session(name, [{"cwd": folder, "gitBranch": branch, **item} for item in rows])
 
