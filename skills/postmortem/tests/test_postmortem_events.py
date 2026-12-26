@@ -245,6 +245,8 @@ class WorkerStoppedTest(EventCase):
                         "orca-ide orchestration send --type status --subject 'worker-stop escalation'",
                         "grep -r 'orca orchestration worker-stop' docs",
                         "echo orca orchestration worker-stop",
+                        "LC_ALL=C echo orca orchestration worker-stop",
+                        "if true; then echo orca orchestration worker-stop; fi",
                         "orca-ide orchestration worker-show --dispatch ctx_1",
                         "orca-ide orchestration send --type escalation --subject 'Worker handover: successor term_2'"):
             with self.subTest(command):
@@ -411,6 +413,11 @@ class WorkerSessionTest(EventCase):
                 with self.subTest(command=command, background=background):
                     # 10 s to 140 s is 130 s, with 100 s of them idle.
                     self.assertEqual(self.repeated_across(command, background=background), 0.5)
+
+    def test_an_ask_in_the_text_of_a_heredoc_is_not_idle(self):
+        # Spec section 12, "heredoc of #1339": no event and no idle time.
+        command = "bash <<EOF\norca orchestration ask --question x\nEOF"
+        self.assertEqual(self.repeated_across(command), round(130 / 60, 4))
 
     def test_a_call_that_is_no_wait(self):
         for command, worker in (("orca orchestration check --terminal t", True), ("orca orchestration ask --question x", False)):
@@ -687,6 +694,9 @@ class ShellReaderTest(EventCase):
     def test_a_command_that_the_reader_cannot_split(self):
         self.assertEqual(len(self.stopped(f"echo $'a\\'b' \"\n{self.STOP}")), 1)
 
+    def test_the_text_of_a_heredoc_is_data_when_the_reader_cannot_split(self):
+        self.assertEqual(self.stopped(f"echo $'it\\'s'\ncat <<EOF\n{self.STOP}\nEOF"), [])
+
     def test_every_main_transcript_of_a_session_is_a_main_transcript(self):
         self.session("s1", self.place([typed(0, "first")]), project="p")
         self.session("s1", self.place([typed(5, "second")]), project="q")
@@ -712,11 +722,23 @@ class ShellReaderTest(EventCase):
             with self.subTest(command):
                 self.assertEqual(self.stopped(command), [])
 
-    def test_the_body_of_a_heredoc_that_a_shell_reads_holds_calls(self):
-        for command in (f"bash <<'EOF'\n{self.STOP}\nEOF", f"cat <<EOF | sh\n{self.STOP}\nEOF",
-                        f"cat <<A\ntext\nA\n{self.STOP}"):
+    def test_the_text_of_a_heredoc_that_a_shell_runs_is_data_too(self):
+        # Spec section 12, "heredoc of #1339".
+        for first in ("bash <<'EOF'", "sh <<EOF", "cat <<EOF | sh", "cd /tmp && bash <<EOF"):
+            with self.subTest(first):
+                self.assertEqual(self.stopped(f"{first}\n{self.STOP}\nEOF"), [])
+
+    def test_a_call_outside_a_heredoc_counts_before_and_after_it(self):
+        for command in (f"{self.STOP}\nbash <<EOF\n{self.STOP}\nEOF\n{self.STOP}",
+                        f"{self.STOP}; cat <<A <<B\nx\nA\ny\nB\n{self.STOP}"):
             with self.subTest(command):
-                self.assertEqual(len(self.stopped(command)), 1)
+                self.assertEqual(len(self.stopped(command)), 2)
+
+    def test_a_heredoc_inside_a_substitution_is_data(self):
+        for command in (f"x=$(cat <<EOF\n{self.STOP}\nEOF\n)", f"x=`cat <<EOF\n{self.STOP}\nEOF\n`",
+                        f'git commit -m "$(cat <<EOF\n{self.STOP}\nEOF\n)"'):
+            with self.subTest(command):
+                self.assertEqual(self.stopped(command), [])
 
     def test_two_equal_calls_of_one_command_are_two_events(self):
         for command in (f"{self.STOP}; {self.STOP}", f"{self.STOP} && {self.STOP}", f"echo $({self.STOP}); {self.STOP}"):
@@ -759,9 +781,6 @@ class ReviewRoundFourTest(EventCase):
     def test_a_heredoc_inside_a_substitution_in_quotes_is_one(self):
         self.assertEqual(self.stopped(f'git commit -m "$(cat <<\'EOF\'\n`{self.STOP}`\nit\'s data\nEOF\n)"'), [])
 
-    def test_a_continued_line_of_a_shell_keeps_its_heredoc(self):
-        self.assertEqual(len(self.stopped(f"bash \\\n <<EOF\n{self.STOP}\nEOF")), 1)
-
     def test_a_part_of_the_recommended_options_of_a_multi_select_is_a_correction(self):
         labels = ("Alpha (Recommended)", "Beta (recommended)")
         question = {"question": "Which?", "multiSelect": True, "options": [{"label": label} for label in (*labels, "Gamma")]}
@@ -801,15 +820,6 @@ class ReviewRoundFiveTest(EventCase):
 
     def stopped(self, command):
         return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
-
-    def test_only_a_shell_that_reads_the_heredoc_keeps_its_body(self):
-        for first in ("bash check.sh && cat > brief.md <<'EOF'", "grep -c bash x || cat > brief.md <<'EOF'",
-                      "sh setup.sh; cat <<'EOF' > brief.md", "bash check.sh | cat <<'EOF' > brief.md"):
-            with self.subTest(first):
-                self.assertEqual(self.stopped(f"{first}\n{self.STOP}\nEOF"), [])
-        for first in ("cd /tmp && bash <<'EOF'", "bash 2>&1 <<'EOF'", "cat <<'EOF' |& sh", "bash <<'EOF'; echo done"):
-            with self.subTest(first):
-                self.assertEqual(len(self.stopped(f"{first}\n{self.STOP}\nEOF")), 1)
 
     def test_a_denial_with_no_call_row_adds_no_waiting_time(self):
         for kind in ("user-rejected", "interrupted"):

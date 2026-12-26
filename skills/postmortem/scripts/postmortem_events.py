@@ -27,9 +27,6 @@ REPEATS = 3
 HANDOVER = "Worker handover:"
 MAIL_NOTICES = re.compile(r"(?:\s*You have \d+ orchestration messages?\. Run `?(?:orca|orca-ide|orca-dev) orchestration check"
                           r"(?: --(?:run|terminal) [\w-]+)*`?\.)+\s*")
-QUOTED_TEXT = re.compile(r"'[^']*'|\"[^\"]*\"")
-COMMAND_END = re.compile(r"&&|\|\||;|(?<![<>|])&(?![>&])")  # not the `&` of a redirection or of `|&`
-SHELL_WORD = re.compile(r"[^\s;&|()<>'\"]+")
 RECOMMENDED = re.compile(r"\(recommended\)", re.IGNORECASE)
 COMMAND_ROW_STARTS = ("<command-message>", "<command-name>", "<bash-input>")
 INTERRUPTED_START = "[Request interrupted"
@@ -228,42 +225,29 @@ def hidden(audit, prefix):
     return False
 
 
-def without_heredoc_bodies(audit, command):
-    """The command without the body of each heredoc that no shell reads: such a body is data, so bash runs none of its lines. A heredoc
-    with no end line stays."""
+def without_heredoc_bodies(audit, command, quoting=True):
+    """The command without the text of each heredoc: it is data, also when a shell runs it (spec section 12, "heredoc of #1339"). A
+    heredoc with no end line stays. With `quoting` False the quotes of the text are not known, so each `<<` counts."""
     lines = command.split("\n")
     kept, index = [], 0
     while index < len(lines):
         line = lines[index]
         kept.append(line)
         index += 1
-        logical, previous = line, len(kept) - 2
-        while previous >= 0 and kept[previous].endswith("\\"):
-            logical, previous = kept[previous][:-1] + logical, previous - 1
-        words = []  # of the command that reads the heredoc, and of the commands that its pipe feeds
-        for pipeline in COMMAND_END.split(QUOTED_TEXT.sub(" ", logical)):
-            parts = pipeline.split("|")
-            reader = next((position for position, part in enumerate(parts) if "<<" in part), len(parts))
-            words += [word for part in parts[reader:] for word in SHELL_WORD.findall(part)]
-        by_shell = any(os.path.basename(word) in audit.SHELLS for word in words)
         for operator in audit.HEREDOC_OPERATOR.finditer(line):
-            end_word = operator.group("word").strip("'\"\\")
-            if hidden(audit, "\n".join(kept[:-1] + [line[:operator.start()]])):
+            if quoting and hidden(audit, "\n".join(kept[:-1] + [line[:operator.start()]])):
                 continue
+            end_word = operator.group("word").strip("'\"\\")
             end = next((n for n in range(index, len(lines))
                         if (lines[n].lstrip("\t") if operator.group("dash") else lines[n]) == end_word), None)
             if end is None:
                 break
-            if by_shell:
-                kept.extend(lines[index:end + 1])
             index = end + 1
     return "\n".join(kept)
 
 
-def calls_in(audit, command, depth):
+def calls_in(audit, command):
     """Each `orca orchestration` call of a command text, in order. Raises ValueError for a text that the splitter cannot split."""
-    if depth > audit.MAX_SHELL_DEPTH:
-        return
     # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
     for segment in audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str):
         if not isinstance(segment, list):
@@ -273,10 +257,9 @@ def calls_in(audit, command, depth):
             continue
         for index, word in enumerate(words):
             name, rest = os.path.basename(word), words[index + 1:]
-            script = " ".join(rest) if name == "eval" else \
-                bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
+            script = bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
             if script:
-                yield from calls_in(audit, script, depth + 1)
+                yield from calls_in(audit, script)
                 break
         else:
             yield from orca_call(audit, words)
@@ -296,10 +279,10 @@ def orchestration_calls(command):
         return []
     audit = shell_reader()
     try:
-        return list(calls_in(audit, command, 0))
+        return list(calls_in(audit, command))
     except ValueError:  # the splitter cannot split the text: read each line at white space, so that no call is lost
         found = []
-        for line in command.split("\n"):
+        for line in without_heredoc_bodies(audit, command, quoting=False).split("\n"):
             words = line.split()
             if words and os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS:
                 found += orca_call(audit, words)
