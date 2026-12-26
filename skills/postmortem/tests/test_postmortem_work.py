@@ -685,9 +685,17 @@ class WorkDiscardedTest(WorkCase):
                         f"{self.CLEANUP} --abandon /w/a; make test"):
             with self.subTest(command):
                 self.assertEqual(len(self.discarded(self.command(command, ok=False))), 1)
-        for command in ("git reset --hard nothing", "make x && git reset --hard", "git reset --hard x && echo done"):
+        for command in ("git reset --hard nothing", "make x && git reset --hard", "git reset --hard x && echo done",
+                        "git reset --hard x && echo a && printf b", "echo git reset --hard x && make test",
+                        f"echo {self.CLEANUP} --abandon /w/a && make test"):
             with self.subTest(command):
                 self.assertEqual(self.discarded(self.command(command, ok=False)), [])
+
+    def test_a_failing_search_after_a_discard_is_the_failing_step(self):
+        for command in ("git reset --hard x && grep -q TODO a.py", "git revert abc; rg TODO",
+                        f"{self.CLEANUP} --abandon /w/a && which nothing && echo done"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command, ok=False))), 1)
 
     def test_the_minutes_of_reset_hard_go_from_the_last_commit_with_rows_before_the_from_time(self):
         rows = [typed(0, "go"), bash(10, "a", "git commit -m x"), result(20, "a", data={"stdout": "", "gitOperation": {"commit": {}}}),
@@ -709,6 +717,16 @@ class WorkDiscardedTest(WorkCase):
                 bash(301, "c", "git reset --hard"), result(302, "b"), result(310, "c")]
         event, = self.discarded(rows)
         self.minutes(event, 0)
+
+    def test_a_commit_before_the_reset_in_its_call_is_the_last_commit(self):
+        cases = (("git commit -m y && git reset --hard", True, 0), ("git commit -m y; git reset --hard; false", False, 280),
+                 ("git reset --hard x && git commit -m y", True, 280), (f"cd {self.linked} && git commit -m y && cd {self.main} && git reset --hard", True, 280))
+        for command, ok, minutes in cases:
+            with self.subTest(command):
+                rows = [typed(0, "go"), bash(10, "a", "git commit -m x"), result(20, "a"), bash(300, "b", command),
+                        result(310, "b") if ok else failed(310, "b")]
+                event, = self.discarded(rows)
+                self.minutes(event, minutes)
 
     def test_reset_hard_with_no_commit_and_revert_are_not_measured(self):
         for command in ("git reset --hard", "git revert abc"):

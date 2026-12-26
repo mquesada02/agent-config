@@ -263,43 +263,48 @@ def without_heredoc_bodies(audit, command, quoting=True):
     return "\n".join(kept)
 
 
-def segments_in(audit, command):
+def segments_in(audit, command, naming=False):
     """The words of each command of a text, also of the script of a `bash -c`, with "(" and ")" around each subshell, substitution and
-    script. Raises ValueError for a text that cannot be split."""
+    script. With `naming`, also the commands that only name other commands (`echo`, `grep`). Raises ValueError for a text that cannot
+    be split."""
     # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
     for segment in audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str):
         if not isinstance(segment, list):
             yield from (char for char in segment if char in "()")
             continue
         words = audit._command_words(segment)
-        if not words or os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
+        if not words:
+            continue
+        if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:  # its words name a script, they run none
+            if naming:
+                yield [str(item) for item in words]
             continue
         for index, word in enumerate(words):
             name, rest = os.path.basename(word), words[index + 1:]
             script = bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
             if script:
                 yield "("
-                yield from segments_in(audit, script)
+                yield from segments_in(audit, script, naming)
                 yield ")"
                 break
         else:
             yield [str(item) for item in words]
 
 
-def command_segments(command):
+def command_segments(command, naming=False):
     """The words of each command of a Bash call, with the bounds of `segments_in`."""
     audit = shell_reader()
     try:
-        return list(segments_in(audit, command))
+        return list(segments_in(audit, command, naming))
     except ValueError:  # the splitter cannot split the text: read each line at white space, so that no call is lost
         lines = (line.split() for line in without_heredoc_bodies(audit, command, quoting=False).split("\n"))
-        return [words for words in lines if words and os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS]
+        return [words for words in lines if words and (naming or os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS)]
 
 
-def placed_segments(command, cwd):
+def placed_segments(command, cwd, naming=False):
     """(the words of each command, the folder of the shell there). The folder follows each `cd`, and a `cd` of a subshell ends with it."""
     current, outer = cwd, []
-    for words in command_segments(command):
+    for words in command_segments(command, naming):
         if words == "(":
             outer.append(current)
         elif words == ")":
@@ -411,13 +416,21 @@ def git_steps(command, cwd):
 
 
 def discard_steps(command, cwd, failed):
-    """The worktree path of each cleanup call that throws work away, and ("reset" or "revert", the folders) of each such `git` step
-    (spec 6, the row `work-discarded`). In a failed call, its last command is the one that failed or did not run, so it threw nothing
-    away; a command that others follow can have run."""
+    """The worktree path of each cleanup call that throws work away, ("reset" or "revert", the folders) of each such `git` step
+    (spec 6, the row `work-discarded`) and ("commit", the folders) of each `git commit` step, in the order of the text. In a failed
+    call, its last command is the one that failed or did not run, so it threw nothing away; a command that others follow can have run.
+    A last `echo` or `printf` is not the command that failed."""
     if "cleanup" not in command and "git" not in command:
         return
-    segments = list(placed_segments(command, cwd))
-    for words, current in segments[:-1] if failed else segments:
+    audit = shell_reader()
+    segments = list(placed_segments(command, cwd, naming=True))
+    if failed:
+        while segments and os.path.basename(segments[-1][0][0]) in ("echo", "printf"):
+            segments.pop()
+        segments = segments[:-1]
+    for words, current in segments:
+        if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
+            continue
         for index, word in enumerate(words):
             rest = words[index + 1:]
             if word.endswith(CLEANUP) and any(flag in rest for flag in DISCARD_FLAGS):
@@ -433,6 +446,8 @@ def discard_steps(command, cwd, failed):
             yield "revert", folders
         elif name == "reset" and "--hard" in arguments:
             yield "reset", folders
+        elif name == "commit":
+            yield "commit", folders
 
 
 def audit_calls(command, cwd):
@@ -1048,7 +1063,11 @@ class Session:
                 continue
             label = command.strip().removesuffix(FAILED_SUFFIX)
             failed = transcript.failure(call_id)[0] is not None
+            made = []  # the worktrees of each commit step before the discard, in this call
             for kind, place in discard_steps(label, transcript.cwd(call.row), failed):
+                if kind == "commit":
+                    made.append(self.holding(place))
+                    continue
                 if kind == "cleanup":
                     self.add("work-discarded", transcript, call.row, label, None, cleanup=place)
                     continue
@@ -1065,6 +1084,8 @@ class Session:
                 last = max((transcript.rows[index].time for index, commit, found in commits
                             if transcript.rows[index].time and transcript.order[commit] < transcript.order[call_id]
                             and (not trees or trees & found)), default=None)
+                if any(commit == call_id for _, commit, _ in commits) and any(not trees or trees & found for found in made):
+                    last = time  # a commit step of this call, before the reset (B24 says whether it is a commit)
                 spans = None if last is None else clipped(whole.counted, last, time)
                 self.add("work-discarded", transcript, call.row, label, spans)
 
