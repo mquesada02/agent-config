@@ -304,8 +304,8 @@ def placed_segments(command, cwd):
         elif words == ")":
             current = outer.pop() if outer else current
         else:
-            if words[0] == "cd" and len(words) > 1:
-                current = folder_after(current, words[-1])
+            if words[0] == "cd":
+                current = cd_target(current, words)
             yield words, current
 
 
@@ -374,38 +374,57 @@ def unwrapped(words):
     return words
 
 
+def cd_target(current, words):
+    """The folder after a `cd` of these words. A bare `cd` goes to the home folder."""
+    return folder_after(current, "~" if len(words) < 2 or words[-1] == "--" else words[-1])
+
+
+def git_step(words, current):
+    """(subcommand, its arguments, the folders that stand for it) when the command is a `git` step, else None (spec 6.4). The folders
+    are the one of the shell and the one that the `git -C` options lead to, each from the one before it."""
+    words = unwrapped(words)
+    if os.path.basename(words[0]) != "git":
+        return None
+    index, target = 1, None
+    while index < len(words) and words[index].startswith("-"):
+        if words[index] == "-C" and index + 1 < len(words):
+            target = folder_after(target or current, words[index + 1])
+        index += 2 if words[index] in shell_reader().GIT_VALUE_OPTIONS else 1
+    if index == len(words):
+        return None
+    return words[index], words[index + 1:], [folder for folder in (current, target) if folder]
+
+
 def git_steps(command, cwd):
-    """(subcommand, its arguments, the folders that stand for it) of each `git` command of a Bash call. The folders are the one of the
-    shell, which follows each `cd` before the step, and the one of a `git -C` (spec 6.4)."""
+    """`git_step` of each `git` command of a Bash call. The shell folder follows each `cd` before the step."""
     if "git" not in command:
         return []
-    found = []
-    for words, current in placed_segments(command, cwd):
-        words = unwrapped(words)
-        if os.path.basename(words[0]) != "git":
-            continue
-        index, folders = 1, [current]
-        while index < len(words) and words[index].startswith("-"):
-            if words[index] == "-C" and index + 1 < len(words):
-                folders.append(folder_after(current, words[index + 1]))
-            index += 2 if words[index] in shell_reader().GIT_VALUE_OPTIONS else 1
-        if index < len(words):
-            found.append((words[index], words[index + 1:], [folder for folder in folders if folder]))
-    return found
+    return [step for step in (git_step(words, current) for words, current in placed_segments(command, cwd)) if step]
 
 
-def cleanup_paths(command, cwd):
-    """The worktree path of each cleanup call that throws work away (spec 6, the row `work-discarded`)."""
-    if "cleanup" not in command:
+def discard_steps(command, cwd, failed):
+    """The worktree path of each cleanup call that throws work away, and ("reset" or "revert", the folders) of each such `git` step
+    (spec 6, the row `work-discarded`). In a failed call, its last command is the one that failed or did not run, so it threw nothing
+    away; a command that others follow can have run."""
+    if "cleanup" not in command and "git" not in command:
         return
-    for words, current in placed_segments(command, cwd):
+    segments = list(placed_segments(command, cwd))
+    for words, current in segments[:-1] if failed else segments:
         for index, word in enumerate(words):
             rest = words[index + 1:]
             if word.endswith(CLEANUP) and any(flag in rest for flag in DISCARD_FLAGS):
                 paths = [item for item in rest if not item.startswith("-")]
                 if paths:
-                    yield folder_after(current, paths[0])
+                    yield "cleanup", folder_after(current, paths[0])
                 break
+        step = git_step(words, current)
+        if step is None:
+            continue
+        name, arguments, folders = step
+        if name == "revert" and not {"--abort", "--quit"} & set(arguments):
+            yield "revert", folders
+        elif name == "reset" and "--hard" in arguments:
+            yield "reset", folders
 
 
 def audit_calls(command, cwd):
@@ -419,6 +438,12 @@ def audit_calls(command, cwd):
                     and any(item.split("=")[0] == "--worktree" for item in rest)):
                 yield words[index + 1], rest, current
                 break
+
+
+def only_and_joins(command):
+    """True when only `&&` joins the commands of a Bash call."""
+    tokens = shell_tokens(command.strip().removesuffix(FAILED_SUFFIX))
+    return tokens is not None and all(token == "&&" for token in tokens if is_operator(token))
 
 
 def audit_results(text):
@@ -502,8 +527,8 @@ def test_run(command, cwd, declared):
         if token == "&&":
             if not step or step[0] not in ("cd", "git") or any(is_operator(word) for word in step):
                 return None
-            if step[0] == "cd" and len(step) > 1:
-                current = folder_after(current, unquoted(step[-1]))
+            if step[0] == "cd":
+                current = cd_target(current, [unquoted(word) for word in step])
             steps += step + ["&&"]
             step = []
         elif step or set(token) != {"\n"}:
@@ -871,6 +896,7 @@ class Session:
                 calls.append((call.row, place, call_id, name == "record", "--pre-dispatch" in words,
                               folder_after(folder, worktree) or worktree))
         calls.sort()
+        chains = {call_id: command for call_id, _, command in transcript.bash_calls()}
         events = {}
         for number, (row, place, call_id, record, _, worktree) in enumerate(calls):
             index, text = transcript.output(call_id)
@@ -880,8 +906,12 @@ class Session:
                 self.unknown.add((transcript.path, call_id))
                 continue
             results = audit_results(text)
-            if sum(other[2] == call_id for other in calls) > 1:  # one output for several calls: each result ends the one of a call
-                results = results[place:place + 1]
+            count = sum(other[2] == call_id for other in calls)
+            if count > 1:  # one output for several calls: each result ends the one of a call
+                if len(results) == count or only_and_joins(chains[call_id]):  # `&&` stops at a call that prints no result
+                    results = results[place:place + 1]
+                else:  # a call printed no result and the output does not say which: no worktree can be named
+                    results, worktree = results if place == 0 else [], call_id
             failed = [items for items, result in results if result == "result fail"]
             if not failed or (not record and any(later[4] and later[5] == worktree for later in calls[number + 1:])):
                 continue
@@ -948,12 +978,11 @@ class Session:
             index = transcript.results[call_id][0]
             steps = [folders for sub, _, folders in git_steps(command, transcript.cwd(call.row)) if sub == "commit"]
             operation = transcript.data(index).get("gitOperation")
-            if isinstance(operation, dict) and "commit" in operation:
-                folders = [transcript.cwd(index), *(folder for found in steps for folder in found)]
-            elif steps and transcript.failure(call_id)[0] is None:
-                folders = [folder for found in steps for folder in found]
-            else:
+            committed = isinstance(operation, dict) and "commit" in operation
+            if not committed and not (steps and transcript.failure(call_id)[0] is None):
                 continue
+            # the folder of a commit step says where it ran; with no step (a script made the commit) only the row does
+            folders = [folder for found in steps for folder in found] if steps else [transcript.cwd(index)]
             yield index, call_id, {self.facts.locate(folder) for folder in folders if folder} - {None}
 
     def separators(self, transcript):
@@ -989,16 +1018,16 @@ class Session:
         """The calls that throw work away: a cleanup, `git reset --hard` and `git revert` (spec 6)."""
         whole = commits = None
         for call_id, call, command in transcript.bash_calls():
-            if not (transcript.used(call.row) and transcript.ran(call_id)) or transcript.failure(call_id)[0] is not None:
-                continue  # a call that failed threw nothing away
+            if not (transcript.used(call.row) and transcript.ran(call_id)):
+                continue
             label = command.strip().removesuffix(FAILED_SUFFIX)
-            cwd = transcript.cwd(call.row)
-            for path in cleanup_paths(command, cwd):
-                self.add("work-discarded", transcript, call.row, label, None, cleanup=path)
-            for sub, arguments, folders in git_steps(command, cwd):
-                if sub == "revert" and not {"--abort", "--quit"} & set(arguments):
+            failed = transcript.failure(call_id)[0] is not None
+            for kind, place in discard_steps(label, transcript.cwd(call.row), failed):
+                if kind == "cleanup":
+                    self.add("work-discarded", transcript, call.row, label, None, cleanup=place)
+                    continue
+                if kind == "revert":
                     self.add("work-discarded", transcript, call.row, label, None)
-                if sub != "reset" or "--hard" not in arguments:
                     continue
                 if whole is None:  # here all rows count: the lost work can be older than the range (spec 6.7)
                     whole = copy.copy(transcript)
@@ -1006,7 +1035,7 @@ class Session:
                     self.measure(whole)
                     commits = list(self.commits(whole))
                 time = transcript.rows[call.row].time
-                trees = {self.facts.locate(folder) for folder in folders} - {None}
+                trees = {self.facts.locate(folder) for folder in place} - {None}
                 last = max((transcript.rows[index].time for index, _, found in commits
                             if transcript.rows[index].time and transcript.rows[index].time < time and (not trees or trees & found)),
                            default=None)
@@ -1119,11 +1148,14 @@ def label_of(text):
     return text[:LABEL_CHARS]
 
 
-def sample_text(event):
+def sample_text(event, left_out=0):
     place = "no row" if event["session"] is None else f"session {event['session']}"
     if event["transcript"] is not None:
         place += f", transcript {os.path.basename(event['transcript'])}, row {event['row']}"
-    lines = [row_line(row) for row in event["sample"]] + [line[:ROW_CHARS] for line in event.get("extra", ())]
+    extra = [line[:ROW_CHARS] for line in event.get("extra", ())]
+    if left_out:
+        extra = extra[:-left_out] + [f"{left_out} more lines are left out"]
+    lines = [row_line(row) for row in event["sample"]] + extra
     return "\n".join([f"### sample: {place}"] + lines)
 
 
@@ -1133,11 +1165,19 @@ def group_block(group, events, unverified):
     if unverified and group["event"] == "owner-input":
         head.append("note: worker sessions and successor prompts were not told apart, so this can be a dispatch or successor prompt")
     samples = [sample_text(event) for event in events[:SAMPLES]]
+    left_out = 0
     while True:
         block = "\n".join(head + samples) + "\n\n"
-        if len(block.encode("utf-8", "replace")) <= BATCH_BYTES or len(samples) == 1:
+        if len(block.encode("utf-8", "replace")) <= BATCH_BYTES:
             return block
-        samples.pop()  # a batch holds whole groups, so a large group gives fewer samples
+        # a batch holds whole groups, so a large group gives fewer samples, and then fewer lines of its one sample
+        if len(samples) > 1:
+            samples.pop()
+        elif left_out < len(events[0].get("extra", ())):
+            left_out += 1
+            samples = [sample_text(events[0], left_out)]
+        else:
+            return block
 
 
 def grouped(events, unverified):

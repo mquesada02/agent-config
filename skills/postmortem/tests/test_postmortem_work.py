@@ -123,6 +123,14 @@ class AuditFailedTest(WorkCase):
                 expected = {f"{FAIL}\n{OK}": ["S2 L1 S4"], f"{OK}\n{FAIL}": ["S2 L1", "S4"]}.get(text, ["S2 L1 S4", "S3"])
                 self.assertEqual(labels, expected, items)
 
+    def test_a_result_that_no_call_of_the_command_can_be_given_to(self):
+        other = CHECK.replace('/w/a', '/w/b')
+        refused = "no branch to check\nS2 fail\nresult fail"  # one result for two calls
+        for joint, events in (("; ", 2), (" && ", 1)):
+            with self.subTest(joint):
+                data = self.run_events(self.calls((f"{CHECK}{joint}{other}", refused), (CHECK, FAIL)))
+                self.assertEqual(len(self.events(data, "audit-failed")), events)
+
     def test_a_relative_worktree_follows_the_cd_before_it(self):
         relative = CHECK.replace("/w/a", ".")
         data = self.run_events(self.calls((f"cd /w/a && {relative}", FAIL), (f"cd /w/b && {relative}", FAIL)))
@@ -242,6 +250,16 @@ class CapTest(WorkCase):
         self.running("s1")
         data = self.collected()
         self.assertEqual((self.events(data, "cap-reached"), data["rounds_without_transcript"]), ([], 0))
+
+    def test_a_round_with_many_findings_stays_in_a_batch_of_60_kb(self):
+        many = [finding(5, f"F{number}", reason="é" * 480) for number in range(150)]
+        self.review(5, many + [verdict("F1", "confirmed")])
+        data = self.collected()
+        for name in data["batches"]:
+            self.assertLessEqual(os.path.getsize(os.path.join(self.out, name)), 60 * 1024)
+        self.assertIn("finding F0 a.py:1", self.batches())
+        self.assertIn("more lines are left out", self.batches())
+        self.assertEqual(len(self.only(data, "cap-reached")["findings"]), 150)
 
     def test_the_findings_in_the_sample_are_masked(self):
         token = "ghp_" + "Ab3" * 12
@@ -391,6 +409,21 @@ class TestRepeatedTest(TestRunCase):
             with self.subTest(between[0]):
                 self.assertEqual(self.repeated(between), [])
 
+    def test_a_commit_behind_a_cd_into_another_worktree_separates_nothing(self):
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        for command in (f"cd {self.linked} && git commit -m x", "cd && git commit -m x",
+                        f"git -C {self.trees} -C feat-linked commit -m x"):
+            with self.subTest(command):
+                cwd = self.linked if command.startswith("git -C") else None
+                self.assertEqual(len(self.repeated(self.git_call(command, operation=operation, cwd=cwd))), 1)
+        relative = f"git -C {self.root} -C repos/widget-main pull"
+        self.assertEqual(self.repeated(self.git_call(relative, cwd=self.linked)), [])
+
+    def test_a_run_behind_a_bare_cd_is_no_run_of_the_rows_worktree(self):
+        for command in (f"cd && {TEST}", f"cd -- && {TEST}"):
+            with self.subTest(command):
+                self.assertEqual(self.repeated(first=command), [])
+
     def test_b24_a_commit_step_with_no_git_operation(self):
         self.assertEqual(self.repeated(self.git_call("git commit -m x")), [])
 
@@ -487,6 +520,15 @@ class WorkDiscardedTest(WorkCase):
         self.assertEqual(self.discarded(self.command(f"{self.CLEANUP} --abandon /w/a", ok=False)), [])
         rows = [typed(0, "go"), bash(100, "c1", "git reset --hard"), denied(110, "c1", "permission-rule")]
         self.assertEqual(self.discarded(rows), [])
+
+    def test_a_discard_before_the_failing_step_of_its_call_counts(self):
+        for command in ("git reset --hard origin/main && make test", "git revert abc && make test",
+                        f"{self.CLEANUP} --abandon /w/a; make test"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command, ok=False))), 1)
+        for command in ("git reset --hard nothing", "make x && git reset --hard", "git reset --hard x && echo done"):
+            with self.subTest(command):
+                self.assertEqual(self.discarded(self.command(command, ok=False)), [])
 
     def test_the_minutes_of_reset_hard_go_from_the_last_commit_with_rows_before_the_from_time(self):
         rows = [typed(0, "go"), bash(10, "a", "git commit -m x"), result(20, "a", data={"stdout": "", "gitOperation": {"commit": {}}}),
