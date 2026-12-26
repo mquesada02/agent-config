@@ -1,0 +1,18 @@
+{
+  "fallback": "none",
+  "tests": [
+    "crates/calc/tests/price_total_test.rs"
+  ],
+  "product": [
+    "crates/calc/src/price/total.rs",
+    "crates/calc/src/rate.rs",
+    "crates/calc/src/main.rs"
+  ],
+  "grouped": {
+    "crates/calc/tests/price_total_test.rs": true
+  },
+  "result": {
+    "crates/calc/tests/price_total_test.rs": "pass"
+  },
+  "command_contains": "-j 2"
+}

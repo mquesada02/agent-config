@@ -14,6 +14,12 @@ language = "typescript"
 size = "small"
 command = "node --test"
 
+[[groups]]
+name = "tax"
+language = "typescript"
+size = "small"
+command = "node --test src/tax.test.js"
+
 [runner.typescript]
 name = "node:test"
 

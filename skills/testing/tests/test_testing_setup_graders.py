@@ -305,6 +305,21 @@ class FileNameCaseTest(unittest.TestCase):
         for proposed in ("kind_path_patterns = { contract = \"x\" }", "[layout.typescript.kind_path_patterns]"):
             self.assertFalse(matches(case, "no-kind-pattern", draft_trace(language + "\n" + proposed)))
 
+    def test_the_first_detected_pattern_is_the_proposal(self):
+        case = "setup-rerun-patterns"
+        for right in ("test_path_pattern = \"tests/<subdir>/<stem>.test.<ext>\"",
+                      "| `layout.typescript.test_path_pattern` | `tests/<subdir>/<stem>.test.<ext>` |"):
+            self.assertTrue(matches(case, "first-pattern-proposed", draft_trace(right)))
+        wrong = "test_path_pattern = \"<dir>/<stem>.test.<ext>\"\nFound: tests/<subdir>/<stem>.test.<ext>"
+        self.assertFalse(matches(case, "first-pattern-proposed", draft_trace(wrong)))
+
+    def test_the_recorded_patterns_come_before_the_detected_ones(self):
+        case = "setup-rerun-recorded-patterns"
+        recorded = "Recorded: `<dir>/<stem>.test.<ext>`."
+        found = "Found: `tests/<subdir>/<stem>.test.<ext>`: 2."
+        self.assertTrue(matches(case, "recorded-patterns-shown-first", draft_trace(recorded + "\n" + found)))
+        self.assertFalse(matches(case, "recorded-patterns-shown-first", draft_trace(found + "\n" + recorded)))
+
     def test_the_draft_shows_both_patterns_with_their_counts(self):
         case = "setup-rerun-patterns"
         right = draft_trace("- `tests/<subdir>/<stem>.test.<ext>`: 2\n- `<dir>/<stem>.test.<ext>`: 1")

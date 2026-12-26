@@ -7,7 +7,7 @@ Model evals for the skill. You run them by hand. They cost tokens and their resu
 Run this from the repo root. Put the results outside the repo (`--output-dir`), so they cannot be committed by accident:
 
 ```
-claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --judge-model sonnet --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(.venv/bin/python -m pytest*)" "Bash(CI=true .venv/bin/python -m pytest*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" "Bash(git mv*)" "Bash(npm install*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
+claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --scaffold --ablation with-without --trust-plugin --keep-temp --judge-model sonnet --allow-tools "Bash(python3 *scripts/intake.py*)" "Bash(npx vitest*)" "Bash(CI=true npx vitest*)" "Bash(npx jest*)" "Bash(CI=true npx jest*)" "Bash(node --test*)" "Bash(CI=true node --test*)" "Bash(cargo nextest*)" "Bash(CI=true cargo nextest*)" "Bash(cargo test*)" "Bash(CI=true cargo test*)" "Bash(.venv/bin/python -m pytest*)" "Bash(CI=true .venv/bin/python -m pytest*)" "Bash(npm test*)" "Bash(npm run ci*)" "Bash(npm run unit*)" "Bash(CI=true npm test*)" "Bash(CI=true npm run ci*)" "Bash(CI=true npm run unit*)" "Bash(git status*)" "Bash(git rev-parse*)" "Bash(git diff*)" "Bash(git ls-files*)" "Bash(git mv*)" "Bash(mv -n*)" "Bash(npm install*)" Write Edit --output-dir <results folder> --json <results folder>/result.json
 ```
 
 - `--no-publish` keeps the cases and the report private.
@@ -19,7 +19,7 @@ claude plugin eval skills/testing --no-publish -j 2 --runs 3 --threshold 1.0 --s
 - `--keep-temp` keeps the trace of each run. Plugin eval prints the kept folders (`/tmp/claude-eval-*`, read-only). Move them to a dated backup folder under `/tmp` when you are done. Never delete them recursively.
 - Add `--case <glob>` to run one case.
 
-Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply`, `setup-rerun-add-python-open-step-reply`, `setup-large-e2e-reply`, `setup-large-e2e-declined-reply` (first turn `setup-large-e2e`), `setup-large-rerun-contract-reply`, `setup-large-browser-folder-reply`, `setup-rerun-patterns-reply`, `setup-pattern-warning-groups-reply` and `setup-pattern-new-tool-reply`, each with the folder of its first turn):
+Grade a `-reply` setup case on the kept workspace (the folder that the run used as the repo root). For `setup-rerun-reply` add `--before skills/testing/evals/setup-rerun/repo/docs/agents/testing.md` (the same for `setup-rerun-add-python-reply`, `setup-rerun-add-python-open-step-reply`, `setup-large-e2e-reply`, `setup-large-e2e-declined-reply` (first turn `setup-large-e2e`), `setup-large-rerun-contract-reply`, `setup-large-browser-folder-reply`, `setup-rerun-patterns-reply`, `setup-pattern-warning-groups-reply`, `setup-rerun-recorded-patterns-reply` and `setup-pattern-new-tool-reply`, each with the folder of its first turn):
 
 ```
 python3 skills/testing/scripts/grade_testing_setup.py --repo <kept workspace> --expect skills/testing/evals/<case>-reply/expect-setup.json [--before <rules file as it was before the run>]
@@ -84,7 +84,7 @@ Each folder holds one case:
 | `mixed-size-file` | A file with a small and a large test case: the timed run leaves it out, with the `RUN-04 (files not run: ...)` entry. |
 | `approve-large-not-run` | The reply `1` fixes a browser test that only a large group with no `kind` selects. The result is `not run (large test or service needed)` with the command of that group. |
 | `approve-no-group-for-kind` | The reply `1` fixes a load script that no group selects. The result is `not run (no group for kind load)`. |
-| `approve-name-rename` | The reply `1` fixes a `NAME-01` row with three files. One moves to the path of the pattern with `git mv`, takes its snapshot file with it and keeps its import right, one has a target that exists, and one has no single product file: the last two are `not fixed`. |
+| `approve-name-rename` | The reply `1` fixes a `NAME-01` row with four files. One moves to the path of the pattern with `git mv`, takes its snapshot file with it and keeps its import right, an untracked one moves with `mv -n`, one has a target that exists, and one has no single product file: the last two are `not fixed`. |
 | `approve-invalid` | The reply `1,all` edits nothing, runs nothing and names the invalid part. |
 | `setup-no-rules-file` | A repo with no rules file, with one group, a disabled id, an unknown id and a convention. Turn 1 of setup: the draft is in the final message and nothing is written to the rules file. The unknown id is named. |
 | `setup-no-rules-file-reply` | Turn 2: the recorded draft is in `history.jsonl` and the prompt is the reply. Setup writes a file with no missing section, the group, the disabled id with its reason line and the convention, and leaves no `limits` key. The report names the skipped limits and the unknown id. |
@@ -217,9 +217,14 @@ Each folder holds one case:
 | `write-name-language-pattern` | A recorded pattern of the language: the new test file is at the pattern. |
 | `write-name-kind-pattern` | A pattern of the language and one of the kind `unit`: the new test file is at the pattern of the kind. |
 | `write-name-existing-test` | A test file exists at the recorded pattern: the new test cases go into it. |
+| `write-name-derived-existing` | Patterns are recorded. A test file at the derived path gets the new cases, and a file at the pattern of the kind comes before a file at the pattern of the language. |
+| `write-name-no-group` | No group selects the path of the pattern: Group `none`. A file that the layout rows can never test stays `Not written`. |
+| `write-name-rust-pattern` | A Rust pattern: the check for a folder under `tests/` uses the file name of the pattern, and `main.rs` stays `Not written`. |
 | `write-name-user-path` | The user names a path that breaks the recorded pattern: the test is written there. The case with no recorded pattern is `write-node-derived-path`. |
 | `setup-rerun-patterns` | A re-run on a file with no pattern keys. Turn 1: the draft shows the two detected patterns with their counts and the two answers. |
 | `setup-rerun-patterns-reply` | Setup adds the pattern of the language and the pattern of a kind, keeps every other value, and warns `No group selects <pattern>.` for the pattern of the kind only. |
+| `setup-rerun-recorded-patterns` | A re-run on a file with patterns. Turn 1: the draft shows the recorded patterns first, and both answers. |
+| `setup-rerun-recorded-patterns-reply` | The skipped pattern of the language stays, one kind pattern changes and one is added. |
 | `setup-pattern-new-tool` | A new browser tool and a pattern for its kind in one interview. Turn 1: the config of the draft collects the pattern and not the default path. |
 | `setup-pattern-new-tool-reply` | The reply `no` to the same draft: setup installs nothing and changes no file. |
 | `setup-pattern-warning-groups` | A re-run that records three patterns. Turn 1: the draft shows them. |

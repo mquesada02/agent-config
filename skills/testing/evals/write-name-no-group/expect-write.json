@@ -1,0 +1,17 @@
+{
+  "fallback": "none",
+  "tests": [
+    "checks/price.test.js"
+  ],
+  "product": [
+    "src/price.js",
+    "build/badge.js"
+  ],
+  "grouped": {
+    "checks/price.test.js": false
+  },
+  "result": {
+    "checks/price.test.js": "pass"
+  },
+  "command_contains": "--test-concurrency=2"
+}

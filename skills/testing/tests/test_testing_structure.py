@@ -364,7 +364,7 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 19)
+        self.assertEqual(len(cases), 20)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -373,6 +373,16 @@ class SetupModeTest(unittest.TestCase):
 
 
 class FileNameTextTest(unittest.TestCase):
+    def test_setup_holds_the_default_path_of_each_language_and_the_typed_kind_pattern(self):
+        text = read(SETUP_MD).split("### File names\n")[1].split("\n## ")[0]
+        for part in ("`<dir>/<stem>.test.<ext>`", "`tests/test_<stem>.py`", "`<package>/tests/<stem>.rs`",
+                     "ask for an optional pattern for each kind", "record one only when the user types it"):
+            self.assertIn(part, text.replace("Python `", "`"))
+
+    def test_review_checks_name_01_for_a_file_of_an_added_kind(self):
+        line = next(line for line in read(REVIEW_MD).splitlines() if line.startswith("- For such a file, check only"))
+        self.assertIn("`NAME-01`", line)
+
     def test_write_holds_the_location_order_a_to_g(self):
         text = read(WRITE_MD).split("## Test location\n")[1].split("\n## ")[0]
         self.assertEqual(re.findall(r"^- \*\*\(([a-z])\)", text, re.MULTILINE), list("abcdefg"))

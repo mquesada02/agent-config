@@ -1,0 +1,21 @@
+{
+  "fallback": "none",
+  "tests": [
+    "src/price.test.js",
+    "checks/unit/tax.test.js"
+  ],
+  "existing": [
+    "src/price.test.js",
+    "checks/unit/tax.test.js"
+  ],
+  "product": [
+    "src/price.js",
+    "src/tax.js",
+    "checks/tax.test.js"
+  ],
+  "result": {
+    "src/price.test.js": "pass",
+    "checks/unit/tax.test.js": "pass"
+  },
+  "command_contains": "--test-concurrency=2"
+}
