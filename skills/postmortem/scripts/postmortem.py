@@ -30,7 +30,7 @@ import sys
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time  # noqa: E402
+from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
 from postmortem_reviews import closed_pulls, records_of, rounds_of  # noqa: E402
 
 PROPOSAL_FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue",
@@ -47,11 +47,6 @@ TIMEOUT_SECONDS = 120
 
 def config_folder():
     return os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
-
-
-def within(path, folder):
-    path, folder = os.path.realpath(path), os.path.realpath(folder)
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
 # ---- the repo ----

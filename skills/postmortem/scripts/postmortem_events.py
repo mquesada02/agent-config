@@ -57,7 +57,6 @@ DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
 AUDIT_ITEM = re.compile(r"(S\d+|L\d+|XC) (pass|fail)")  # an item line is not indented; an evidence line is
 AUDIT_DIGEST = "--- digest ---"  # after it, `audit check` prints free text
 DIFF_LISTS = ("changedFiles", "createdFiles", "deletedFiles")
-EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 DISCARD_FLAGS = ("--closed-unmerged", "--abandon")
 CLEANUP = "worktree-cleanup/cleanup"
 NOT_CHECKED = ("tests-failed", "tests-repeated")
@@ -320,7 +319,8 @@ def commands_in(audit, items, naming):
         # a redirection or a closing word alone is no command
         real = bool(audit._significant(words)) and words[0] not in CLOSING_WORDS
         # a substitution of a command, of a closing word, or of the redirection after a subshell's ")" runs before the command that fails
-        owned = real or words[:1] != [] and words[0] in CLOSING_WORDS or (
+        closing = bool(words) and words[0] in CLOSING_WORDS
+        owned = real or closing or (
             start > 1 and str(items[start - 2]).endswith(")") and not audit._significant(words))
         for item in commands_in(audit, items[start:index], naming):  # its substitutions run before it
             yield Substituted(item) if owned and isinstance(item, list) else item
@@ -518,7 +518,7 @@ def audit_calls(command, cwd):
 def only_and_joins(command):
     """True when only `&&` joins the commands of a Bash call. A new line that follows `&&` joins nothing."""
     audit = shell_reader()
-    tokens = shell_tokens(audit._join_as_bash(without_heredoc_bodies(audit, command.strip().removesuffix(FAILED_SUFFIX))))
+    tokens = shell_tokens(audit._join_as_bash(without_heredoc_bodies(audit, written_command(command))))
     if tokens is None:
         return False
     return all(token == "&&" or (before == "&&" and set(token) == {"\n"})
@@ -559,9 +559,14 @@ def unquoted(word):
     return word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word
 
 
+def written_command(command):
+    """The command as the model wrote it: with no suffix of the redaction hook."""
+    return command.strip().removesuffix(FAILED_SUFFIX)
+
+
 def is_operator(token):
     """A token that ends a command. A redirection belongs to its command."""
-    return bool(token) and set(token) <= set(";&|<>()\n") and not set(token) & set("<>")
+    return bool(token) and set(token) <= shell_reader().SEPARATOR_CHARS
 
 
 def test_run(command, cwd, declared):
@@ -721,10 +726,9 @@ class Transcript:
     def output(self, call_id):
         """(the row that holds the result of a Bash call, its whole output). The output is None when its file is gone, and the row is
         None when the call did not run or has no result yet."""
-        found = self.results.get(call_id)
-        if found is None or "toolDenialKind" in self.rows[found[0]].data:
+        if not self.ran(call_id):
             return None, None
-        index, block = found
+        index, block = self.results[call_id]
         data = self.data(index)
         if "backgroundTaskId" in data:
             if call_id not in self.notices:
@@ -928,7 +932,7 @@ class Session:
                     own.append((transcript.time(transcript.calls[call_id].row), transcript.time(end)))
             if is_wait(written):
                 own = without(own, transcript.idle)
-            label = written.strip().removesuffix(FAILED_SUFFIX)
+            label = written_command(written)
             self.add("command-repeated", transcript, last, label, spans)["background"] = own
 
     def stopped_workers(self, transcript):
@@ -1047,7 +1051,7 @@ class Session:
             else:
                 spans = clipped(transcript.counted, transcript.time(call.row), transcript.time(result))
             worktree = None if folder is None else self.facts.locate(folder)
-            label = command.strip().removesuffix(FAILED_SUFFIX)
+            label = written_command(command)
             if failed is not None and transcript.used(failed):
                 self.add("tests-failed", transcript, call.row, label, spans, background=own)
             if worktree is not None and transcript.used(call.row):
@@ -1091,7 +1095,7 @@ class Session:
             if not transcript.ran(call_id):
                 continue
             index, block = transcript.results[call_id]
-            if call.name in EDIT_TOOLS and block.get("is_error") is not True:
+            if call.name in shell_reader().EDIT_TOOLS and block.get("is_error") is not True:
                 path = call.input.get("file_path") or call.input.get("notebook_path")
                 if isinstance(path, str):
                     change(index, call_id, self.holding([path]))
@@ -1113,7 +1117,7 @@ class Session:
         for call_id, call, command in transcript.bash_calls():
             if not (transcript.used(call.row) and transcript.ran(call_id)):
                 continue
-            label = command.strip().removesuffix(FAILED_SUFFIX)
+            label = written_command(command)
             failed = transcript.failure(call_id)[0] is not None
             made = []  # the worktrees of each commit step before the discard, in this call
             for kind, place in discard_steps(label, transcript.cwd(call.row), failed):
@@ -1169,9 +1173,10 @@ def sample_rows(rows, index):
 
 def cap_event(found, session, transcript, number, spans, sample):
     """The event of a review round at or after its base cap. Its sample also has the Blocking findings of the round."""
+    lines = [redact(line) for line in found["findings"]]
     return {"event": found["event"], "session": session, "transcript": transcript, "row": number, "time": iso(found["time"]),
             "label": f"{found['loop']} {found['phase']}", "fixed": True, "spans": spans, "sample": sample,
-            "extra": [redact(line) for line in found["findings"]], "findings": [redact(line) for line in found["findings"]]}
+            "extra": lines, "findings": list(lines)}
 
 
 def not_recommended(questions, answers):
@@ -1340,6 +1345,11 @@ def pull_event(pull):
             "branch": None if pull["isCrossRepository"] else pull["headRefName"]}  # the branch of a fork is no branch of the repo
 
 
+def within(path, folder):
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
 def lost_time(events, others, until, facts):
     """Gives each cleanup and closed pull request its minutes: all turns of the sessions that started in that worktree or on that
     branch (spec 6.7). `others` are all sessions of the repo that do not run."""
@@ -1355,11 +1365,9 @@ def lost_time(events, others, until, facts):
         path, branch = event.pop("cleanup", None), event.pop("branch", None)
         if path is None and branch is None:
             continue
-        real = None if path is None else os.path.realpath(path)
         spans = {}
         for entry in others:
-            start = os.path.realpath(entry["start"])
-            if (branch is not None and entry["branch"] == branch) or (real and (start == real or start.startswith(real + os.sep))):
+            if (branch is not None and entry["branch"] == branch) or (path is not None and within(entry["start"], path)):
                 spans.update(turns_of(entry))
         event["spans"] = spans or None
 
@@ -1369,8 +1377,8 @@ def find_events(read, until, exported, rounds, records, pulls, others, locate, h
     with no export. `rounds`, `records` and `pulls` come from `postmortem_reviews`, `others` are all sessions of the repo that do not
     run, and `files` are the transcripts of all sessions."""
     declared = None if exported is None else exported["declared_test_command"]
-    facts = Facts((), (), declared, records, locate, holders) if exported is None else \
-        Facts(exported["worker_markers"], exported["successor_prompts"], declared, records, locate, holders)
+    markers, prompts = ((), ()) if exported is None else (exported["worker_markers"], exported["successor_prompts"])
+    facts = Facts(markers, prompts, declared, records, locate, holders)
     reviewers, caps, without_transcript = {}, collections.defaultdict(list), 0
     for session_id, paths in files.items():
         for path in paths:
