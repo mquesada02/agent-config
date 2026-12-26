@@ -83,6 +83,17 @@ class AuditFailedTest(WorkCase):
         data = self.run_events(self.calls((CHECK, FAIL), (PRE, FAIL)))
         self.assertEqual(self.only(data, "audit-failed")["row"], 5)  # only the record counts
 
+    def test_b17_only_a_later_pre_dispatch_record_of_the_same_worktree_counts(self):
+        for name, calls in (("another worktree", ((CHECK, FAIL), (PRE.replace("/w/a", "/w/b"), OK))),
+                            ("before the check", ((PRE, OK), (CHECK, FAIL)))):
+            with self.subTest(name):
+                self.only(self.run_events(self.calls(*calls)), "audit-failed")
+
+    def test_the_failed_calls_of_two_transcripts_are_two_events(self):
+        self.subagent("s1", self.place(self.calls((CHECK, FAIL))))
+        data = self.run_events(self.calls((CHECK, FAIL)))
+        self.assertEqual(len(self.events(data, "audit-failed")), 2)
+
     def test_the_record_inside_the_tolerance_of_5_seconds_adds_its_evidence(self):
         items = [{"id": "S2", "result": "fail", "evidence": "no declared run TOKEN"}, {"id": "S1", "result": "pass", "evidence": "fine"}]
         for seconds, inside in ((5, True), (45, True), (4, False), (46, False)):
@@ -222,6 +233,16 @@ class CapTest(WorkCase):
     def test_a_cap_round_with_only_rejected_findings_is_no_cap_reached(self):
         self.review(5, [finding(5, "F1"), verdict("F1", "confirmed"), verdict("F1", "rejected"), finding(5, "F2", kind="Minor")])
         self.assertEqual(self.events(self.collected(), "cap-reached"), [])
+
+    def test_only_the_blocking_findings_of_the_cap_round_count(self):
+        loop = "plan-review-3"  # a plan-review finding counts with no verdict
+        self.review(5, [finding(4, "F1", loop=loop), finding(5, "M1", kind="Minor", loop=loop)], loop=loop)
+        self.assertEqual(self.events(self.collected(), "cap-reached"), [])
+        self.review(5, [finding(4, "F1", loop=loop), finding(5, "F2", loop=loop), finding(5, "M1", kind="Minor", loop=loop)], loop=loop)
+        self.only(self.collected(), "cap-reached")
+        self.assertIn("finding F2 ", self.batches())
+        for other in ("finding F1 ", "finding M1 "):
+            self.assertNotIn(other, self.batches())
 
     def test_a_plan_review_finding_is_confirmed_unless_rejected(self):
         for value, found in ((None, 1), ("fixed", 1), ("rejected", 0)):
@@ -620,6 +641,13 @@ class WorkDiscardedTest(WorkCase):
         self.work_session("w1", self.main, branch="main")
         event = self.only(self.collected(), "work-discarded")
         self.assertIsNone(event["minutes"])
+
+    def test_a_session_of_another_repo_adds_no_minutes_to_a_pull_request(self):
+        foreign = os.path.join(self.trees, "foreign")
+        self.init_repo(foreign)
+        self.gh([pull()])
+        self.work_session("x1", foreign)
+        self.assertIsNone(self.only(self.run_events([say(0)]), "work-discarded")["minutes"])
 
     def work_session(self, name, folder, branch="feat/gone", days=None):
         rows = [typed(0, "go"), say(30), typed(40, "more", origin="peer"), say(100)]
