@@ -1,0 +1,8 @@
+{
+  "tests": [],
+  "product": [
+    "setup.py",
+    "conftest.py"
+  ],
+  "fallback": "none"
+}

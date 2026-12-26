@@ -373,6 +373,32 @@ class SetupModeTest(unittest.TestCase):
 
 
 class FileNameTextTest(unittest.TestCase):
+    def test_skill_md_states_the_meaning_of_each_placeholder(self):
+        text = read(SKILL_MD)
+        for part in (
+            "`<stem>` is the stem of the product file as the language entry defines it",
+            "for a file with the role `interface` it is the file name without its extension",
+            "`<ext>` is the extension of the product file",
+            "`<dir>` is the folder of the product file",
+            "`<subdir>` (`<dir>` without its first folder)",
+            "`<package>` (the folder of the nearest manifest of the language at or above the product file)",
+            "A placeholder that is empty, or is the root itself, is dropped with its slash.",
+        ):
+            self.assertIn(part, text)
+
+    def test_write_states_each_location_rule_of_a_pattern(self):
+        text = read(WRITE_MD)
+        for part in (
+            "It is first the file at the recorded pattern of the kind, then the file at the recorded pattern of the language.",
+            "for Python, a file with the role `support`",
+            "the check for an existing folder `tests/<name>/` uses the file name that (d), (e) or (f) gives",
+            "It never applies to an added kind.",
+            "is used also when no readable group selects it: then the Group is `none`",
+        ):
+            self.assertIn(part, text)
+        python = read(os.path.join(helper.SKILL, "entries", "python.md"))
+        self.assertIn("A file with the role `support` has no test location with a pattern too.", python)
+
     def test_setup_holds_the_default_path_of_each_language_and_the_typed_kind_pattern(self):
         text = read(SETUP_MD).split("### File names\n")[1].split("\n## ")[0]
         for part in ("`<dir>/<stem>.test.<ext>`", "`tests/test_<stem>.py`", "`<package>/tests/<stem>.rs`",
