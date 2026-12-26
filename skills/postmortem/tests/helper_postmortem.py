@@ -45,6 +45,72 @@ def pr_link(pair=REPO_PAIR, days=1):
     return {"type": "pr-link", "timestamp": ago(days), "prNumber": 7, "prRepository": pair, "prUrl": f"https://github.com/{pair}/pull/7"}
 
 
+BASE = (NOW - timedelta(days=1)).replace(microsecond=0)
+
+
+def at(seconds):
+    """The time `seconds` after BASE, as Claude Code writes it."""
+    return (BASE + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def message(seconds, kind, content, **extra):
+    return {"type": kind, "timestamp": at(seconds), "message": {"role": kind, "content": content}, **extra}
+
+
+def typed(seconds, text, origin="human", **extra):
+    """An input row with an origin: of the owner ("human"), of another session ("peer") or a notice ("task-notification")."""
+    return message(seconds, "user", text, origin={"kind": origin}, **extra)
+
+
+def queued(seconds, text, origin="human", mode="prompt"):
+    """An input that arrives while the model works."""
+    return {"type": "attachment", "timestamp": at(seconds),
+            "attachment": {"type": "queued_command", "commandMode": mode, "origin": {"kind": origin}, "prompt": text}}
+
+
+def say(seconds, text="done", **extra):
+    return message(seconds, "assistant", [{"type": "text", "text": text}], **extra)
+
+
+def use(seconds, call_id, name, tool_input, **extra):
+    return message(seconds, "assistant", [{"type": "tool_use", "id": call_id, "name": name, "input": tool_input}], **extra)
+
+
+def bash(seconds, call_id, command, **options):
+    return use(seconds, call_id, "Bash", {"command": command, **options})
+
+
+def result(seconds, call_id, text="ok", error=False, data=None, **extra):
+    """A tool result row. `data` is the toolUseResult; without it, a Bash-like one holds `text`."""
+    block = {"type": "tool_result", "tool_use_id": call_id, "content": text, "is_error": error}
+    return message(seconds, "user", [block], toolUseResult={"stdout": text, "stderr": ""} if data is None else data, **extra)
+
+
+def failed(seconds, call_id, text="boom"):
+    """The result of a Bash call that the redaction hook marked as failed."""
+    return result(seconds, call_id, text + "\ncommand-failed")
+
+
+def denied(seconds, call_id, kind, text="Permission to use this tool has been denied."):
+    return result(seconds, call_id, text, error=True, data="Error: " + text, toolDenialKind=kind)
+
+
+def notice_text(call_id, status="completed", code=0, output_file="/nonexistent/task.output"):
+    ending = f"failed with exit code {code}" if status == "failed" else f"completed (exit code {code})"
+    return (f"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>{call_id}</tool-use-id>\n"
+            f"<output-file>{output_file}</output-file>\n<status>{status}</status>\n"
+            f"<summary>Background command \"run\" {ending}</summary>\n</task-notification>")
+
+
+def notice(seconds, call_id, **options):
+    return typed(seconds, notice_text(call_id, **options), origin="task-notification")
+
+
+def started(seconds, call_id, **data):
+    """The result of a call that runs in the background."""
+    return result(seconds, call_id, "Command running in background", data={"stdout": "", "stderr": "", "backgroundTaskId": "b1", **data})
+
+
 def process_start(pid):
     with open(f"/proc/{pid}/stat") as handle:
         return handle.read().rsplit(")", 1)[1].split()[19]

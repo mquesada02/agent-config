@@ -28,40 +28,24 @@ import stat
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time  # noqa: E402
+
 PROPOSAL_FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue",
                    "text", "answer", "answered", "note", "result", "link")
 PENDING_STATES = {None: "open", "change": "to-rewrite", "accept": "answered", "reject": "answered"}
 ALLOWED_NAMES = ("main", "master", "develop", "HEAD")
 DEFAULT_CLEANUP_DAYS = 30
 EXPORT_KEYS = ("declared_test_command", "base_caps", "worker_markers", "successor_prompts", "branches", "unreadable_records")
-AUDIT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks", "workflow-audit", "audit")
 GITHUB_REMOTE = re.compile(r"(?:https://(?:[^@/]+@)?github\.com/|ssh://git@github\.com/|git@github\.com:)([\w.-]+/[\w.-]+?)(?:\.git)?/?")
 # What stands before the path of a remote: a scheme and a host, or the host of the scp form (a colon before the first slash).
 REMOTE_HOST = re.compile(r"\w+://[^/]*/|[^/]+:")
 TIMEOUT_SECONDS = 120
 
 
-class Refusal(Exception):
-    """The command refuses: the message is the reason."""
-
-
 def config_folder():
     return os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
-
-
-def parse_time(value):
-    """The aware time of an ISO text, else None."""
-    if not isinstance(value, str):
-        return None
-    try:
-        moment = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return moment if moment.tzinfo else None
-
-
-def iso(moment):
-    return moment.astimezone(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def within(path, folder):
@@ -535,6 +519,26 @@ def start_of_date(text):
         raise Refusal(f"--since needs a date of the form YYYY-MM-DD: {text!r}")
 
 
+def write_out(folder, files):
+    """Writes all files to the --out folder, or none."""
+    made, written = not os.path.isdir(folder), []
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        for name, content in files.items():
+            path = os.path.join(folder, name)
+            descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            written.append(path)
+            with open(descriptor, "w", encoding="utf-8", errors="replace") as handle:
+                handle.write(content)
+    except OSError as problem:
+        for path in written:
+            os.unlink(path)  # a refusal leaves nothing written
+        if made:
+            with contextlib.suppress(OSError):
+                os.rmdir(folder)
+        raise Refusal(f"the --out folder cannot be written: {folder}: {problem}")
+
+
 def command_collect(args):
     started = datetime.datetime.now(datetime.timezone.utc)
     repo = Repo(args.repo)
@@ -558,6 +562,7 @@ def command_collect(args):
     session_ids = [entry["id"] for entry in (*read, *skipped)] + [session for entry in unattributed for session in entry.pop("ids")]
     kept_from = started - datetime.timedelta(days=days)
     boot = boot_time()
+    events, batches = find_events(read, started, exported)
     run = {
         "range": {"from": iso(range_from), "to": iso(started)},
         "repo": repo.main,
@@ -569,27 +574,15 @@ def command_collect(args):
         "lost_at_boot": iso(boot) if boot > range_from else None,  # the ledgers and the audit records before this time are lost
         "export": exported,
         "private_names": private_names(repo, parents, scans, session_ids, exported),
+        **events,
     }
     run_data = os.path.join(os.path.abspath(args.out), "run.json")
     text = json.dumps(run)  # in one piece and before any write: json.dump recurses in Python and stops much sooner than the reader
-    made = not os.path.isdir(args.out)
-    try:
-        os.makedirs(args.out, mode=0o700, exist_ok=True)
-        descriptor = os.open(run_data, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        try:
-            with open(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(text)
-        except OSError:
-            os.unlink(run_data)  # a refusal leaves nothing written
-            raise
-    except OSError as problem:
-        if made:
-            with contextlib.suppress(OSError):
-                os.rmdir(args.out)
-        raise Refusal(f"the --out folder cannot be written: {args.out}: {problem}")
+    write_out(args.out, {**batches, "run.json": text})
     return {"run_data": run_data, "range": run["range"], "read": [entry["id"] for entry in read],
             "skipped": [entry["id"] for entry in skipped], "unattributed": unattributed, "invalid_rows": run["invalid_rows"],
-            "unavailable": unavailable, "lost": run["lost"], "lost_at_boot": run["lost_at_boot"]}
+            "unavailable": unavailable, "lost": run["lost"], "lost_at_boot": run["lost_at_boot"], "batches": run["batches"],
+            "waiting_minutes": run["waiting_minutes"], "unknown_results": run["unknown_results"]}
 
 
 def main(argv):
