@@ -625,6 +625,17 @@ class TestRepeatedTest(TestRunCase):
         self.assertEqual(self.repeated(second=helper + self.linked), [])
         self.assertEqual(self.repeated(self.edit(os.path.join(nested, "a.py")), second=TEST)[0]["row"], 6)
 
+    def test_pwd_in_a_path_is_the_folder_of_the_shell(self):
+        helper = "python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree "
+        for word in ('"$PWD"', "$PWD", '"${PWD}"'):
+            with self.subTest(word):
+                self.assertEqual(len(self.repeated(first=helper + word, second=helper + word)), 1)
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        self.assertEqual(self.repeated(self.git_call('cd "$PWD" && git commit -m x', operation=operation)), [])
+        into = f"cd {self.linked} && {TEST}"  # `git -C x -C "$PWD"` is the folder of the shell, not one below x
+        call = self.git_call(f'git -C {self.linked} -C "$PWD" pull')
+        self.assertEqual(len(self.repeated(call, first=into, second=into)), 1)
+
     def test_the_start_folder_of_a_session_is_a_worktree(self):
         removed = os.path.join(self.trees, "removed")
         self.session("s1", [{"cwd": removed, "gitBranch": "main", **item} for item in [typed(0, "go")] + self.run_of(10, "c1") + self.run_of(200, "c2")])
@@ -709,11 +720,13 @@ class WorkDiscardedTest(WorkCase):
 
     def test_a_relative_cleanup_path_follows_the_cd_before_it(self):
         self.work_session("w1", os.path.join(self.trees, "gone"))
-        self.state(marker=at(500), sessions={})
-        command = f"cd {self.trees} && {self.CLEANUP} --abandon gone"
-        self.session("s1", self.place([typed(600, "go"), bash(610, "c1", command), result(620, "c1")]))
-        event, = self.events(self.collected(since=None), "work-discarded")
-        self.minutes(event, 90)
+        for number, path in enumerate(("gone", '"$PWD/gone"')):
+            with self.subTest(path):
+                self.state(marker=at(500), sessions={})
+                command = f"cd {self.trees} && {self.CLEANUP} --abandon {path}"
+                self.session("s1", self.place([typed(600, "go"), bash(610, f"c{number}", command), result(620, f"c{number}")]))
+                event, = self.events(self.collected(since=None), "work-discarded")
+                self.minutes(event, 90)
 
     def test_the_branch_of_a_closed_pull_request_is_a_private_name(self):
         self.gh([pull(branch="feat/only-on-github")])

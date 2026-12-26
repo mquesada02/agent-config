@@ -354,8 +354,12 @@ def stops(command):
                 yield None
 
 
-def folder_after(current, word):
-    """The folder that `word` of a `cd` or `git -C` names, from `current`. None when the text alone does not say it."""
+def folder_after(current, word, shell=None):
+    """The folder that `word` of a `cd` or `git -C` names, from `current`. `$PWD` is the folder of the shell, which is `shell` when
+    `current` is another one. None when the text alone does not say it."""
+    shell = shell or current
+    if shell is not None:
+        word = PWD.sub(lambda _: shell, word)
     word = os.path.expanduser(word)
     if "$" in word or "`" in word or word == "-" or (current is None and not os.path.isabs(word)):
         return None
@@ -392,7 +396,7 @@ def git_step(words, current):
     index, target = 1, None
     while index < len(words) and words[index].startswith("-"):
         if words[index] == "-C" and index + 1 < len(words):
-            target = folder_after(target or current, words[index + 1])
+            target = folder_after(target or current, words[index + 1], current)
         index += 2 if words[index] in shell_reader().GIT_VALUE_OPTIONS else 1
     if index == len(words):
         return None
@@ -907,8 +911,6 @@ class Session:
         for call_id, call, command in transcript.bash_calls():
             for place, (name, words, folder) in enumerate(audit_calls(command, transcript.cwd(call.row))):
                 worktree = option(words, "--worktree") or ""
-                if folder is not None:
-                    worktree = PWD.sub(lambda _: folder, worktree)
                 # a path that the text does not give is equal to no other path
                 calls.append((call.row, place, call_id, name == "record", "--pre-dispatch" in words,
                               folder_after(folder, worktree) or f"{call_id}#{place}"))
