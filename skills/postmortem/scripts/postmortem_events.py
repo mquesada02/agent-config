@@ -48,13 +48,16 @@ EARLIEST = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)  # a from
 ANY_WORKTREE = "*"  # an edit that names no file separates two test runs in every worktree (spec 6.4, B25)
 GIT_MOVES = ("pull", "merge", "rebase", "reset", "checkout", "switch", "restore", "cherry-pick", "revert", "am", "apply", "stash")
 GIT_SEPARATORS = GIT_MOVES + ("commit",)  # spec 6.4 and B24
-GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+# A program that runs the command after its own options, so a `git` step can stand behind it.
+WRAPPERS = ("sudo", "timeout", "nice", "nohup", "stdbuf", "ionice", "setsid")
+DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+AUDIT_ITEM = re.compile(r"(S\d+|L\d+|XC) (pass|fail)")  # an item line is not indented; an evidence line is
+AUDIT_DIGEST = "--- digest ---"  # after it, `audit check` prints free text
 DIFF_LISTS = ("changedFiles", "createdFiles", "deletedFiles")
 EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 DISCARD_FLAGS = ("--closed-unmerged", "--abandon")
 CLEANUP = "worktree-cleanup/cleanup"
 NOT_CHECKED = ("tests-failed", "tests-repeated")
-ITEM_FAILED = re.compile(r"(\S+) fail")
 
 
 class Refusal(Exception):
@@ -260,10 +263,12 @@ def without_heredoc_bodies(audit, command, quoting=True):
 
 
 def segments_in(audit, command):
-    """The words of each command of a text, also of the script of a `bash -c`. Raises ValueError for a text that cannot be split."""
+    """The words of each command of a text, also of the script of a `bash -c`, with "(" and ")" around each subshell, substitution and
+    script. Raises ValueError for a text that cannot be split."""
     # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
     for segment in audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str):
         if not isinstance(segment, list):
+            yield from (char for char in segment if char in "()")
             continue
         words = audit._command_words(segment)
         if not words or os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
@@ -272,20 +277,36 @@ def segments_in(audit, command):
             name, rest = os.path.basename(word), words[index + 1:]
             script = bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
             if script:
+                yield "("
                 yield from segments_in(audit, script)
+                yield ")"
                 break
         else:
             yield [str(item) for item in words]
 
 
 def command_segments(command):
-    """The words of each command of a Bash call."""
+    """The words of each command of a Bash call, with the bounds of `segments_in`."""
     audit = shell_reader()
     try:
         return list(segments_in(audit, command))
     except ValueError:  # the splitter cannot split the text: read each line at white space, so that no call is lost
         lines = (line.split() for line in without_heredoc_bodies(audit, command, quoting=False).split("\n"))
         return [words for words in lines if words and os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS]
+
+
+def placed_segments(command, cwd):
+    """(the words of each command, the folder of the shell there). The folder follows each `cd`, and a `cd` of a subshell ends with it."""
+    current, outer = cwd, []
+    for words in command_segments(command):
+        if words == "(":
+            outer.append(current)
+        elif words == ")":
+            current = outer.pop() if outer else current
+        else:
+            if words[0] == "cd" and len(words) > 1:
+                current = folder_after(current, words[-1])
+            yield words, current
 
 
 def orca_call(audit, words):
@@ -301,7 +322,7 @@ def orchestration_calls(command):
     if "orchestration" not in command:
         return []
     audit = shell_reader()
-    return [call for words in command_segments(command) for call in orca_call(audit, words)]
+    return [call for words in command_segments(command) if isinstance(words, list) for call in orca_call(audit, words)]
 
 
 def option(words, name):
@@ -340,22 +361,34 @@ def folder_after(current, word):
     return os.path.normpath(os.path.join(current or os.sep, word))
 
 
+def unwrapped(words):
+    """The words from the `git` word on, when only wrappers, their options and their values stand before it (spec 6.4)."""
+    if os.path.basename(words[0]) not in WRAPPERS:
+        return words
+    for index in range(1, len(words)):
+        word = words[index]
+        if os.path.basename(word) == "git":
+            return words[index:]
+        if not (word.startswith("-") or word in WRAPPERS or DURATION.fullmatch(word) or words[index - 1].startswith("-")):
+            break
+    return words
+
+
 def git_steps(command, cwd):
     """(subcommand, its arguments, the folders that stand for it) of each `git` command of a Bash call. The folders are the one of the
     shell, which follows each `cd` before the step, and the one of a `git -C` (spec 6.4)."""
     if "git" not in command:
         return []
-    found, current = [], cwd
-    for words in command_segments(command):
-        if words[0] == "cd" and len(words) > 1:
-            current = folder_after(current, words[-1])
+    found = []
+    for words, current in placed_segments(command, cwd):
+        words = unwrapped(words)
         if os.path.basename(words[0]) != "git":
             continue
         index, folders = 1, [current]
         while index < len(words) and words[index].startswith("-"):
             if words[index] == "-C" and index + 1 < len(words):
                 folders.append(folder_after(current, words[index + 1]))
-            index += 2 if words[index] in GIT_VALUE_OPTIONS else 1
+            index += 2 if words[index] in shell_reader().GIT_VALUE_OPTIONS else 1
         if index < len(words):
             found.append((words[index], words[index + 1:], [folder for folder in folders if folder]))
     return found
@@ -365,27 +398,45 @@ def cleanup_paths(command, cwd):
     """The worktree path of each cleanup call that throws work away (spec 6, the row `work-discarded`)."""
     if "cleanup" not in command:
         return
-    for words in command_segments(command):
+    for words, current in placed_segments(command, cwd):
         for index, word in enumerate(words):
             rest = words[index + 1:]
             if word.endswith(CLEANUP) and any(flag in rest for flag in DISCARD_FLAGS):
                 paths = [item for item in rest if not item.startswith("-")]
                 if paths:
-                    yield folder_after(cwd, paths[0])
+                    yield folder_after(current, paths[0])
                 break
 
 
-def audit_calls(command):
-    """(subcommand, the words after it) of each `audit check` and `audit record` call of a command."""
+def audit_calls(command, cwd):
+    """(subcommand, the words after it, the folder of the shell) of each `audit check` and `audit record` call of a command."""
     if "audit" not in command:
         return
-    for words in command_segments(command):
+    for words, current in placed_segments(command, cwd):
         for index, word in enumerate(words):
             rest = words[index + 2:]
             if (os.path.basename(word) == "audit" and words[index + 1:index + 2] in (["check"], ["record"])
                     and any(item.split("=")[0] == "--worktree" for item in rest)):
-                yield words[index + 1], rest
+                yield words[index + 1], rest, current
                 break
+
+
+def audit_results(text):
+    """(the failed items, "result pass" or "result fail") of each audit call whose output `text` holds (spec 6)."""
+    found, items, digest = [], [], False
+    for line in text.splitlines():
+        line = line.rstrip()
+        item = AUDIT_ITEM.fullmatch(line)
+        if line == AUDIT_DIGEST:
+            digest = True
+        elif item:
+            digest = False
+            if item.group(2) == "fail":
+                items.append(item.group(1))
+        elif not digest and line in ("result pass", "result fail"):
+            found.append((items, line))
+            items = []
+    return found
 
 
 def shell_tokens(text):
@@ -393,9 +444,11 @@ def shell_tokens(text):
     lexer = shlex.shlex(text, posix=False, punctuation_chars=";&|<>()\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
-        return list(lexer)
+        tokens = list(lexer)
     except ValueError:
         return None
+    # shlex joins adjacent operators, so `&&` at the end of a line comes with its new line
+    return [part for token in tokens for part in (re.findall(r"\n|[^\n]+", token) if set(token) <= set(";&|<>()\n") else [token])]
 
 
 def unquoted(word):
@@ -811,36 +864,36 @@ class Session:
 
     def failed_audits(self, transcript):
         """The failed `audit check` and `audit record` calls, one event per `--worktree` path (spec 6 and B17)."""
-        calls = []  # (row of the call, call id, is a record, is a pre-dispatch record, worktree)
+        calls = []  # (row of the call, place in its command, call id, is a record, is a pre-dispatch record, worktree)
         for call_id, call, command in transcript.bash_calls():
-            found = list(audit_calls(command))
-            if found:
-                words = found[-1][1]
+            for place, (name, words, folder) in enumerate(audit_calls(command, transcript.cwd(call.row))):
                 worktree = option(words, "--worktree") or ""
-                calls.append((call.row, call_id, found[-1][0] == "record", "--pre-dispatch" in words,
-                              folder_after(transcript.cwd(call.row), worktree) or worktree))
+                calls.append((call.row, place, call_id, name == "record", "--pre-dispatch" in words,
+                              folder_after(folder, worktree) or worktree))
         calls.sort()
         events = {}
-        for place, (row, call_id, record, _, worktree) in enumerate(calls):
+        for number, (row, place, call_id, record, _, worktree) in enumerate(calls):
             index, text = transcript.output(call_id)
             if index is None or not transcript.used(index):
                 continue
             if text is None:
                 self.unknown.add((transcript.path, call_id))
                 continue
-            lines = [line.strip() for line in text.splitlines()]
-            if "result fail" not in lines or (not record and any(later[3] and later[4] == worktree for later in calls[place + 1:])):
+            results = audit_results(text)
+            if sum(other[2] == call_id for other in calls) > 1:  # one output for several calls: each result ends the one of a call
+                results = results[place:place + 1]
+            failed = [items for items, result in results if result == "result fail"]
+            if not failed or (not record and any(later[4] and later[5] == worktree for later in calls[number + 1:])):
                 continue
-            end = next((later[0] for later in calls[place + 1:] if later[0] > index), None)
+            end = next((later[0] for later in calls[number + 1:] if later[0] > index), None)
             if end is None:
-                end = max(number for number, item in enumerate(transcript.rows) if item.time)
+                end = max(position for position, item in enumerate(transcript.rows) if item.time)
             event = events.get(worktree)
             if event is None:
                 event = events[worktree] = self.add("audit-failed", transcript, index, "", [], fixed=True, items=[], evidence=[],
                                                     extra=[])
             event["spans"][transcript.path] += clipped(transcript.counted, transcript.time(index), transcript.time(end))
-            items = [match.group(1) for match in map(ITEM_FAILED.fullmatch, lines) if match and match.group(1) != "result"]
-            event["items"] += [item for item in items if item not in event["items"]]
+            event["items"] += [item for items in failed for item in items if item not in event["items"]]
             event["label"] = " ".join(event["items"]) or "result fail"
             if record and transcript.rows[row].time:
                 for line in self.evidence(transcript.rows[row].time, transcript.rows[index].time):
@@ -1136,7 +1189,8 @@ def pull_event(pull):
             "extra": [f"number: {pull['number']}", f"title: {title}", f"branch: {branch}", f"closed: {pull['closedAt']}",
                       f"link: {pull['url']}"],
             "pull_request": {"number": pull["number"], "title": title, "branch": branch, "closed": pull["closedAt"],
-                             "url": pull["url"]}, "branch": pull["headRefName"]}
+                             "url": pull["url"]},
+            "branch": None if pull["isCrossRepository"] else pull["headRefName"]}  # the branch of a fork is no branch of the repo
 
 
 def lost_time(events, others, until, facts):
@@ -1210,8 +1264,10 @@ def find_events(read, until, exported, rounds, records, pulls, others, locate, f
         event["minutes"] = None if spans is None else round(sum(minutes_of(found) for found in spans.values()), 4)
         event["spans"] = None if spans is None else \
             {path: [[iso(start), iso(end)] for start, end in found] for path, found in spans.items()}
+    why = "the declared test command is not available" if exported is None else \
+        exported.get("declared_test_command_reason") or "no declared test command"
     data = {"events": events, "groups": groups, "batches": list(batches),
-            "not_checked": [] if declared else [{"event": name, "reason": "no declared test command"} for name in NOT_CHECKED],
+            "not_checked": [] if declared else [{"event": name, "reason": why} for name in NOT_CHECKED],
             "rounds_without_transcript": without_transcript,
             "waiting_minutes": round(sum(minutes_of(session.waiting) for session in sessions), 4),
             "unknown_results": sum(len(session.unknown) for session in sessions)}

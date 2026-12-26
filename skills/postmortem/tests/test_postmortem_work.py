@@ -107,6 +107,27 @@ class AuditFailedTest(WorkCase):
         self.session("s1", self.place(rows))
         self.refused("an output file cannot be read", "--since", date_ago(30), "--out", self.out_folder())
 
+    def test_only_the_item_lines_of_the_output_name_failed_items(self):
+        text = "S1 fail\n  pytest fail\n  L2 fail\nresult fail\ndigest 9 bytes\n--- digest ---\ntool fail\nL3 fail"
+        data = self.run_events(self.calls((CHECK, text)))
+        self.assertEqual([group["label"] for group in data["groups"] if group["event"] == "audit-failed"], ["S1"])
+
+    def test_two_audit_calls_in_one_bash_call_keep_their_worktrees(self):
+        both = f"{CHECK}; {CHECK.replace('/w/a', '/w/b')}"
+        for text, items in ((f"{FAIL}\n{OK}", ["S2 L1"]), (f"{OK}\n{FAIL}", ["S2 L1"]),
+                            (f"{FAIL}\ndigest 2 bytes\n--- digest ---\nxx\nS3 fail\nresult fail", ["S2 L1", "S3"])):
+            with self.subTest(text):
+                data = self.run_events(self.calls((both, text), (CHECK, "S4 fail\nresult fail")))
+                labels = sorted(group["label"] for group in data["groups"] if group["event"] == "audit-failed")
+                # the later call of /w/a joins the event of /w/a
+                expected = {f"{FAIL}\n{OK}": ["S2 L1 S4"], f"{OK}\n{FAIL}": ["S2 L1", "S4"]}.get(text, ["S2 L1 S4", "S3"])
+                self.assertEqual(labels, expected, items)
+
+    def test_a_relative_worktree_follows_the_cd_before_it(self):
+        relative = CHECK.replace("/w/a", ".")
+        data = self.run_events(self.calls((f"cd /w/a && {relative}", FAIL), (f"cd /w/b && {relative}", FAIL)))
+        self.assertEqual(len(self.events(data, "audit-failed")), 2)
+
     def test_the_evidence_is_masked(self):
         token = "ghp_" + "Ab3" * 12
         self.record(30, [{"id": "S2", "result": "fail", "evidence": f"saw {token}"}])
@@ -197,6 +218,18 @@ class CapTest(WorkCase):
         self.state(marker=at(505))  # the next run: the round is not counted again
         self.assertEqual(self.events(self.collected(since=None), "cap-reached"), [])
 
+    def test_the_first_reviewer_of_a_round_decides_its_run(self):
+        self.review(4)
+        events = [round_event(number * 100, number) for number in range(1, 5)]
+        events += [round_event(500, 5, reviewers=["first", "second"]), finding(5, "F1"), verdict("F1", "confirmed")]
+        self.ledger(events)
+        self.subagent("s1", self.place([say(505)]), agent="agent-first")
+        self.subagent("s1", self.place([say(705)]), agent="agent-second")
+        self.state(marker=at(600))
+        self.assertEqual(self.events(self.collected(since=None), "cap-reached"), [])
+        self.state(marker=at(504))
+        self.only(self.collected(since=None), "cap-reached")
+
     def test_a_missing_reviewer_transcript_is_counted(self):
         self.review(5, [finding(5, "F1"), verdict("F1", "confirmed")], reviewers=False)
         data = self.collected()
@@ -246,7 +279,8 @@ class TestFailedTest(TestRunCase):
     def test_the_forms_of_a_run(self):
         audit = "python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree /w"
         for command in (f"cd {self.main} && {TEST}", f"cd {self.main} && git pull -q 2>&1 && {TEST}", "python3   scripts/run-tests.py",
-                        f"{TEST} || echo command-failed", audit, f"cd {self.main} && {audit}"):
+                        f"{TEST} || echo command-failed", audit, f"cd {self.main} && {audit}", f"cd {self.main} &&\n{TEST}",
+                        f"cd {self.main} &&\n  git pull &&\n  {TEST}", f"cd {self.main} &&\n{audit}"):
             with self.subTest(command):
                 self.assertEqual(len(self.failed_runs(command)), 1)
 
@@ -280,7 +314,14 @@ class TestFailedTest(TestRunCase):
         data = self.run_events([typed(0, "go")] + self.run_of(10, "c1", ok=False))
         self.assertEqual(self.events(data, "tests-failed"), [])
         self.assertEqual([item["event"] for item in data["not_checked"]], ["tests-failed", "tests-repeated"])
+        self.assertIn("### Test command", data["not_checked"][0]["reason"])
         self.assertEqual(self.output["not_checked"], data["not_checked"])
+
+    def test_the_reason_when_the_declared_command_is_not_known(self):
+        data = self.run_events([typed(0, "go")])
+        self.assertEqual(data["not_checked"], [])
+        data = self.run_events([typed(0, "go")], branch=None)  # no branch, so no export call
+        self.assertEqual({item["reason"] for item in data["not_checked"]}, {"the declared test command is not available"})
 
     def test_a_declared_command_means_both_are_checked(self):
         self.assertEqual(self.run_events([typed(0, "go")])["not_checked"], [])
@@ -356,6 +397,32 @@ class TestRepeatedTest(TestRunCase):
     def test_the_folder_of_a_git_step_follows_a_cd(self):
         self.assertEqual(self.repeated(self.git_call(f"cd {self.main} && git pull", cwd=self.linked)), [])
 
+    def test_a_cd_inside_a_subshell_or_a_script_ends_there(self):
+        other = self.linked
+        for command in (f"(cd {other} && make) && git pull", f"x=$(cd {other} && ls) && git pull",
+                        f"bash -c 'cd {other} && make' && git pull", f"( cd {other}; make ); git pull"):
+            with self.subTest(command):
+                self.assertEqual(self.repeated(self.git_call(command)), [])
+        self.assertEqual(len(self.repeated(self.git_call(f"(cd {other} && git pull)"))), 1)
+
+    def test_a_git_step_behind_a_wrapper(self):
+        for command in ("timeout 600 git pull", "timeout -s KILL 60 git pull", "sudo -u dev git pull", "nice -n 5 git pull",
+                        "git --config-env user.name=HOME pull", "git --attr-source HEAD pull"):
+            with self.subTest(command):
+                self.assertEqual(self.repeated(self.git_call(command)), [])
+        for command in ("sudo grep git pull", "timeout 60 make git pull"):
+            with self.subTest(command):
+                self.assertEqual(len(self.repeated(self.git_call(command))), 1)
+
+    def test_each_kind_of_change_of_another_session(self):
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        inside = os.path.join(self.main, "a.py")
+        for change in (self.edit(inside, "Write"), self.edit(inside, "NotebookEdit"), self.diff({"changedFiles": [inside]}),
+                       self.git_call("make release", operation=operation), self.git_call("git commit -m x"),
+                       self.git_call("git pull")):
+            with self.subTest(change[0]):
+                self.assertEqual(self.repeated(s2=self.place([typed(90, "go")] + change)), [])
+
     def test_f29_a_git_step_before_the_command_separates_also_when_the_call_failed(self):
         rows = [typed(0, "go")] + self.run_of(10, "c1") + self.run_of(200, "c2", f"git pull && {TEST}", ok=False)
         data = self.run_events(rows)
@@ -391,8 +458,8 @@ class TestRepeatedTest(TestRunCase):
 
 # ---- work-discarded ----
 
-def pull(number=7, branch="feat/gone", seconds=50, merged=None, title="A synthetic title"):
-    return {"number": number, "title": title, "headRefName": branch, "closedAt": at(seconds), "mergedAt": merged,
+def pull(number=7, branch="feat/gone", seconds=50, merged=None, title="A synthetic title", fork=False):
+    return {"isCrossRepository": fork, "number": number, "title": title, "headRefName": branch, "closedAt": at(seconds), "mergedAt": merged,
             "url": f"https://github.com/acme-org/widget-app/pull/{number}"}
 
 
@@ -440,6 +507,27 @@ class WorkDiscardedTest(WorkCase):
         for command in ("git reset --hard", "git revert abc"):
             with self.subTest(command):
                 self.assertIsNone(self.discarded(self.command(command))[0]["minutes"])
+
+    def test_a_wrapped_reset_hard(self):
+        self.assertEqual(len(self.discarded(self.command("timeout 60 git reset --hard"))), 1)
+
+    def test_a_relative_cleanup_path_follows_the_cd_before_it(self):
+        self.work_session("w1", os.path.join(self.trees, "gone"))
+        self.state(marker=at(500), sessions={})
+        command = f"cd {self.trees} && {self.CLEANUP} --abandon gone"
+        self.session("s1", self.place([typed(600, "go"), bash(610, "c1", command), result(620, "c1")]))
+        event, = self.events(self.collected(since=None), "work-discarded")
+        self.minutes(event, 90)
+
+    def test_the_branch_of_a_closed_pull_request_is_a_private_name(self):
+        self.gh([pull(branch="feat/only-on-github")])
+        self.assertIn("feat/only-on-github", self.run_events([say(0)])["private_names"])
+
+    def test_the_branch_of_a_fork_is_no_branch_of_the_repo(self):
+        self.gh([pull(branch="main", fork=True)])
+        self.work_session("w1", self.main, branch="main")
+        event = self.only(self.collected(), "work-discarded")
+        self.assertIsNone(event["minutes"])
 
     def work_session(self, name, folder, branch="feat/gone", days=None):
         rows = [typed(0, "go"), say(30), typed(40, "more", origin="peer"), say(100)]

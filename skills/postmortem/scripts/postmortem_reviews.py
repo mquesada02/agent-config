@@ -1,5 +1,5 @@
 """The sources of events that are no transcript (spec #1330, sections 3.6, 6, 6.5 and 6.9): the review rounds and audit records of the
-export, and the closed pull requests that `gh` gives. `postmortem.py` and `postmortem_events.py` import this module.
+export, and the closed pull requests that `gh` gives. `postmortem.py` imports this module.
 """
 import collections
 import datetime
@@ -9,7 +9,7 @@ import subprocess
 from postmortem_events import parse_time
 
 PULL_LIMIT = 1000
-PULL_FIELDS = {"number": int, "title": str, "headRefName": str, "url": str}
+PULL_FIELDS = {"number": int, "title": str, "headRefName": str, "url": str, "isCrossRepository": bool}
 TIMEOUT_SECONDS = 120
 
 
@@ -71,7 +71,7 @@ def closed_pulls(pair, since, until, folder, env):
     is not available) (spec 6, 6.5)."""
     search = f"is:unmerged closed:>={since.astimezone(datetime.timezone.utc):%Y-%m-%d}"
     command = ["gh", "pr", "list", "--repo", pair, "--state", "closed", "--limit", str(PULL_LIMIT), "--search", search,
-               "--json", "number,title,headRefName,closedAt,mergedAt,url"]
+               "--json", "number,title,headRefName,closedAt,mergedAt,url,isCrossRepository"]
     try:
         result = subprocess.run(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                 errors="replace", timeout=TIMEOUT_SECONDS)
