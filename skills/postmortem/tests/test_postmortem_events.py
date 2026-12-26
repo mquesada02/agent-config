@@ -849,6 +849,18 @@ class ReviewRoundFiveTest(EventCase):
         self.assertEqual(len(self.events(self.run_events(rows), "owner-input")), 2)
 
 
+class RangeAndSubagentTest(EventCase):
+    def test_a_row_after_the_start_of_the_run_is_not_used(self):
+        rows = [typed(0, "go"), bash(10, "c0", "make build"), failed(20, "c0"), bash(30, "c1", "make build"), failed(40, "c1"),
+                bash(10**6, "c2", "make build"), failed(10**6 + 10, "c2")]
+        self.assertEqual(self.events(self.run_events(rows), "command-repeated"), [])
+
+    def test_the_wait_for_the_owner_in_a_subagent_transcript(self):
+        self.session("s1", self.place([typed(0, "go")]))
+        self.subagent("s1", self.place([say(0), bash(10, "c1", "make x"), denied(70, "c1", "user-rejected")]))
+        self.assertEqual(self.collected()["waiting_minutes"], 1.0)
+
+
 class BatchTest(EventCase):
     def denial(self, number, command="git push", text="denied"):
         start = number * 100
