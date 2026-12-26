@@ -2195,7 +2195,7 @@ class SetupExpectTest(unittest.TestCase):
                      "fits `python_files` (the repo setting", "it fits `test*.py`, and the pattern has no further folder",
                      "`pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test \"<folder>/**/<glob>\"`",
                      "keeps the prefix `uv run` or `poetry run`",
-                     "also when the default command would run the new test", "A command that the user types is kept"):
+                     "also when the default command would run the new test", "A command that the user types is never rewritten. The rule \"Every other pattern\" below still applies to it."):
             self.assertIn(part, large)
         self.assertNotIn("-o 'python_files=", large)
         setup = read(os.path.join(helper.SKILL, "setup.md"))
