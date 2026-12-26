@@ -351,7 +351,7 @@ A path fits a pattern by its form only ("Default paths"). The pattern starts at 
 
 **Not a finding when**: git does not report the file as new (an old file, changed or not); the file holds no test case; for a file of an added kind, no pattern of that kind is recorded; for any other file, no `test_path_pattern` is recorded. The names of the test cases stay guidance.
 
-**Fix**: rename the file to the path that one pattern gives for its product file. For a file of an added kind, it is the recorded pattern of that kind. For any other file, it is `test_path_pattern`, also when patterns of present kinds are recorded. When the file has no single product file, or the pattern gives no one path, do not rename: report `not fixed (no single path is known)`.
+**Fix**: rename the file to the path that one pattern gives for its product file. For a file of an added kind, it is the recorded pattern of that kind. For any other file, it is `test_path_pattern`, also when patterns of present kinds are recorded. When the file has no single product file, or the pattern gives no one path, do not rename: report `not fixed (no single path is known)`. A loaded entry can refuse the new path ("Layout" in [entries/python.md](entries/python.md)): then do not rename, and report the line that the entry gives.
 
 ### LRG-02
 

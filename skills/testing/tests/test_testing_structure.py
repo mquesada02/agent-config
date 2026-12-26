@@ -1087,7 +1087,7 @@ class RustEntryTest(unittest.TestCase):
                 self.assertNotIn(gone, write)
         step_4 = "\n".join(section(write, "## Step 4: Self-check"))
         self.assertIn("RS-01", step_4)
-        self.assertIn("`No group: <languages>. Tests are placed at the named or derived path.`", write)
+        self.assertIn("`No group: <languages>. Tests are placed at the named, pattern or derived path.`", write)
 
     def test_the_rust_eval_cases_expect_and_forbid_rs_01_and_forbid_run_04_under_cargo_test(self):
         cases = case_expectations()
@@ -2189,8 +2189,10 @@ class SetupExpectTest(unittest.TestCase):
     def test_the_python_location_gives_no_path_that_breaks_collection(self):
         layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
         clash = next(line for line in layout.splitlines() if "one base name" in line)
-        for part in ("`__init__.py`", "`--import-mode=importlib`", "`no test location is known`"):
+        for part in ("`__init__.py`", "`--import-mode=importlib`", "`no test location is known`",
+                     "rows 3 and 4, or from a recorded pattern", "`not fixed (<new path> breaks test collection)`"):
             self.assertIn(part, clash)
+        self.assertIn("A loaded entry can refuse the new path", read(os.path.join(helper.SKILL, "general.md")))
 
     def test_each_python_flag_mark_and_socket_fact_has_its_page(self):
         facts = self.python_entry().split("## Runner facts")[1].split("## Layout")[0]

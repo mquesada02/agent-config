@@ -12,7 +12,7 @@ import helper_testing_rules as helper
 GRADER = os.path.join(helper.SKILL, "scripts", "grade_testing_write.py")
 NEEDS_TOMLLIB = unittest.skipUnless(sys.version_info >= (3, 11), "the grouped check needs Python 3.11 (tomllib)")
 HEADER = "| Test | Point | Kind | Size | Group | Reason |\n|---|---|---|---|---|---|\n"
-SCOPE_NOTE = "No group: typescript. Tests are placed at the named or derived path.\n"
+SCOPE_NOTE = "No group: typescript. Tests are placed at the named, pattern or derived path.\n"
 
 
 def file_section(path="tests/a.test.js", rows=None, command="node --test --test-concurrency=2 tests/a.test.js",
@@ -116,8 +116,8 @@ class ReportCheckTest(WriteGraderCase):
         self.assert_fail("sections", both)
 
     def test_the_no_group_line_names_the_languages_of_the_tests_with_group_none(self):
-        self.assert_fail("notes", report(notes="No group: rust. Tests are placed at the named or derived path.\n"))
-        self.assert_pass(report(notes="No group: typescript. Tests are placed at the named or derived path.\n"))
+        self.assert_fail("notes", report(notes="No group: rust. Tests are placed at the named, pattern or derived path.\n"))
+        self.assert_pass(report(notes="No group: typescript. Tests are placed at the named, pattern or derived path.\n"))
 
     def test_a_count_mismatch_fails(self):
         out = self.assert_fail("counts", report(counts="1 files, 0 pass, 1 fail, 0 not run, 0 bugs"))
@@ -228,7 +228,7 @@ class ReportCheckTest(WriteGraderCase):
         self.assert_fail("notes", report(notes=twice + SCOPE_NOTE))
 
     def test_the_no_group_line_names_the_named_or_derived_path(self):
-        self.assert_pass(report(notes="No group: typescript. Tests are placed at the named or derived path.\n"))
+        self.assert_pass(report(notes="No group: typescript. Tests are placed at the named, pattern or derived path.\n"))
         self.assert_fail("notes", report(notes="No group: typescript. Tests are placed at the named path.\n"))
         self.assert_fail("notes", report(notes=SCOPE_NOTE.replace("derived path.", "derived path. Extra text.")))
 
@@ -852,7 +852,7 @@ class SharedPatternTest(unittest.TestCase):
                                  getattr(intake.PYTHON_STRING_OR_COMMENT, name))
 
 
-PY_NOTE = "No group: python. Tests are placed at the named or derived path.\n"
+PY_NOTE = "No group: python. Tests are placed at the named, pattern or derived path.\n"
 
 
 @NEEDS_TOMLLIB

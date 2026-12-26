@@ -221,6 +221,8 @@ Each folder holds one case:
 | `write-name-no-group` | No group selects the path of the pattern: Group `none`. A file that the layout rows can never test stays `Not written`. |
 | `write-name-python-support` | A pattern is recorded and the user names `setup.py` and `conftest.py`: both stay `Not written`, because a support file has no test location. |
 | `write-name-rust-pattern` | A Rust pattern: the check for a folder under `tests/` uses the file name of the pattern, and `main.rs` stays `Not written`. |
+| `write-py-name-clash` | A recorded pattern gives `tests/b/test_cart.py` while `tests/a/test_cart.py` exists and no folder holds `__init__.py`: write gives no test location. |
+| `approve-name-py-clash` | The reply `1` fixes a `NAME-01` row whose new path has the base name of another test file: the report has `not fixed (tests/b/test_cart.py breaks test collection)` and no file moves. |
 | `write-name-user-path` | The user names a path that breaks the recorded pattern: the test is written there. The case with no recorded pattern is `write-node-derived-path`. |
 | `setup-rerun-patterns` | A re-run on a file with no pattern keys. Turn 1: the draft shows the two detected patterns with their counts and the two answers. |
 | `setup-rerun-patterns-reply` | Setup adds the pattern of the language and the pattern of a kind, keeps every other value, and warns `No group selects <pattern>.` for the pattern of the kind only. |
