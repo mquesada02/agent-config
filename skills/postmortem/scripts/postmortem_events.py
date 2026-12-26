@@ -375,8 +375,11 @@ def unwrapped(words):
 
 
 def cd_target(current, words):
-    """The folder after a `cd` of these words. A bare `cd` goes to the home folder."""
-    return folder_after(current, "~" if len(words) < 2 or words[-1] == "--" else words[-1])
+    """The folder after a `cd` of these words. A redirection is no operand. A bare `cd` goes to the home folder."""
+    # `shell_tokens` cuts the file descriptor from its operator (`2`, `>`); the splitter keeps them in one word
+    words = [word for word, after in zip(words, words[1:] + [""]) if not (word.isdigit() and after[:1] in ("<", ">"))]
+    operands = [word for _, word in shell_reader()._significant(words)][1:]
+    return folder_after(current, next((word for word in operands if word == "-" or not word.startswith("-")), "~"))
 
 
 def git_step(words, current):

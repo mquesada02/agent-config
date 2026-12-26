@@ -222,7 +222,10 @@ class CapTest(WorkCase):
                 loop = "plan-review-3"
                 closed = [status("F1", value)] if value else []
                 self.review(5, [finding(5, "F1", loop=loop), *closed], loop=loop)
-                self.assertEqual(len(self.events(self.collected(), "cap-reached")), found)
+                data = self.collected()
+                self.assertEqual(len(self.events(data, "cap-reached")), found)
+                self.assertEqual([group["label"] for group in data["groups"] if group["event"] == "cap-reached"],
+                                 ["plan-review-3 correctness"] * found)  # the digits of a loop name are no mask
 
     def test_a_round_is_counted_only_in_the_run_that_holds_the_last_row_of_its_first_reviewer(self):
         self.review(5, [finding(5, "F1"), verdict("F1", "confirmed")])
@@ -430,6 +433,25 @@ class TestRepeatedTest(TestRunCase):
         for command in (f"cd && {TEST}", f"cd -- && {TEST}"):
             with self.subTest(command):
                 self.assertEqual(self.repeated(first=command), [])
+
+    def test_a_redirection_of_a_cd_is_not_its_folder(self):
+        for redirection in (">/dev/null", "2>/dev/null", "> /dev/null", "2> /dev/null", "2>&1", "&>/dev/null"):
+            with self.subTest(redirection):
+                into = f"cd {self.linked} {redirection} && {TEST}"
+                self.assertEqual(self.repeated(first=into), [])  # the first run is in the linked worktree, the second in main
+                self.assertEqual(len(self.repeated(first=into, second=f"cd {self.linked} && {TEST}")), 1)
+                self.assertEqual(len(self.repeated(self.git_call(f"cd {self.linked} {redirection} && git pull"))), 1)
+        self.assertEqual(len(self.repeated(first=f"cd >/dev/null {self.main} && {TEST}")), 1)
+        self.assertEqual(self.repeated(first=f"cd 2>/dev/null && {TEST}"), [])  # a bare cd
+
+    def test_a_change_outside_the_time_of_the_two_runs_separates_nothing(self):
+        path = os.path.join(self.main, "a.py")
+        for seconds in (1, 500):  # before the first run, after the second run
+            with self.subTest(seconds):
+                change = [use(seconds, "e1", "Edit", {"file_path": path}), result(seconds + 1, "e1")]
+                rows = [typed(0, "go")] + self.run_of(10, "c1") + self.run_of(200, "c2")
+                rows = rows[:1] + change + rows[1:] if seconds < 10 else rows + change
+                self.assertEqual(len(self.events(self.run_events(rows), "tests-repeated")), 1)
 
     def test_b24_a_commit_step_with_no_git_operation(self):
         self.assertEqual(self.repeated(self.git_call("git commit -m x")), [])
