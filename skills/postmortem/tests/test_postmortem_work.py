@@ -430,6 +430,20 @@ class TestFailedTest(TestRunCase):
                 rows = [typed(0, "go")] + self.run_of(10, "c1", TEST) + self.run_of(100, "c2", run)
                 self.assertEqual(self.events(self.run_events(rows), "tests-repeated"), [])
 
+    def test_a_quote_inside_a_word_hides_no_run(self):
+        for step in ('git -c core.x=">" pull', 'git log --format="%h;%s"', 'git commit -m"a && b"', "git commit -m'a|b'",
+                     "git log --grep=a\\;b"):
+            with self.subTest(step):
+                rows = [typed(0, "go")] + self.run_of(10, "c1", f"{step} && {TEST}", ok=False)
+                self.only(self.run_events(rows), "tests-failed")
+
+    def test_a_folder_with_quotes_or_escapes_is_the_folder_of_the_run(self):
+        for folder in ("\\>old", "a\\ b", 'a" b"', '"a b"/c'):
+            with self.subTest(folder):
+                run = f"cd {folder} && {TEST}"  # inside the worktree of the row
+                rows = [typed(0, "go")] + self.run_of(10, "c1", run) + self.run_of(100, "c2", run)
+                self.only(self.run_events(rows), "tests-repeated")
+
     def test_b19_a_background_run_with_no_notice_is_not_measured(self):
         rows = [typed(0, "go"), bash(10, "c1", TEST), result(20, "c1"), bash(100, "c2", TEST, run_in_background=True),
                 started(101, "c2"), say(320)]

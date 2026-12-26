@@ -581,18 +581,36 @@ def audit_results(text):
 
 def shell_tokens(text):
     """The words and operators of a command text, quotes kept, with each new line as an operator. None when the text cannot be read."""
-    lexer = shlex.shlex(text, posix=False, punctuation_chars=";&|<>()\n")
+    audit = shell_reader()
+    # shlex cuts a quote that starts inside a word, so each quoted or escaped text is one plain character while it splits
+    marker = next(chr(code) for code in range(0xE000, 0xF900) if chr(code) not in text)
+    quoted, parts = [], []
+    try:
+        for kind, start, end, _ in audit._units(text, in_body=True):
+            if kind in ("single", "double", "escape"):
+                parts.append(f"{marker}{len(quoted)}{marker}")
+                quoted.append(text[start:end])
+            else:
+                parts.append(text[start:end])
+    except (ValueError, RecursionError):  # a unit that is not closed for this scan: shlex gives its own result
+        quoted, parts = [], [text]
+    lexer = shlex.shlex("".join(parts), posix=False, punctuation_chars=";&|<>()\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
         tokens = list(lexer)
     except ValueError:
         return None
+    tokens = [re.sub(f"{marker}([0-9]+){marker}", lambda found: quoted[int(found.group(1))], token) for token in tokens]
     # shlex joins adjacent operators, so `&&` at the end of a line comes with its new line
     return [part for token in tokens for part in (re.findall(r"\n|[^\n]+", token) if set(token) <= set(";&|<>()\n") else [token])]
 
 
 def unquoted(word):
-    return word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word
+    """The word as bash reads it, with no quotes and escapes."""
+    try:
+        return shell_reader()._tokens(word)[0]
+    except ValueError:
+        return word
 
 
 def written_command(command):
