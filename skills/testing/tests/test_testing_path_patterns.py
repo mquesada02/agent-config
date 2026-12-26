@@ -25,6 +25,17 @@ class PathPatternCase(unittest.TestCase):
     def patterns(self, language):
         return [(item["pattern"], item["count"]) for item in self.detected()["path_patterns"][language]]
 
+    def assert_each_detected(self, language, seed, cases):
+        """In a new repo per case, the seed files and one test file give the one pattern."""
+        for pattern, path in cases:
+            with self.subTest(pattern):
+                repo = helper.Repo()
+                self.addCleanup(repo.close)
+                for name, content in (*seed, (path, "")):
+                    repo.put(name, content)
+                _, detected, _ = helper.run_json(repo.root)
+                self.assertEqual(detected["path_patterns"][language], [{"pattern": pattern, "count": 1}])
+
 
 class TypeScriptTest(PathPatternCase):
     def setUp(self):
@@ -41,12 +52,7 @@ class TypeScriptTest(PathPatternCase):
             ("test/<subdir>/<stem>.test.<ext>", "test/app/cart.test.ts"),
             ("test/<subdir>/<stem>.spec.<ext>", "test/app/cart.spec.ts"),
         )
-        for pattern, path in cases:
-            with self.subTest(pattern), helper.tempfile.TemporaryDirectory() as root:
-                for name, content in (("package.json", "{}"), ("src/app/cart.ts", ""), (path, "")):
-                    helper.put_in(root, name, content)
-                _, detected, _ = helper.run_json(root)
-                self.assertEqual(detected["path_patterns"]["typescript"], [{"pattern": pattern, "count": 1}])
+        self.assert_each_detected("typescript", (("package.json", "{}"), ("src/app/cart.ts", "")), cases)
 
     def test_no_test_file_gives_an_empty_list(self):
         self.put("src/cart.ts")
@@ -101,12 +107,7 @@ class PythonTest(PathPatternCase):
             ("<dir>/test_<stem>.py", "src/shop/test_cart.py"),
             ("<dir>/<stem>_test.py", "src/shop/cart_test.py"),
         )
-        for pattern, path in cases:
-            with self.subTest(pattern), helper.tempfile.TemporaryDirectory() as root:
-                for name in ("pyproject.toml", "src/shop/cart.py", path):
-                    helper.put_in(root, name, "")
-                _, detected, _ = helper.run_json(root)
-                self.assertEqual(detected["path_patterns"]["python"], [{"pattern": pattern, "count": 1}])
+        self.assert_each_detected("python", (("pyproject.toml", ""), ("src/shop/cart.py", "")), cases)
 
     def test_a_file_that_fits_two_candidates_counts_for_the_first(self):
         # src/cart.py has an empty <subdir>, so tests/test_cart.py fits the first two candidates.

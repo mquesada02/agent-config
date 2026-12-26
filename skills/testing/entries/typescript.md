@@ -587,7 +587,7 @@ Examples:
 
 **Check details**:
 - Vitest: compare the path of the file from the language root with each pattern that counts. A setup file or a fixture file with no test case is not checked.
-- Jest: compare the path of the file from the language root with each pattern that counts. A manual mock under `__mocks__` holds no test case and is not checked.
+- Jest: compare the path of the file from the language root with each pattern that counts. A manual mock under `__mocks__` ([jestjs.io page](https://jestjs.io/docs/manual-mocks)) holds no test case and is not checked.
 - node:test: compare the path of the file from the language root with each pattern that counts. A helper file that a test file imports, with no test case, is not checked.
 
 ## Design how-to

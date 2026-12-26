@@ -1829,17 +1829,17 @@ PATH_CANDIDATES = {
 }
 
 
-def rust_place(base, rel):
+def rust_place(files, rel):
     """(package folder, stem) of a Rust product file, with the stem of the Rust entry, else None.
     It skips the no-path cases of "Path derivation" that depend on the file. It does not check the
     test layout of the crate or a tests/<stem>/ folder: those are for write, and detection counts
-    files that exist. rel and the package folder are paths from the language root `base`."""
+    files that exist. rel, the package folder and `files` are paths from the language root."""
     folder = posixpath.dirname(rel)
-    while folder and not os.path.isfile(os.path.join(base, folder, "Cargo.toml")):
+    while folder and posixpath.join(folder, "Cargo.toml") not in files:
         folder = posixpath.dirname(folder)
-    if not os.path.isfile(os.path.join(base, folder, "src", "lib.rs")):
+    if posixpath.join(folder, "src", "lib.rs") not in files:
         return None
-    inner = under(posixpath.join(folder, "src") if folder else "src", rel)
+    inner = under(posixpath.join(folder, "src"), rel)
     if inner is None or inner == "mod.rs" or inner.startswith("bin/"):
         return None
     if posixpath.basename(inner) in ("main.rs", "build.rs"):
@@ -1862,16 +1862,19 @@ def path_patterns(repo, language, root, is_product):
     """[{pattern, count}]: the candidates that test files of existing product files fit, the highest
     count first. A file that fits two candidates counts for the first one."""
     base = os.path.join(repo, root)
-    files = {"/".join([*parts_of(current, base), name]) for current, _, names in walk(base) for name in names}
+    files = set()
+    for current, _, names in walk(base):
+        parts = parts_of(current, base)
+        files.update("/".join([*parts, name]) for name in names)
     first = {}
     for rel in files:
-        if extension_language(rel) != language or not is_product(posixpath.normpath(posixpath.join(root, rel))):
+        if extension_language(rel) != language:
             continue
         folder, name = posixpath.split(rel)
         stem, extension = posixpath.splitext(name)
         package = ""
         if language == "rust":
-            place = rust_place(base, rel)
+            place = rust_place(files, rel)
             if place is None:
                 continue
             package, stem = place
@@ -1879,9 +1882,11 @@ def path_patterns(repo, language, root, is_product):
             "dir": folder, "subdir": folder.partition("/")[2], "package": package,
             "stem": stem, "ext": extension[1:],
         }
-        for position, candidate in enumerate(PATH_CANDIDATES[language]):
-            path = candidate_path(candidate, values)
-            if path in files:
+        found = [(position, path) for position, candidate in enumerate(PATH_CANDIDATES[language])
+                 if (path := candidate_path(candidate, values)) in files]
+        # is_product reads the file, so it runs only for a file that has a candidate test.
+        if found and is_product(posixpath.normpath(posixpath.join(root, rel))):
+            for position, path in found:
                 first[path] = min(position, first.get(path, position))
     counts = collections.Counter(first.values())
     return [

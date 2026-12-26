@@ -396,21 +396,21 @@ class FileNameTextTest(unittest.TestCase):
             "is used also when no readable group selects it: then the Group is `none`",
         ):
             self.assertIn(part, text)
-        python = read(os.path.join(helper.SKILL, "entries", "python.md"))
+        python = read(PYTHON_ENTRY)
         self.assertIn("A file with the role `support` has no test location with a pattern too.", python)
 
     def test_setup_holds_the_default_path_of_each_language_and_the_typed_kind_pattern(self):
         text = read(SETUP_MD).split("### File names\n")[1].split("\n## ")[0]
         for part in ("`<dir>/<stem>.test.<ext>`", "`tests/test_<stem>.py`", "`<package>/tests/<stem>.rs`",
                      "ask for an optional pattern for each kind", "record one only when the user types it"):
-            self.assertIn(part, text.replace("Python `", "`"))
+            self.assertIn(part, text)
 
     def test_review_checks_name_01_for_a_file_of_an_added_kind(self):
         line = next(line for line in read(REVIEW_MD).splitlines() if line.startswith("- For such a file, check only"))
         self.assertIn("`NAME-01`", line)
 
     def test_write_holds_the_location_order_a_to_g(self):
-        text = read(WRITE_MD).split("## Test location\n")[1].split("\n## ")[0]
+        text = "\n".join(section(read(WRITE_MD), "## Test location"))
         self.assertEqual(re.findall(r"^- \*\*\(([a-z])\)", text, re.MULTILINE), list("abcdefg"))
         states = text.split("**(g)")[1]
         self.assertEqual(re.findall(r"^  (\d)\. ", states, re.MULTILINE), ["2", "3", "4", "5"])
@@ -2187,7 +2187,7 @@ class SetupExpectTest(unittest.TestCase):
             self.assertIn(part, layout)
 
     def test_a_command_with_no_config_takes_the_pattern_of_its_kind(self):
-        large = read(os.path.join(helper.SKILL, "large.md"))
+        large = read(LARGE_MD)
         for part in ("only when the pattern has its own folder and a file name that the runner collects",
                      "`<folder>` is the folders of the pattern before its first part with a placeholder",
                      "for example `tests/browser` in `tests/browser/test_<stem>.py`", "There is at least one.",
@@ -2198,7 +2198,7 @@ class SetupExpectTest(unittest.TestCase):
                      "also when the default command would run the new test", "A command that the user types is never rewritten. \"Every other pattern\" below also covers each typed command that does not collect the recorded pattern"):
             self.assertIn(part, large)
         self.assertNotIn("-o 'python_files=", large)
-        setup = read(os.path.join(helper.SKILL, "setup.md"))
+        setup = read(SETUP_MD)
         self.assertIn("change the command that question 5 proposed", setup)
         self.assertIn('falls under "Every other pattern"', setup)
 

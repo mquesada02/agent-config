@@ -87,14 +87,6 @@ class Repo:
         return full
 
 
-def put_in(root, path, content=""):
-    """Write a text file at a path below root; the folders are made."""
-    full = os.path.join(root, path)
-    os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w", encoding="utf-8") as handle:
-        handle.write(content)
-
-
 def run_script(*args):
     return subprocess.run(
         [sys.executable, "-I", SCRIPT, *args],

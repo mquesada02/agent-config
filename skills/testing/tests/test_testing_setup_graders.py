@@ -282,7 +282,7 @@ class ReplyCaseTest(unittest.TestCase):
 
 
 def draft_trace(text):
-    return "\n".join([say("Looking."), say("## Draft before writing\n\n" + text)])
+    return trace(say("Looking."), say("## Draft before writing\n\n" + text))
 
 
 class FileNameCaseTest(unittest.TestCase):

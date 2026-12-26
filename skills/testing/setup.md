@@ -193,7 +193,7 @@ State what was written: the path, and "new file", or the number of changed value
 
 - each tool that was added, with its files;
 - each failed install;
-- each open step of an added kind: an install command or a browser download that the user runs, or, in a `unittest` repo, a package folder that the default command still runs (large.md, "The default command");
+- each open step of an added kind: an install command or a browser download that the user runs, or, in a `unittest` repo, a package folder that the default command still runs (large.md, "The default command"), or the two commands that a recorded pattern does not change (large.md, "Every other pattern");
 - each wanted kind with no fitting tool and no group;
 - each key that was skipped;
 - each key that is not handled;
