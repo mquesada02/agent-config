@@ -1,0 +1,21 @@
+{
+  "set": {
+    "groups": [
+      {
+        "name": "unit",
+        "language": "python",
+        "size": "small",
+        "command": "pytest tests/test_price.py"
+      },
+      {
+        "name": "e2e",
+        "language": "python",
+        "size": "large",
+        "command": "pytest browser -o 'python_files=flow_*.py'",
+        "kind": "e2e-browser"
+      }
+    ],
+    "commands.python.test": "pytest --ignore=browser",
+    "layout.python.kind_path_patterns.e2e-browser": "browser/flow_<stem>.py"
+  }
+}

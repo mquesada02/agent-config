@@ -234,10 +234,12 @@ Each folder holds one case:
 | `setup-pattern-warning-groups-reply` | The warning appears for the pattern of a kind that only a group of a present kind selects. It does not appear when a group that counts is unreadable, or when a group with no `kind` selects the pattern. |
 | `setup-pattern-kind-config` | A browser tool with its own config and no unit test. Turn 1: the draft shows the default path, records no pattern of the language and proposes the pattern that the config collects. |
 | `setup-pattern-kind-config-reply` | Setup writes the pattern of the kind and no pattern of the language. |
+| `setup-pattern-named-command` | pytest-playwright with a pattern for `e2e-browser`, in one interview. Turn 1: the proposed group command collects the pattern, and the default command leaves its folder out. |
+| `setup-pattern-named-command-reply` | Setup writes the command of the pattern and the pattern of the kind. |
 | `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
 | `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`, and warns `No group selects <pattern>.` for the pattern of the language, because the only group has an added kind. |
 
-The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
+The `write-py-*` cases (not `py-run-01-reruns` and `write-py-name-clash`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 
 The `setup-large-e2e*` cases need `npm` on the machine. Their scaffold serves stand-in `@playwright/test` and `vitest` packages from 127.0.0.1 into an npm cache in the workspace and sets npm to offline, so the install of the run needs no network. `setup-large-failed-install*` points npm at a port with no server. The `npm` must also be readable inside the eval sandbox. An `npm` that is a link into a folder that the sandbox does not show, for example the `npm` of nvm, does not work: the run gets `npm: command not found`. Then `setup-large-e2e-reply` cannot pass, and a pass of `setup-large-failed-install-reply` proves nothing.
 

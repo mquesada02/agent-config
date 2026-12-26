@@ -364,7 +364,7 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 20)
+        self.assertEqual(len(cases), 21)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
@@ -2023,7 +2023,7 @@ class TypeScriptEntryTest(unittest.TestCase):
         self.assertIn("Bash(CI=true .venv/bin/python -m pytest*)", readme)
 
     def test_the_install_note_matches_the_scaffolds_of_the_python_cases(self):
-        self.assertIn("The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv`",
+        self.assertIn("The `write-py-*` cases (not `py-run-01-reruns` and `write-py-name-clash`) and `write-mixed-python-ts` make a `.venv`",
                       read(os.path.join(EVALS, "README.md")))
         for name in PY_CASES:
             scaffold = os.path.join(EVALS, name, "scaffold.sh")
@@ -2185,6 +2185,13 @@ class SetupExpectTest(unittest.TestCase):
         for part in ("path operands of `commands.python.test`", "the `-s` value, else the first operand", "the `-p` value, else the second operand",
                      "names only files", "With no such folder, row 4 gives none"):
             self.assertIn(part, layout)
+
+    def test_a_command_with_no_config_takes_the_pattern_of_its_kind(self):
+        large = read(os.path.join(helper.SKILL, "large.md"))
+        for part in ("`pytest <folder> -o 'python_files=<glob>'`", "`python -m unittest discover -s <folder> -p '<glob>'`",
+                     "`node --test \"<path glob>\"`", "A command that the user types is kept."):
+            self.assertIn(part, large)
+        self.assertIn("changes the command that question 5 proposed", read(os.path.join(helper.SKILL, "setup.md")))
 
     def test_the_python_location_gives_no_path_that_breaks_collection(self):
         layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
