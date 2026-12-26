@@ -410,11 +410,25 @@ class TestFailedTest(TestRunCase):
             with self.subTest(command):
                 self.assertEqual(self.events(self.run_events(self.run_of(10, "c1", command, ok=False)), "tests-failed"), [])
 
+    def test_a_quoted_folder_that_starts_with_a_redirection_sign_is_the_folder(self):
+        for quoted in ("'>old'", '">old"'):
+            with self.subTest(quoted):
+                run = f"cd {quoted} && {TEST}"  # the folder is inside the worktree of the row, the home folder is not
+                rows = [typed(0, "go")] + self.run_of(10, "c1", run) + self.run_of(100, "c2", run)
+                self.only(self.run_events(rows), "tests-repeated")
+
     def test_b19_a_background_run_has_its_own_duration(self):
         rows = [typed(0, "go"), bash(10, "c1", TEST, run_in_background=True), started(11, "c1"), say(12), typed(200, "status?"),
                 say(210), notice(310, "c1", status="failed", code=1), say(320)]
         event = self.only(self.run_events(rows), "tests-failed")
         self.minutes(event, 300 - (200 - 12))  # the call to its notice, without the wait for the owner
+
+    def test_a_git_step_with_a_redirection_separates_the_runs(self):
+        for step in ("2>&1 git pull", "2>/dev/null git pull", "git 2>&1 pull", "git fetch && 2>&1 git pull"):
+            with self.subTest(step):
+                run = f"{step} && {TEST}"
+                rows = [typed(0, "go")] + self.run_of(10, "c1", TEST) + self.run_of(100, "c2", run)
+                self.assertEqual(self.events(self.run_events(rows), "tests-repeated"), [])
 
     def test_b19_a_background_run_with_no_notice_is_not_measured(self):
         rows = [typed(0, "go"), bash(10, "c1", TEST), result(20, "c1"), bash(100, "c2", TEST, run_in_background=True),
@@ -760,6 +774,13 @@ class WorkDiscardedTest(WorkCase):
 
     def test_a_quoted_redirection_sign_stays_a_word(self):
         for command in ("bash -c 'git reset --hard \">x\"'", "git -C '>x' reset --hard", "git commit -m '>' && git reset --hard"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command))), 1)
+
+    def test_a_command_that_cannot_be_split_still_gives_its_discard(self):
+        broken = "echo $'a\\'b'"
+        for command in (f"{broken} && git reset --hard", f"{broken}; git revert abc", f"{broken} && (git reset --hard)",
+                        f"{broken} && if true; then git reset --hard; fi", f"{broken} && 2>&1 git reset --hard"):
             with self.subTest(command):
                 self.assertEqual(len(self.discarded(self.command(command))), 1)
 

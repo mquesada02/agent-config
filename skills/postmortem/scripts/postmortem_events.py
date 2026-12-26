@@ -29,6 +29,7 @@ QUOTED_SIGNS = str.maketrans("<>", "\ue000\ue001")  # a quoted `<` or `>` is no 
 PLAIN_SIGNS = str.maketrans("\ue000\ue001", "<>")
 QUOTED_PARTS = re.compile(r"\\.|\$\(|`", re.DOTALL)  # an escape, or the start of a substitution
 BACKTICK_END = re.compile(r"(?:\\.|[^`\\])*`", re.DOTALL)
+FALLBACK_CUTS = re.compile(r"&&|\|\||\|&|[;()]|(?<!>)\||(?<![<>])&(?!>)")  # not the `&` or `|` of a redirection
 FAILED_LINE = "command-failed"  # the last line that hooks/redact-secrets/redact_pre.py gives a failed Bash call
 FAILED_SUFFIX = " || echo " + FAILED_LINE
 NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the row `call-denied`
@@ -376,8 +377,9 @@ def command_segments(command, naming=False):
     audit = shell_reader()
     try:
         return list(segments_in(audit, command, naming))
-    except ValueError:  # the splitter cannot split the text: read each line at white space, so that no call is lost
-        lines = (line.split() for line in without_heredoc_bodies(audit, command, quoting=False).split("\n"))
+    except ValueError:  # the splitter cannot split the text: cut each line at its operators, so that no call is lost
+        lines = (audit._command_words([word for _, word in audit._significant(part.split())])
+                 for line in without_heredoc_bodies(audit, command, quoting=False).split("\n") for part in FALLBACK_CUTS.split(line))
         return [words for words in lines if words and (naming or os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS)]
 
 
@@ -472,8 +474,8 @@ def significant_words(words):
 
 
 def cd_target(current, words):
-    """The folder after a `cd` of these words. A redirection is no operand. A bare `cd` goes to the home folder."""
-    operands = significant_words(words)[1:]
+    """The folder after a `cd` of these words, which hold no redirection. A bare `cd` goes to the home folder."""
+    operands = words[1:]
     return folder_after(current, next((word for word in operands if word == "-" or not word.startswith("-")), "~"))
 
 
@@ -604,7 +606,7 @@ def is_operator(token):
 
 
 def test_run(command, cwd, declared):
-    """(the folder of the run, or None when the text does not say it; the text before the run) when the Bash call is a run of the
+    """(the folder of the run, or None when the text does not say it; the git steps before the run) when the Bash call is a run of the
     declared test command, else None (spec 6.3)."""
     if "run-declared" not in command and not all(word in command for word in declared.split()):
         return None
@@ -641,15 +643,14 @@ def test_run(command, cwd, declared):
         tokens.pop()
     if tokens and tokens[-1] != "&&":
         return None
-    current, steps, step = cwd, [], []
+    current, step = cwd, []
     for token in tokens:
         if token == "&&":
             words = significant_words(step)
             if not words or words[0] not in ("cd", "git") or any(is_operator(word) for word in step):
                 return None
             if words[0] == "cd":
-                current = cd_target(current, [unquoted(word) for word in step])
-            steps += step + ["&&"]
+                current = cd_target(current, [unquoted(word) for word in words])
             step = []
         elif step or set(token) != {"\n"}:
             step.append(token)
@@ -657,7 +658,9 @@ def test_run(command, cwd, declared):
         return None
     if helper is not None:
         current = folder_after(current, helper)
-    return current, " ".join(steps).removesuffix("&&").strip()
+    found = git_steps(command, cwd)
+    own = 0 if helper is not None else len(git_steps(declared, cwd))  # the git steps of the run itself
+    return current, found[:len(found) - own]
 
 
 def tag(text, name):
@@ -1091,7 +1094,7 @@ class Session:
             if failed is not None and transcript.used(failed):
                 self.add("tests-failed", transcript, call.row, label, spans, background=own)
             if worktree is not None and transcript.used(call.row):
-                moved = [item for sub, _, folders in git_steps(before, transcript.cwd(call.row)) if sub in GIT_SEPARATORS
+                moved = [item for sub, _, folders in before if sub in GIT_SEPARATORS
                          for item in folders]
                 moves = self.holding(moved)
                 event = self.event("tests-repeated", transcript, call.row, label, spans, background=own)
