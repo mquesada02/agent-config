@@ -89,6 +89,20 @@ class AuditFailedTest(WorkCase):
             with self.subTest(name):
                 self.only(self.run_events(self.calls(*calls)), "audit-failed")
 
+    def test_a_variable_in_the_worktree_path_is_read_from_the_folder_of_its_call(self):
+        check = CHECK.replace("/w/a", '"$PWD"')
+        pre = PRE.replace("/w/a", '"${PWD}"')
+        data = self.run_events(self.calls((f"cd /w/a && {check}", FAIL), (f"cd /w/b && {check}", FAIL)))
+        self.assertEqual(len(self.events(data, "audit-failed")), 2)
+        self.only(self.run_events(self.calls((f"cd /w/a && {check}", FAIL), (f"cd /w/b && {pre}", OK))), "audit-failed")
+        self.assertEqual(self.events(self.run_events(self.calls((CHECK, FAIL), (f"cd /w/a && {pre}", OK))), "audit-failed"), [])
+
+    def test_a_worktree_path_that_the_text_does_not_give_is_its_own_path(self):
+        check = CHECK.replace("/w/a", '"$W"')
+        data = self.run_events(self.calls((check, FAIL), (check, FAIL)))
+        self.assertEqual(len(self.events(data, "audit-failed")), 2)
+        self.only(self.run_events(self.calls((check, FAIL), (PRE.replace("/w/a", '"$W"'), OK))), "audit-failed")
+
     def test_the_failed_calls_of_two_transcripts_are_two_events(self):
         self.subagent("s1", self.place(self.calls((CHECK, FAIL))))
         data = self.run_events(self.calls((CHECK, FAIL)))
@@ -218,6 +232,13 @@ class CapTest(WorkCase):
         event = self.only(self.collected(), "cap-reached")
         self.minutes(event, 200)
         self.assertEqual(event["row"], 6)
+
+    def test_a_retired_round_is_still_a_round_of_its_number(self):
+        retired = {"kind": "round-retire", "time": at(650), "loop": "code-review", "phase": "correctness", "round": 5, "by": 6}
+        self.review(6)  # for the transcripts; the ledger follows, with the retire event after its later round
+        rounds = [round_event(number * 100, number) for number in range(1, 7)]
+        self.ledger(rounds[:5] + [finding(5, "F1"), verdict("F1", "confirmed"), rounds[5], retired])
+        self.only(self.collected(), "cap-reached")
 
     def test_the_final_phase_has_its_own_base_cap(self):
         self.review(4, [finding(3, "F1", phase="final"), verdict("F1", "confirmed")], phase="final")
@@ -363,6 +384,16 @@ class TestFailedTest(TestRunCase):
         self.minutes(self.only(data, "tests-failed"), 600)
         self.assertEqual(data["waiting_minutes"], 0)
 
+    def test_a_row_before_the_from_time_gives_no_event(self):
+        rows = [typed(0, "go"), bash(10, "a", CHECK), failed(40, "a", FAIL)] + self.run_of(100, "t", ok=False)
+        rows += [bash(200, "r", "git reset --hard"), result(210, "r"), say(600)]
+        self.session("s1", self.place(rows))
+        self.state(marker=at(500))
+        data = self.collected(since=None)
+        for kind in ("audit-failed", "tests-failed", "work-discarded"):
+            with self.subTest(kind):
+                self.assertEqual(self.events(data, kind), [])
+
     def test_no_declared_command_is_not_checked(self):
         self.write(os.path.join(self.main, "CLAUDE.md"), "no section\n")
         self.git(self.main, "commit", "-q", "-am", "remove")
@@ -391,6 +422,12 @@ class TestRepeatedTest(TestRunCase):
     def test_one_run_is_no_repeat(self):
         self.assertEqual(self.events(self.run_events([typed(0, "go")] + self.run_of(10, "c1")), "tests-repeated"), [])
 
+    def test_b19_a_repeated_background_run_has_its_own_duration(self):
+        rows = [typed(0, "go")] + self.run_of(10, "c1") + [bash(200, "c2", TEST, run_in_background=True), started(201, "c2"),
+                                                           say(202), typed(400, "status?"), say(410), notice(500, "c2"), say(510)]
+        event = self.only(self.run_events(rows), "tests-repeated")
+        self.minutes(event, 300 - (400 - 202))
+
     def edit(self, path, name="Edit", ok=True):
         key = "notebook_path" if name == "NotebookEdit" else "file_path"
         return [use(100, "e1", name, {key: path}), result(101, "e1", error=not ok)]
@@ -418,6 +455,45 @@ class TestRepeatedTest(TestRunCase):
                       {"changedFiles": [os.path.join(self.root, "x")], "shared": True}):
             with self.subTest(value):
                 self.assertEqual(len(self.repeated(self.diff(value))), 1)
+
+    def test_the_result_of_a_run_separates_nothing(self):
+        for data in ({"bashEditDiff": {"changedFiles": [os.path.join(self.main, "a.snap")]}}, {"gitOperation": {"commit": {}}}):
+            with self.subTest(data=list(data)):
+                first = [bash(10, "c1", TEST), result(40, "c1", data={"stdout": "", **data})]
+                self.assertEqual(len(self.events(self.run_events([typed(0, "go")] + first + self.run_of(200, "c2")),
+                                                 "tests-repeated")), 1)
+                rows = [typed(0, "go")] + self.run_of(200, "c2")
+                self.assertEqual(len(self.repeated_in(rows, s2=self.place([typed(1, "go")] + first))), 1)
+
+    def repeated_in(self, rows, **more):
+        return self.events(self.run_events(rows, **more), "tests-repeated")
+
+    def test_a_diff_that_names_no_file_separates_the_runs_of_every_worktree(self):
+        run = f"cd {self.linked} && {TEST}"
+        for value, found in (({"files": [], "unavailable": True}, 0), ({"files": [], "shared": True}, 0), ({"files": []}, 1)):
+            with self.subTest(value):
+                self.assertEqual(len(self.repeated(self.diff(value), first=run, second=run)), found)
+
+    def test_a_change_in_the_reply_of_a_run_is_ordered_by_its_call(self):
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        inside = os.path.join(self.main, "a.py")
+        for change in (self.edit(inside), self.diff({"changedFiles": [inside]}), self.git_call("git pull"),
+                       self.git_call("git commit -m x"), self.git_call("make release", operation=operation)):
+            call, end = ({**row} for row in change)
+            with self.subTest(change[0]):
+                for seconds, found in ((200, 0), (10, 1)):  # in the reply of the second run, in the reply of the first one
+                    first, second = self.run_of(10, "c1"), self.run_of(200, "c2")
+                    reply = [{**call, "timestamp": at(seconds - 1)}, None, {**end, "timestamp": at(seconds + 1)}, None]
+                    pair = second if seconds == 200 else first
+                    reply[1], reply[3] = pair
+                    rows = [typed(0, "go")] + (first + reply if seconds == 200 else reply + second)
+                    self.assertEqual(len(self.repeated_in(rows)), found)
+
+    def test_a_change_of_another_session_that_runs_while_a_run_starts_separates(self):
+        for begin, end in ((5, 20), (190, 300), (5, 300)):
+            with self.subTest((begin, end)):
+                other = self.place([typed(1, "go"), bash(begin, "g1", "git pull"), result(end, "g1")])
+                self.assertEqual(self.repeated(s2=other), [])
 
     def git_call(self, command, ok=True, operation=None, cwd=None):
         data = {"stdout": "", **({"gitOperation": operation} if operation else {})}
@@ -582,7 +658,8 @@ class WorkDiscardedTest(WorkCase):
                 self.assertEqual(len(self.discarded(self.command(command))), 1)
 
     def test_near_misses(self):
-        for command in ("git reset HEAD~1", "git reset --soft HEAD~1", "git revert --abort", "echo git reset --hard",
+        for command in ("git reset HEAD~1", "git reset --soft HEAD~1", "git revert --abort", "git revert --quit",
+                        "echo git reset --hard",
                         f"{self.CLEANUP} /w/a", "cleanup --abandon /w/a"):
             with self.subTest(command):
                 self.assertEqual(self.discarded(self.command(command)), [])
@@ -615,6 +692,12 @@ class WorkDiscardedTest(WorkCase):
                 bash(300, "b", "git reset --hard"), result(310, "b")]
         event, = self.discarded(rows)
         self.minutes(event, 280)
+
+    def test_a_commit_in_the_reply_of_the_reset_is_the_last_commit(self):
+        rows = [typed(0, "go"), bash(10, "a", "git commit -m x"), result(20, "a"), bash(300, "b", "git commit -m y"),
+                bash(301, "c", "git reset --hard"), result(302, "b"), result(310, "c")]
+        event, = self.discarded(rows)
+        self.minutes(event, 0)
 
     def test_reset_hard_with_no_commit_and_revert_are_not_measured(self):
         for command in ("git reset --hard", "git revert abc"):

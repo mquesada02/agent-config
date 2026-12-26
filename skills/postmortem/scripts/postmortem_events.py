@@ -45,6 +45,7 @@ BATCH_BYTES = 60 * 1024
 TAIL_BYTES = 64 * 1024
 TOLERANCE = datetime.timedelta(seconds=5)  # spec 3.6, between an audit record and its call
 EARLIEST = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)  # a from time with which all rows count
+PWD = re.compile(r"\$(?:PWD\b|\{PWD\})")
 ANY_WORKTREE = "*"  # an edit that names no file separates two test runs in every worktree (spec 6.4, B25)
 GIT_MOVES = ("pull", "merge", "rebase", "reset", "checkout", "switch", "restore", "cherry-pick", "revert", "am", "apply", "stash")
 GIT_SEPARATORS = GIT_MOVES + ("commit",)  # spec 6.4 and B24
@@ -577,6 +578,7 @@ class Transcript:
                     call_id = tag(chunk, "tool-use-id")
                     if call_id:
                         self.notices.setdefault(call_id, (index, tag(chunk, "status"), tag(chunk, "output-file")))
+        self.order = {call_id: place for place, call_id in enumerate(self.calls)}  # the calls run in this order
         for index, row in enumerate(self.rows):
             if row.is_command():
                 row.answered = self.has_reply(index)
@@ -695,7 +697,10 @@ def holds_worker_input(rows, markers):
 
 # locate(folder): the worktree of a run there, or None. holders(path): the worktrees that a change there is inside.
 Facts = collections.namedtuple("Facts", "markers prompts declared records locate holders")
-Run = collections.namedtuple("Run", "time worktree call moves event")  # moves: the worktrees that its own git steps change
+# `call` is (transcript path, call id) and `order` is the place of the call in its transcript.
+# moves: the worktrees that the git steps of a run change. begin, end: the times of the call and of the result of a change.
+Run = collections.namedtuple("Run", "time worktree call order moves event")
+Change = collections.namedtuple("Change", "begin end worktree call order")
 
 
 class Session:
@@ -902,8 +907,11 @@ class Session:
         for call_id, call, command in transcript.bash_calls():
             for place, (name, words, folder) in enumerate(audit_calls(command, transcript.cwd(call.row))):
                 worktree = option(words, "--worktree") or ""
+                if folder is not None:
+                    worktree = PWD.sub(lambda _: folder, worktree)
+                # a path that the text does not give is equal to no other path
                 calls.append((call.row, place, call_id, name == "record", "--pre-dispatch" in words,
-                              folder_after(folder, worktree) or worktree))
+                              folder_after(folder, worktree) or f"{call_id}#{place}"))
         calls.sort()
         chains = {call_id: command for call_id, _, command in transcript.bash_calls()}
         events = {}
@@ -978,7 +986,8 @@ class Session:
                          for item in folders]
                 moves = self.holding(moved)
                 event = self.event("tests-repeated", transcript, call.row, label, spans, background=own)
-                self.runs.append(Run(transcript.rows[call.row].time, worktree, (transcript.path, call_id), moves, event))
+                self.runs.append(Run(transcript.rows[call.row].time, worktree, (transcript.path, call_id), transcript.order[call_id],
+                                     moves, event))
 
     def holding(self, paths):
         """The worktrees that a change at one of the paths is inside."""
@@ -1000,11 +1009,12 @@ class Session:
             yield index, call_id, self.holding(folders)
 
     def separators(self, transcript):
-        """Each edit and commit that separates two test runs (spec 6.4), as (time, worktree, call)."""
+        """Each edit and commit that separates two test runs (spec 6.4)."""
         def change(index, call_id, worktrees):
-            time = transcript.rows[index].time
-            if time is not None:
-                self.changes.extend((time, worktree, (transcript.path, call_id)) for worktree in worktrees if worktree)
+            begin, end = transcript.rows[transcript.calls[call_id].row].time, transcript.rows[index].time
+            if begin is not None and end is not None:
+                self.changes.extend(Change(begin, end, worktree, (transcript.path, call_id), transcript.order[call_id])
+                                    for worktree in worktrees if worktree)
 
         for index, call_id, worktrees in self.commits(transcript):
             change(index, call_id, worktrees)
@@ -1050,9 +1060,9 @@ class Session:
                     commits = list(self.commits(whole))
                 time = transcript.rows[call.row].time
                 trees = self.holding(place)
-                last = max((transcript.rows[index].time for index, _, found in commits
-                            if transcript.rows[index].time and transcript.rows[index].time < time and (not trees or trees & found)),
-                           default=None)
+                last = max((transcript.rows[index].time for index, commit, found in commits
+                            if transcript.rows[index].time and transcript.order[commit] < transcript.order[call_id]
+                            and (not trees or trees & found)), default=None)
                 spans = None if last is None else clipped(whole.counted, last, time)
                 self.add("work-discarded", transcript, call.row, label, spans)
 
@@ -1230,9 +1240,17 @@ def repeated_runs(runs, changes):
     for first, second in zip(ordered, ordered[1:]):
         if first.worktree != second.worktree or second.worktree in second.moves:
             continue
-        if not any(first.time < time <= second.time and worktree in (second.worktree, ANY_WORKTREE)
-                   and call not in (first.call, second.call) for time, worktree, call in changes):
+        if not any(item.worktree in (second.worktree, ANY_WORKTREE) and item.call not in (first.call, second.call)
+                   and between(item, first, second) for item in changes):
             yield second.event
+
+
+def between(change, first, second):
+    """True when a change is between two runs. In the transcript of a run, the order of the calls says it, because the rows of one
+    reply do not end in that order. In another transcript, the change can be at any time from its call to its result."""
+    after = change.order > first.order if change.call[0] == first.call[0] else change.end > first.time
+    before = change.order < second.order if change.call[0] == second.call[0] else change.begin <= second.time
+    return after and before
 
 
 def pull_event(pull):
