@@ -730,6 +730,21 @@ class WorkDiscardedTest(WorkCase):
             with self.subTest(command):
                 self.assertEqual(self.discarded(self.command(command, ok=False)), [])
 
+    def test_the_substitution_of_a_closing_word_is_not_the_failing_command(self):
+        for command in ("while read r; do git reset --hard $r; done < <(cat refs)", "{ git reset --hard x; } > $(mktemp)",
+                        "{ git reset --hard x; } 2> >(tee log)", "( git reset --hard x ) > $(mktemp)", "git reset --hard x 2>&1 > $(mktemp)",
+                        "if true; then git reset --hard x; fi >> log.$(date +%s)"):
+            with self.subTest(command):
+                self.assertEqual(self.discarded(self.command(command, ok=False)), [])
+        for command in ("git reset --hard x; x=$(false)", "git reset --hard x; x=$(false) 2>&1", "git reset --hard x; > $(mktemp)"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command, ok=False))), 1)
+
+    def test_a_quoted_redirection_sign_keeps_the_next_command(self):
+        for command in ('echo "<patch>" | git reset --hard', "printf '->' | git revert HEAD", "echo \\> & git reset --hard"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command))), 1)
+
     def test_a_discard_before_the_last_command_counts_with_redirections_and_substitutions(self):
         for command in ("git reset --hard x 2>&1 | tail -3", "git reset --hard x >&2 && make $(cat f)", "x=$(git reset --hard y) && make",
                         "make && x=$(git reset --hard y) && false", "git reset --hard x && (cd a && make test)",

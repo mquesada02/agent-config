@@ -24,6 +24,7 @@ import bash_reader  # noqa: E402  (the one reader of Bash commands of this repo)
 from redact_rules import redact  # noqa: E402  (spec 7.3: the one set of rules)
 
 CLOSING_WORDS = frozenset(("}", "fi", "done", "esac"))
+REDIRECTION_PAIRS = re.compile(r"&&|\|\||\|&|&>>?|[<>]&|>\|")  # the separators `&&`, `||` and `|&` are read, so that they stay
 FAILED_LINE = "command-failed"  # the last line that hooks/redact-secrets/redact_pre.py gives a failed Bash call
 FAILED_SUFFIX = " || echo " + FAILED_LINE
 NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the row `call-denied`
@@ -268,18 +269,46 @@ class Substituted(list):
     """The words of a command that runs in a substitution of another command, so it is not the command that fails a call."""
 
 
+def one_word_redirections(audit, text):
+    """The text with no unquoted `&` or `|` of a redirection (`>&`, `<&`, `&>`, `&>>`, `>|`), which the splitter reads as a separator.
+    Quoted, escaped and comment text stays. Also each `$(` and backtick body outside double quotes is read so: the splitter gives those
+    inside double quotes to `quoted_body`."""
+    def plain(match):
+        token = match.group()
+        if token[0] in "<>":
+            return token[0]
+        return " " + token[1:] if token.startswith("&>") else token
+
+    found, unquoted = [], []
+    for kind, start, end, closed in audit._units(text, in_body=True, tolerant=True):
+        piece = text[start:end]
+        if kind == "char":
+            unquoted.append(piece)
+            continue
+        found.append(REDIRECTION_PAIRS.sub(plain, "".join(unquoted)))
+        unquoted = []
+        if kind in ("paren", "backtick"):
+            size = 2 if kind == "paren" else 1
+            closer = piece[-1] if closed else ""
+            piece = piece[:size] + one_word_redirections(audit, piece[size:len(piece) - len(closer)]) + closer
+        found.append(piece)
+    found.append(REDIRECTION_PAIRS.sub(plain, "".join(unquoted)))
+    return "".join(found)
+
+
 def segments_in(audit, command, naming=False):
     """The words of each command of a text in the order in which they run, also of the script of a `bash -c`, with "(" and ")" around each
     subshell, substitution and script. With `naming`, also the commands that only name other commands (`echo`, `grep`). Raises
     ValueError for a text that cannot be split."""
     # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
-    items = audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str)
+    read = functools.partial(one_word_redirections, audit)
+    items = audit.split_command(read(audit._join_as_bash(without_heredoc_bodies(audit, command))), quoted_body=read)
     yield from commands_in(audit, items, naming)
 
 
 def commands_in(audit, items, naming):
     """`segments_in` of the items of the splitter."""
-    index, target = 0, False
+    index, owned = 0, False
     while index < len(items):
         segment = items[index]
         if not isinstance(segment, list):
@@ -288,11 +317,13 @@ def commands_in(audit, items, naming):
             continue
         start, index = index + 1, audit._next_separator(items, index)
         words = audit._command_words(segment)
-        # the splitter cuts `2>&1` and `>|` in two, and a redirection or a closing word alone is no command
-        real = not target and bool(audit._significant(words)) and words[0] not in CLOSING_WORDS
-        target = bool(segment) and segment[-1].endswith(("<", ">")) and items[index:index + 1] in (["&"], ["|"])
+        # a redirection or a closing word alone is no command
+        real = bool(audit._significant(words)) and words[0] not in CLOSING_WORDS
+        # a substitution of a command, of a closing word, or of the redirection after a subshell's ")" runs before the command that fails
+        owned = real or words[:1] != [] and words[0] in CLOSING_WORDS or (
+            start > 1 and str(items[start - 2]).endswith(")") and not audit._significant(words))
         for item in commands_in(audit, items[start:index], naming):  # its substitutions run before it
-            yield Substituted(item) if real and isinstance(item, list) else item
+            yield Substituted(item) if owned and isinstance(item, list) else item
         if not real:
             continue
         if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:  # its words name a script, they run none
