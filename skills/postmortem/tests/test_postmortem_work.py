@@ -1,0 +1,525 @@
+# Spec #1330 sections 3.6, 6, 6.3, 6.4, 6.5, 6.7, 6.9, 7.1, 7.2 and 10.5 for the events `audit-failed`, `cap-reached`, `cap-passed`,
+# `tests-failed`, `tests-repeated` and `work-discarded` (ticket #1340), with the edge cases B17, B19, B24, B25, C44 and F29 of section 12.
+import hashlib
+import json
+import os
+import shutil
+import unittest
+
+from helper_postmortem import ORIGIN, at, bash, date_ago, denied, failed, notice, queued, result, say, started, typed, use
+from test_postmortem_events import EventCase
+
+TEST = "python3 scripts/run-tests.py"
+CAPS = {"correctness": 5, "final": 3}
+
+
+class WorkCase(EventCase):
+    def declare(self, command=TEST):
+        self.write(os.path.join(self.main, "CLAUDE.md"), f"### Test command\n\n```\n{command}\n```\n")
+        self.git(self.main, "add", "CLAUDE.md")
+        self.git(self.main, "commit", "-q", "-m", "declare")
+
+    def runtime(self, name, content):
+        folder = os.path.join(self.tmp, "claude-workflow-audit")
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        os.chmod(self.write(os.path.join(folder, name), content), 0o600)
+
+    def ledger(self, events, branch="main"):
+        name = hashlib.sha256(f"{ORIGIN}\n{branch}".encode()).hexdigest()
+        self.runtime(f"ledger-{name}.jsonl", "".join(json.dumps(event) + "\n" for event in events))
+
+    def record(self, seconds, items, branch="main", sha="a" * 40):
+        self.runtime(f"{sha}.json", json.dumps({"sha": sha, "remote_url": ORIGIN, "branch": branch, "base": "main", "time": at(seconds),
+                                                "items": items, "result": "fail"}))
+
+    def gh(self, pulls=(), code=0):
+        path = os.path.join(self.root, "bin", "gh")
+        data = self.write(os.path.join(self.root, "gh.json"), json.dumps(list(pulls)))
+        self.write(path, f"#!/bin/sh\ncat '{data}'\nexit {code}\n")
+
+    def minutes(self, event, seconds):
+        self.assertAlmostEqual(event["minutes"], seconds / 60, places=3)
+
+
+# ---- audit-failed ----
+
+CHECK = "python3 -I ~/.claude/hooks/workflow-audit/audit check --worktree /w/a --base main"
+RECORD = "python3 -I ~/.claude/hooks/workflow-audit/audit record --worktree /w/a --base main --llm /tmp/l.json"
+PRE = "python3 -I ~/.claude/hooks/workflow-audit/audit record --pre-dispatch --worktree /w/a --map 1 --llm /tmp/l.json"
+FAIL = "S1 pass\nS2 fail\nL1 fail\nresult fail"
+OK = "S1 pass\nresult pass"
+
+
+class AuditFailedTest(WorkCase):
+    def calls(self, *pairs):
+        rows = [typed(0, "go")]
+        for number, (command, text) in enumerate(pairs):
+            rows += [bash(10 + number * 100, f"c{number}", command), failed(40 + number * 100, f"c{number}", text)]
+        return rows
+
+    def test_a_failed_check_is_an_event_with_its_items(self):
+        data = self.run_events(self.calls((CHECK, FAIL)) + [say(100)])
+        event = self.only(data, "audit-failed")
+        self.minutes(event, 60)  # from the failed result (40 s) to the end of the transcript (100 s)
+        self.assertEqual([group["label"] for group in data["groups"] if group["event"] == "audit-failed"], ["S2 L1"])
+
+    def test_near_misses(self):
+        for command, text in ((CHECK, OK), ("grep -c 'result fail' notes", FAIL), ("cat audit.txt", FAIL)):
+            with self.subTest(command):
+                self.assertEqual(self.events(self.run_events(self.calls((command, text))), "audit-failed"), [])
+
+    def test_the_failed_calls_of_one_worktree_are_one_event_and_end_at_the_next_audit_call(self):
+        data = self.run_events(self.calls((CHECK, FAIL), (RECORD, FAIL), (CHECK, OK)) + [say(400)])
+        event = self.only(data, "audit-failed")
+        self.minutes(event, 70 + 70)  # 40 s to 110 s and 140 s to 210 s
+
+    def test_another_worktree_is_another_event(self):
+        data = self.run_events(self.calls((CHECK, FAIL), (CHECK.replace("/w/a", "/w/b"), FAIL)))
+        self.assertEqual(len(self.events(data, "audit-failed")), 2)
+
+    def test_b17_a_check_before_a_pre_dispatch_record_is_no_event(self):
+        data = self.run_events(self.calls((CHECK, FAIL), (PRE, OK)))
+        self.assertEqual(self.events(data, "audit-failed"), [])
+        data = self.run_events(self.calls((CHECK, FAIL), (PRE, FAIL)))
+        self.assertEqual(self.only(data, "audit-failed")["row"], 5)  # only the record counts
+
+    def test_the_record_inside_the_tolerance_of_5_seconds_adds_its_evidence(self):
+        items = [{"id": "S2", "result": "fail", "evidence": "no declared run TOKEN"}, {"id": "S1", "result": "pass", "evidence": "fine"}]
+        for seconds, inside in ((5, True), (45, True), (4, False), (46, False)):
+            with self.subTest(seconds):
+                self.record(seconds, items)
+                data = self.run_events(self.calls((RECORD, FAIL)))  # the call is at 10 s and its result at 40 s
+                event = self.only(data, "audit-failed")
+                self.assertEqual(event.get("evidence"), ["S2: no declared run TOKEN"] if inside else [])
+                self.assertEqual("no declared run" in self.batches(), inside)
+
+    def test_the_output_of_a_large_result_is_read_from_its_file(self):
+        path = self.write(os.path.join(self.root, "output.txt"), FAIL + "\ncommand-failed\n")
+        rows = [typed(0, "go"), bash(10, "c1", CHECK), result(40, "c1", data={"stdout": "S1 pass", "persistedOutputPath": path})]
+        self.only(self.run_events(rows), "audit-failed")
+        os.remove(path)
+        data = self.run_events(rows)
+        self.assertEqual(self.events(data, "audit-failed"), [])
+        self.assertEqual(data["unknown_results"], 1)
+
+    def test_an_output_file_that_cannot_be_read_refuses(self):
+        rows = [typed(0, "go"), bash(10, "c1", CHECK), result(40, "c1", error=True, data={"persistedOutputPath": self.folder("dir")})]
+        self.session("s1", self.place(rows))
+        self.refused("an output file cannot be read", "--since", date_ago(30), "--out", self.out_folder())
+
+    def test_the_evidence_is_masked(self):
+        token = "ghp_" + "Ab3" * 12
+        self.record(30, [{"id": "S2", "result": "fail", "evidence": f"saw {token}"}])
+        data = self.run_events(self.calls((RECORD, FAIL)))
+        self.assertNotIn(token, self.batches() + json.dumps(data["events"]))
+
+    def test_a_background_audit_call_reads_the_output_of_its_notice(self):
+        path = self.write(os.path.join(self.root, "output.txt"), FAIL + "\n")
+        rows = [typed(0, "go"), bash(10, "c1", CHECK, run_in_background=True), started(11, "c1"),
+                notice(40, "c1", output_file=path)]
+        self.only(self.run_events(rows), "audit-failed")
+
+
+# ---- cap-reached and cap-passed ----
+
+def round_event(seconds, number, loop="code-review", phase="correctness", reviewers=None):
+    return {"kind": "round", "time": at(seconds), "loop": loop, "phase": phase, "round": number,
+            "reviewers": reviewers or [f"r{number}{phase[0]}"]}
+
+
+def finding(number, ident, kind="Blocking", loop="code-review", phase="correctness", reason="breaks the rule here"):
+    return {"kind": "finding", "time": at(1), "id": ident, "loop": loop, "phase": phase, "round": number, "loc": "a.py:1", "type": kind,
+            "reason": reason}
+
+
+def verdict(ident, outcome):
+    return {"kind": "verdict", "time": at(1), "finding": ident, "verifier": "v1", "result": outcome}
+
+
+def status(ident, value):
+    return {"kind": "status", "time": at(1), "finding": ident, "status": value}
+
+
+class CapTest(WorkCase):
+    def review(self, rounds, extra=(), phase="correctness", loop="code-review", reviewers=True):
+        """A ledger of `rounds` rounds at 100 s, 200 s, ... and a session whose main transcript waits at each of them."""
+        events = []
+        for number in range(1, rounds + 1):
+            events.append(round_event(number * 100, number, loop, phase))
+            events += [item for item in extra if item.get("round") == number]
+        events += [item for item in extra if "round" not in item]
+        self.ledger(events)
+        rows = [typed(0, "go")] + [say(number * 100 - 10, f"round {number}") for number in range(1, rounds + 1)] + [say(1000)]
+        self.session("s1", self.place(rows))
+        if reviewers:
+            for number in range(1, rounds + 1):
+                self.subagent("s1", self.place([say(number * 100 + 5)]), agent=f"agent-r{number}{phase[0]}")
+
+    def test_the_round_of_the_base_cap_with_a_confirmed_finding(self):
+        self.review(7, [finding(5, "F1"), verdict("F1", "confirmed"), finding(6, "F2"), verdict("F2", "confirmed")])
+        data = self.collected()
+        event = self.only(data, "cap-reached")
+        self.minutes(event, 200)  # from the round of the cap (500 s) to the last round of the phase (700 s)
+        self.assertEqual((event["session"], event["row"]), ("s1", 6))  # the last row of the main transcript before 500 s
+        group = next(group for group in data["groups"] if group["event"] == "cap-reached")
+        self.assertEqual(group["label"], "code-review correctness")
+        self.assertIn("finding F1 a.py:1: breaks the rule here", self.batches())
+        self.minutes(self.only(data, "cap-passed"), 100)
+
+    def test_the_final_phase_has_its_own_base_cap(self):
+        self.review(4, [finding(3, "F1", phase="final"), verdict("F1", "confirmed")], phase="final")
+        data = self.collected()
+        self.only(data, "cap-reached")
+        self.only(data, "cap-passed")
+
+    def test_a_round_below_the_cap_is_no_event(self):
+        self.review(4, [finding(4, "F1"), verdict("F1", "confirmed")])
+        data = self.collected()
+        self.assertEqual(self.events(data, "cap-reached") + self.events(data, "cap-passed"), [])
+
+    def test_a_cap_round_with_only_rejected_findings_is_no_cap_reached(self):
+        self.review(5, [finding(5, "F1"), verdict("F1", "confirmed"), verdict("F1", "rejected"), finding(5, "F2", kind="Minor")])
+        self.assertEqual(self.events(self.collected(), "cap-reached"), [])
+
+    def test_a_plan_review_finding_is_confirmed_unless_rejected(self):
+        for value, found in ((None, 1), ("fixed", 1), ("rejected", 0)):
+            with self.subTest(value):
+                loop = "plan-review-3"
+                closed = [status("F1", value)] if value else []
+                self.review(5, [finding(5, "F1", loop=loop), *closed], loop=loop)
+                self.assertEqual(len(self.events(self.collected(), "cap-reached")), found)
+
+    def test_a_round_is_counted_only_in_the_run_that_holds_the_last_row_of_its_first_reviewer(self):
+        self.review(5, [finding(5, "F1"), verdict("F1", "confirmed")])
+        self.only(self.collected(), "cap-reached")  # the last row of the reviewer is at 505 s
+        self.state(marker=at(504))
+        self.only(self.collected(since=None), "cap-reached")
+        self.state(marker=at(505))  # the next run: the round is not counted again
+        self.assertEqual(self.events(self.collected(since=None), "cap-reached"), [])
+
+    def test_a_missing_reviewer_transcript_is_counted(self):
+        self.review(5, [finding(5, "F1"), verdict("F1", "confirmed")], reviewers=False)
+        data = self.collected()
+        self.assertEqual(self.events(data, "cap-reached"), [])
+        self.assertEqual(data["rounds_without_transcript"], 5)
+        self.assertEqual(self.output["rounds_without_transcript"], 5)
+
+    def test_the_reviewers_of_a_running_session_are_left_for_later(self):
+        self.review(5, [finding(5, "F1"), verdict("F1", "confirmed")])
+        self.running("s1")
+        data = self.collected()
+        self.assertEqual((self.events(data, "cap-reached"), data["rounds_without_transcript"]), ([], 0))
+
+    def test_the_findings_in_the_sample_are_masked(self):
+        token = "ghp_" + "Ab3" * 12
+        self.review(5, [finding(5, "F1", reason=f"leaks {token} here"), verdict("F1", "confirmed")])
+        self.collected()
+        self.assertNotIn(token, self.batches())
+
+
+# ---- tests-failed and tests-repeated ----
+
+class TestRunCase(WorkCase):
+    def setUp(self):
+        super().setUp()
+        self.declare()
+
+    def run_of(self, seconds, call, command=TEST, ok=True, **extra):
+        end = result(seconds + 30, call) if ok else failed(seconds + 30, call)
+        return [{**bash(seconds, call, command), **extra}, {**end, **extra}]
+
+    def failed_runs(self, command, ok=False):
+        data = self.run_events([typed(0, "go")] + self.run_of(10, "c1", command, ok=ok))
+        return self.events(data, "tests-failed")
+
+    def repeated(self, between=(), first=TEST, second=TEST, **more):
+        rows = [typed(0, "go")] + self.run_of(10, "c1", first) + list(between) + self.run_of(200, "c2", second)
+        return self.events(self.run_events(rows, **more), "tests-repeated")
+
+
+class TestFailedTest(TestRunCase):
+    def test_a_failed_run_and_a_passed_run(self):
+        event, = self.failed_runs(TEST)
+        self.minutes(event, 30)
+        self.assertEqual(self.failed_runs(TEST, ok=True), [])
+
+    def test_the_forms_of_a_run(self):
+        audit = "python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree /w"
+        for command in (f"cd {self.main} && {TEST}", f"cd {self.main} && git pull -q 2>&1 && {TEST}", "python3   scripts/run-tests.py",
+                        f"{TEST} || echo command-failed", audit, f"cd {self.main} && {audit}"):
+            with self.subTest(command):
+                self.assertEqual(len(self.failed_runs(command)), 1)
+
+    def test_what_is_no_run(self):
+        for command in (f"{TEST} -v", f"{TEST} > log", f"{TEST} | tail -5", f"{TEST}; echo done", f"{TEST} && echo ok",
+                        f"ls && {TEST}", f"git status; ls && {TEST}", f"git status\nls && {TEST}", f"ls\n{TEST}",
+                        f"echo '{TEST}'", f"git log && echo {TEST}",
+                        "python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree /w | tail"):
+            with self.subTest(command):
+                self.assertEqual(self.failed_runs(command), [])
+
+    def test_a_denied_run_is_no_run(self):
+        data = self.run_events([typed(0, "go"), bash(10, "c1", TEST), denied(20, "c1", "permission-rule")])
+        self.assertEqual(self.events(data, "tests-failed"), [])
+
+    def test_b19_a_background_run_has_its_own_duration(self):
+        rows = [typed(0, "go"), bash(10, "c1", TEST, run_in_background=True), started(11, "c1"), say(12), typed(200, "status?"),
+                say(210), notice(310, "c1", status="failed", code=1), say(320)]
+        event = self.only(self.run_events(rows), "tests-failed")
+        self.minutes(event, 300 - (200 - 12))  # the call to its notice, without the wait for the owner
+
+    def test_c44_a_queued_input_inside_the_run_ends_no_waiting_time(self):
+        rows = [typed(0, "go"), bash(10, "c1", TEST), queued(550, "also this"), failed(610, "c1")]
+        data = self.run_events(rows)
+        self.minutes(self.only(data, "tests-failed"), 600)
+        self.assertEqual(data["waiting_minutes"], 0)
+
+    def test_no_declared_command_is_not_checked(self):
+        self.write(os.path.join(self.main, "CLAUDE.md"), "no section\n")
+        self.git(self.main, "commit", "-q", "-am", "remove")
+        data = self.run_events([typed(0, "go")] + self.run_of(10, "c1", ok=False))
+        self.assertEqual(self.events(data, "tests-failed"), [])
+        self.assertEqual([item["event"] for item in data["not_checked"]], ["tests-failed", "tests-repeated"])
+        self.assertEqual(self.output["not_checked"], data["not_checked"])
+
+    def test_a_declared_command_means_both_are_checked(self):
+        self.assertEqual(self.run_events([typed(0, "go")])["not_checked"], [])
+
+
+class TestRepeatedTest(TestRunCase):
+    def test_two_runs_with_nothing_between_them(self):
+        event, = self.repeated()
+        self.assertEqual(event["row"], 4)
+        self.minutes(event, 30)
+
+    def test_one_run_is_no_repeat(self):
+        self.assertEqual(self.events(self.run_events([typed(0, "go")] + self.run_of(10, "c1")), "tests-repeated"), [])
+
+    def edit(self, path, name="Edit", ok=True):
+        key = "notebook_path" if name == "NotebookEdit" else "file_path"
+        return [use(100, "e1", name, {key: path}), result(101, "e1", error=not ok)]
+
+    def test_an_edit_separates_two_runs(self):
+        for name in ("Edit", "Write", "NotebookEdit"):
+            with self.subTest(name):
+                self.assertEqual(self.repeated(self.edit(os.path.join(self.main, "a.py"), name)), [])
+
+    def test_edits_that_separate_nothing(self):
+        self.assertEqual(len(self.repeated(self.edit(os.path.join(self.main, "a.py"), ok=False))), 1)
+        self.assertEqual(len(self.repeated(self.edit(os.path.join(self.root, "elsewhere.py")))), 1)
+        self.assertEqual(len(self.repeated(self.edit(os.path.join(self.linked, "a.py")))), 1)
+
+    def diff(self, value):
+        return [bash(100, "d1", "make gen"), result(101, "d1", data={"stdout": "", "bashEditDiff": value})]
+
+    def test_the_edit_diff_of_a_bash_call(self):
+        inside = os.path.join(self.main, "a.py")
+        for value in ({"changedFiles": [inside]}, {"createdFiles": [inside]}, {"deletedFiles": [inside]},
+                      {"files": [{"filePath": inside}]}, {"files": [], "unavailable": True}, {"files": [], "shared": True}):
+            with self.subTest(value):
+                self.assertEqual(self.repeated(self.diff(value)), [])
+        for value in ({"changedFiles": [os.path.join(self.linked, "a.py")]}, {"files": []},
+                      {"changedFiles": [os.path.join(self.root, "x")], "shared": True}):
+            with self.subTest(value):
+                self.assertEqual(len(self.repeated(self.diff(value))), 1)
+
+    def git_call(self, command, ok=True, operation=None, cwd=None):
+        data = {"stdout": "", **({"gitOperation": operation} if operation else {})}
+        end = result(101, "g1", data=data) if ok else failed(101, "g1")
+        extra = {"cwd": cwd} if cwd else {}
+        return [{**bash(100, "g1", command), **extra}, {**end, **extra}]
+
+    def test_each_git_step_that_can_move_the_commit(self):
+        for step in ("pull", "merge x", "rebase x", "reset HEAD~1", "checkout x", "switch x", "restore a", "cherry-pick x",
+                     "revert x", "am p", "apply p", "stash"):
+            with self.subTest(step):
+                self.assertEqual(self.repeated(self.git_call(f"git {step}")), [])
+
+    def test_git_calls_that_separate_nothing(self):
+        for between in (self.git_call("git status"), self.git_call("git fetch"), self.git_call("git pull", ok=False),
+                        self.git_call("git pull", cwd=self.linked), self.git_call(f"git -C {self.linked} pull", cwd=self.linked),
+                        self.git_call("git commit -m x", operation={"commit": {}}, cwd=self.linked)):
+            with self.subTest(between[0]):
+                self.assertEqual(len(self.repeated(between)), 1)
+
+    def test_a_commit_separates(self):
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        for between in (self.git_call("make release", operation=operation),
+                        self.git_call(f"git -C {self.main} commit -m x", operation=operation, cwd=self.linked),
+                        self.git_call("git commit -m x", operation=operation)):
+            with self.subTest(between[0]):
+                self.assertEqual(self.repeated(between), [])
+
+    def test_b24_a_commit_step_with_no_git_operation(self):
+        self.assertEqual(self.repeated(self.git_call("git commit -m x")), [])
+
+    def test_the_folder_of_a_git_step_follows_a_cd(self):
+        self.assertEqual(self.repeated(self.git_call(f"cd {self.main} && git pull", cwd=self.linked)), [])
+
+    def test_f29_a_git_step_before_the_command_separates_also_when_the_call_failed(self):
+        rows = [typed(0, "go")] + self.run_of(10, "c1") + self.run_of(200, "c2", f"git pull && {TEST}", ok=False)
+        data = self.run_events(rows)
+        self.assertEqual(self.events(data, "tests-repeated"), [])
+        self.only(data, "tests-failed")
+
+    def test_a_change_in_another_session_of_the_run(self):
+        other = self.place([typed(90, "go")] + self.edit(os.path.join(self.main, "a.py")))
+        self.assertEqual(self.repeated(s2=other), [])
+        run = self.place([typed(90, "go")] + self.run_of(100, "o1"))
+        self.assertEqual(len(self.repeated(s2=run)), 2)  # the run of the other session is a run of the same worktree
+
+    def test_the_folder_of_the_run_and_the_longest_path(self):
+        nested = os.path.join(self.main, "nested")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/nested", nested)
+        self.assertEqual(self.repeated(second=f"cd {nested} && {TEST}"), [])  # another worktree, inside the main checkout
+        self.assertEqual(len(self.repeated(second=f"cd {self.main} && {TEST}")), 1)
+        helper = "python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree "
+        self.assertEqual(len(self.repeated(second=helper + self.main)), 1)
+        self.assertEqual(self.repeated(second=helper + self.linked), [])
+        self.assertEqual(self.repeated(self.edit(os.path.join(nested, "a.py")), second=TEST)[0]["row"], 6)
+
+    def test_the_start_folder_of_a_session_is_a_worktree(self):
+        removed = os.path.join(self.trees, "removed")
+        self.session("s1", [{"cwd": removed, "gitBranch": "main", **item} for item in [typed(0, "go")] + self.run_of(10, "c1") + self.run_of(200, "c2")])
+        self.assertEqual(len(self.events(self.collected(), "tests-repeated")), 1)
+
+    def test_a_first_run_before_the_from_time_gives_no_repeat(self):
+        self.state(marker=at(100))  # FM32: a known limit
+        self.session("s1", self.place([typed(0, "go")] + self.run_of(10, "c1") + self.run_of(200, "c2")))
+        self.assertEqual(self.events(self.collected(since=None), "tests-repeated"), [])
+
+
+# ---- work-discarded ----
+
+def pull(number=7, branch="feat/gone", seconds=50, merged=None, title="A synthetic title"):
+    return {"number": number, "title": title, "headRefName": branch, "closedAt": at(seconds), "mergedAt": merged,
+            "url": f"https://github.com/acme-org/widget-app/pull/{number}"}
+
+
+class WorkDiscardedTest(WorkCase):
+    CLEANUP = "~/.claude/hooks/worktree-cleanup/cleanup"
+
+    def discarded(self, rows, **more):
+        return self.events(self.run_events(rows, **more), "work-discarded")
+
+    def command(self, command, ok=True):
+        return [typed(0, "go"), bash(100, "c1", command), result(110, "c1") if ok else failed(110, "c1")]
+
+    def test_reset_hard_and_revert(self):
+        for command in ("git reset --hard HEAD~1", f"git -C {self.main} revert abc"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command))), 1)
+
+    def test_near_misses(self):
+        for command in ("git reset HEAD~1", "git reset --soft HEAD~1", "git revert --abort", "echo git reset --hard",
+                        f"{self.CLEANUP} /w/a", "cleanup --abandon /w/a"):
+            with self.subTest(command):
+                self.assertEqual(self.discarded(self.command(command)), [])
+
+    def test_a_call_that_failed_or_was_denied_discards_nothing(self):
+        self.assertEqual(self.discarded(self.command(f"{self.CLEANUP} --abandon /w/a", ok=False)), [])
+        rows = [typed(0, "go"), bash(100, "c1", "git reset --hard"), denied(110, "c1", "permission-rule")]
+        self.assertEqual(self.discarded(rows), [])
+
+    def test_the_minutes_of_reset_hard_go_from_the_last_commit_with_rows_before_the_from_time(self):
+        rows = [typed(0, "go"), bash(10, "a", "git commit -m x"), result(20, "a", data={"stdout": "", "gitOperation": {"commit": {}}}),
+                say(200), bash(300, "b", "git reset --hard"), result(310, "b")]
+        self.state(marker=at(250))
+        self.session("s1", self.place(rows))
+        event, = self.events(self.collected(since=None), "work-discarded")
+        self.minutes(event, 280)
+
+    def test_the_commit_of_b24_counts_and_a_commit_of_another_worktree_does_not(self):
+        rows = [typed(0, "go"), bash(10, "a", "git commit -m x"), result(20, "a"),
+                {**bash(50, "o", f"git -C {self.linked} commit -m y"), "cwd": self.linked}, result(60, "o"),
+                bash(300, "b", "git reset --hard"), result(310, "b")]
+        event, = self.discarded(rows)
+        self.minutes(event, 280)
+
+    def test_reset_hard_with_no_commit_and_revert_are_not_measured(self):
+        for command in ("git reset --hard", "git revert abc"):
+            with self.subTest(command):
+                self.assertIsNone(self.discarded(self.command(command))[0]["minutes"])
+
+    def work_session(self, name, folder, branch="feat/gone", days=None):
+        rows = [typed(0, "go"), say(30), typed(40, "more", origin="peer"), say(100)]
+        self.session(name, [{"cwd": folder, "gitBranch": branch, **item} for item in rows])
+
+    def test_the_minutes_of_a_cleanup_are_the_turns_of_the_sessions_of_the_worktree(self):
+        gone = os.path.join(self.trees, "gone")
+        self.work_session("w1", gone)
+        self.work_session("w2", os.path.join(self.trees, "other"), branch="feat/other")
+        self.work_session("w3", gone)
+        self.running("w3")
+        self.state(marker=at(500), sessions={})
+        for flag in ("--closed-unmerged", "--abandon"):
+            with self.subTest(flag):
+                self.session("s1", self.place([typed(600, "go"), bash(610, "c1", f"{self.CLEANUP} {flag} {gone}"), result(620, "c1")]))
+                event, = self.events(self.collected(since=None), "work-discarded")
+                self.minutes(event, 90)  # 0 to 30 s and 40 to 100 s of w1, although all are before the from time
+                self.assertEqual(len(event["spans"]), 1)
+
+    def test_a_closed_pull_request(self):
+        self.gh([pull(title="Drop token ghp_" + "Ab3" * 12)])
+        self.work_session("w1", os.path.join(self.trees, "gone"))
+        data = self.collected()
+        event = self.only(data, "work-discarded")
+        self.minutes(event, 90)
+        self.assertEqual((event["session"], event["row"]), (None, None))
+        self.assertEqual(event["pull_request"]["url"], "https://github.com/acme-org/widget-app/pull/7")
+        self.assertEqual([group["label"] for group in data["groups"] if group["event"] == "work-discarded"], ["closed pull request"])
+        text = self.batches()
+        for part in ("number: 7", "title: Drop token", "branch: feat/gone", f"closed: {at(50)}",
+                     "link: https://github.com/acme-org/widget-app/pull/7"):
+            self.assertIn(part, text)
+        self.assertNotIn("Ab3Ab3", text)
+        self.assertIn("feat/gone", data["private_names"])
+
+    def test_pull_requests_that_are_no_event(self):
+        for item in (pull(seconds=-40 * 86400), pull(merged=at(50)), pull(seconds=10**6)):
+            with self.subTest(item["closedAt"]):
+                self.gh([item])
+                self.assertEqual(self.events(self.run_events([say(0)]), "work-discarded"), [])
+
+    def test_a_pull_request_closed_before_the_marker(self):
+        self.gh([pull(seconds=50)])
+        self.state(marker=at(60))
+        self.assertEqual(self.events(self.collected(since=None), "work-discarded"), [])
+
+    def test_the_branch_of_a_session_is_the_one_of_its_first_row_that_has_one(self):
+        self.gh([pull()])
+        rows = [typed(0, "go"), say(30, gitBranch="feat/first"), say(60, gitBranch="feat/gone")]
+        self.session("w1", [{"cwd": self.main, **item} for item in rows])
+        self.assertIsNone(self.only(self.collected(), "work-discarded")["minutes"])
+
+    def test_a_full_page_of_pull_requests_is_not_available(self):
+        self.gh([pull(number) for number in range(1000)])
+        data = self.run_events([say(0)])
+        self.assertIn("not complete", self.unavailable(data)[0]["reason"])
+        self.assertEqual(data["events"], [])
+
+    def test_a_pull_request_with_no_session_is_not_measured(self):
+        self.gh([pull()])
+        self.assertIsNone(self.only(self.run_events([say(0)]), "work-discarded")["minutes"])
+
+    def unavailable(self, data):
+        return [item for item in data["unavailable"] if item["source"] == "pull requests"]
+
+    def test_a_failed_gh_call_names_the_source_and_the_run_goes_on(self):
+        for code, pulls in ((1, []), (0, [{"number": 1}])):
+            with self.subTest(code):
+                self.gh(pulls, code)
+                data = self.run_events([say(0)])
+                self.assertEqual(len(self.unavailable(data)), 1)
+                self.assertEqual(self.ids(data["sessions"]["read"]), ["s1"])
+
+    def test_a_repo_that_is_not_on_github(self):
+        self.git(self.main, "remote", "set-url", "origin", "https://git.invalid/acme/widget.git")
+        self.gh([pull()])
+        data = self.run_events([say(0)])
+        self.assertIn("not on GitHub", self.unavailable(data)[0]["reason"])
+        self.assertEqual(data["events"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

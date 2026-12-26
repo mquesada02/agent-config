@@ -130,7 +130,7 @@ class PostmortemCase(unittest.TestCase):
         self.linked = os.path.join(self.trees, "feat-linked")
         bin_folder = self.folder("bin")
         with open(os.path.join(bin_folder, "gh"), "w") as handle:
-            handle.write("#!/bin/sh\nexit 1\n")
+            handle.write("#!/bin/sh\necho '[]'\n")  # no closed pull request
         os.chmod(os.path.join(bin_folder, "gh"), 0o755)
         self.env = {"PATH": bin_folder + os.pathsep + os.environ["PATH"], "HOME": self.home, "TMPDIR": self.tmp, "USER": "fakeuser",
                     "LOGNAME": "fakeuser", "CLAUDE_CONFIG_DIR": self.config, "CLAUDE_CODE_SESSION_ID": CALLER,
