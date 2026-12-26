@@ -183,6 +183,13 @@ class AuditFailedTest(WorkCase):
         data = self.run_events(self.calls((RECORD, FAIL)))
         self.assertNotIn(value, self.batches() + json.dumps(data["events"]))
 
+    def test_a_redirection_is_not_the_worktree_of_an_audit_call(self):
+        check = CHECK.replace("--worktree /w/a", "--worktree >log /w/a")
+        data = self.run_events(self.calls((check, FAIL), (CHECK, OK)) + [say(400)])
+        self.minutes(self.only(data, "audit-failed"), 70)  # the passed call of the same worktree ends it
+        data = self.run_events(self.calls((CHECK.replace("audit check", "audit 2>&1 check"), FAIL)))
+        self.only(data, "audit-failed")
+
     def test_a_background_audit_call_reads_the_output_of_its_notice(self):
         path = self.write(os.path.join(self.root, "output.txt"), FAIL + "\n")
         rows = [typed(0, "go"), bash(10, "c1", CHECK, run_in_background=True), started(11, "c1"),
@@ -392,6 +399,16 @@ class TestFailedTest(TestRunCase):
     def test_a_denied_run_is_no_run(self):
         data = self.run_events([typed(0, "go"), bash(10, "c1", TEST), denied(20, "c1", "permission-rule")])
         self.assertEqual(self.events(data, "tests-failed"), [])
+
+    def test_a_redirection_before_the_worktree_of_run_declared_or_before_a_cd(self):
+        audit = "python3 -I ~/.claude/hooks/workflow-audit/audit"
+        for command in (f"{audit} run-declared --worktree 2>&1 /w", f"{audit} run-declared --worktree >log /w",
+                        f"{audit} run-declared 2>&1 --worktree /w", f"2>&1 cd /w && {TEST}", f">log cd /w && {TEST}"):
+            with self.subTest(command):
+                self.only(self.run_events(self.run_of(10, "c1", command, ok=False)), "tests-failed")
+        for command in (f"{audit} run-declared --worktree /w >log", f"{audit} run-declared --worktree /w 2>&1"):
+            with self.subTest(command):
+                self.assertEqual(self.events(self.run_events(self.run_of(10, "c1", command, ok=False)), "tests-failed"), [])
 
     def test_b19_a_background_run_has_its_own_duration(self):
         rows = [typed(0, "go"), bash(10, "c1", TEST, run_in_background=True), started(11, "c1"), say(12), typed(200, "status?"),
@@ -734,6 +751,27 @@ class WorkDiscardedTest(WorkCase):
             with self.subTest(command):
                 self.assertEqual(self.discarded(self.command(command, ok=False)), [])
 
+    def test_a_redirection_hides_no_git_step_and_no_folder(self):
+        for command in ("2>&1 git reset --hard x", ">log git revert abc", "git >log reset --hard x", "git -C >log /w reset --hard x",
+                        "git -c 2>&1 a=b reset --hard x", "timeout 2>&1 60 git reset --hard x", ">log FOO=1 git reset --hard x",
+                        "bash -c '>log git reset --hard x'"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command))), 1)
+
+    def test_a_quoted_redirection_sign_stays_a_word(self):
+        for command in ("bash -c 'git reset --hard \">x\"'", "git -C '>x' reset --hard", "git commit -m '>' && git reset --hard"):
+            with self.subTest(command):
+                self.assertEqual(len(self.discarded(self.command(command))), 1)
+
+    def test_a_redirection_hides_no_orchestration_call(self):
+        send = "orca-ide orchestration send --type "
+        cases = ((f"{send}>log escalation", 1), (f"{send}worker_done --outcome 2>&1 failed", 1),
+                 ("orca-ide 2>&1 orchestration worker-stop --dispatch d1", 1), ("orca-ide orchestration >log worker-abandon", 1),
+                 (f'{send}escalation --subject 2>&1 "Worker handover: x"', 0), (f"{send}escalation --subject '>x'", 1))
+        for command, events in cases:
+            with self.subTest(command):
+                self.assertEqual(len(self.events(self.run_events(self.command(command)), "worker-stopped")), events)
+
     def test_the_substitution_of_a_closing_word_is_not_the_failing_command(self):
         for command in ("while read r; do git reset --hard $r; done < <(cat refs)", "{ git reset --hard x; } > $(mktemp)",
                         "{ git reset --hard x; } 2> >(tee log)", "( git reset --hard x ) > $(mktemp)", "git reset --hard x 2>&1 > $(mktemp)",
@@ -794,6 +832,17 @@ class WorkDiscardedTest(WorkCase):
 
     def test_a_wrapped_reset_hard(self):
         self.assertEqual(len(self.discarded(self.command("timeout 60 git reset --hard"))), 1)
+
+    def test_a_redirection_before_the_cleanup_path_is_not_the_path(self):
+        self.work_session("w1", os.path.join(self.trees, "gone"))
+        for number, options in enumerate(("--abandon 2>&1", "--abandon >log", "--abandon > log", "2>/dev/null --abandon",
+                                          "--closed-unmerged --base 2>&1 develop")):
+            with self.subTest(options):
+                self.state(marker=at(500), sessions={})
+                command = f"{self.CLEANUP} {options} {self.trees}/gone"
+                self.session("s1", self.place([typed(600, "go"), bash(610, f"c{number}", command), result(620, f"c{number}")]))
+                event, = self.events(self.collected(since=None), "work-discarded")
+                self.minutes(event, 90)
 
     def test_the_value_of_base_is_not_the_cleanup_path(self):
         self.work_session("w1", os.path.join(self.trees, "gone"))

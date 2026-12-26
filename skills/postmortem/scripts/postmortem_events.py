@@ -25,6 +25,10 @@ from redact_rules import redact  # noqa: E402  (spec 7.3: the one set of rules)
 
 CLOSING_WORDS = frozenset(("}", "fi", "done", "esac"))
 REDIRECTION_PAIRS = re.compile(r"&&|\|\||\|&|&>>?|[<>]&|>\|")  # the separators `&&`, `||` and `|&` are read, so that they stay
+QUOTED_SIGNS = str.maketrans("<>", "\ue000\ue001")  # a quoted `<` or `>` is no redirection
+PLAIN_SIGNS = str.maketrans("\ue000\ue001", "<>")
+QUOTED_PARTS = re.compile(r"\\.|\$\(|`", re.DOTALL)  # an escape, or the start of a substitution
+BACKTICK_END = re.compile(r"(?:\\.|[^`\\])*`", re.DOTALL)
 FAILED_LINE = "command-failed"  # the last line that hooks/redact-secrets/redact_pre.py gives a failed Bash call
 FAILED_SUFFIX = " || echo " + FAILED_LINE
 NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the row `call-denied`
@@ -290,9 +294,32 @@ def one_word_redirections(audit, text):
             size = 2 if kind == "paren" else 1
             closer = piece[-1] if closed else ""
             piece = piece[:size] + one_word_redirections(audit, piece[size:len(piece) - len(closer)]) + closer
+        elif kind == "double":
+            piece = quoted_signs(audit, piece)
+        elif kind in ("single", "escape"):
+            piece = piece.translate(QUOTED_SIGNS)
         found.append(piece)
     found.append(REDIRECTION_PAIRS.sub(plain, "".join(unquoted)))
     return "".join(found)
+
+
+def quoted_signs(audit, piece):
+    """A double-quoted text with its signs marked as quoted. The substitutions stay: `quoted_body` reads them."""
+    kept, done, position = [], 0, 0
+    while found := QUOTED_PARTS.search(piece, position):
+        position = found.end()
+        try:
+            if found.group() == "$(":
+                position = audit._paren_end(piece, position)
+            elif found.group() == "`":
+                position = BACKTICK_END.match(piece, position).end()
+            else:
+                continue
+        except (ValueError, AttributeError):  # not closed: the rest is quoted text
+            break
+        kept += [piece[done:found.start()].translate(QUOTED_SIGNS), piece[found.start():position]]
+        done = position
+    return "".join(kept) + piece[done:].translate(QUOTED_SIGNS)
 
 
 def segments_in(audit, command, naming=False):
@@ -316,22 +343,24 @@ def commands_in(audit, items, naming):
             continue
         start, index = index + 1, audit._next_separator(items, index)
         words = audit._command_words(segment)
+        operands = audit._command_words([word for _, word in audit._significant(segment)])  # without the redirections
         # a redirection or a closing word alone is no command
-        real = bool(audit._significant(words)) and words[0] not in CLOSING_WORDS
+        real = bool(operands) and words[0] not in CLOSING_WORDS
         # a substitution of a command, of a closing word, or of the redirection after a subshell's ")" runs before the command that fails
         closing = bool(words) and words[0] in CLOSING_WORDS
         owned = real or closing or (
-            start > 1 and str(items[start - 2]).endswith(")") and not audit._significant(words))
+            start > 1 and str(items[start - 2]).endswith(")") and not operands)
         for item in commands_in(audit, items[start:index], naming):  # its substitutions run before it
             yield Substituted(item) if owned and isinstance(item, list) else item
         if not real:
             continue
-        if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:  # its words name a script, they run none
+        operands = [word.translate(PLAIN_SIGNS) for word in operands]
+        if os.path.basename(operands[0]) in audit.NAMING_ONLY_COMMANDS:  # its words name a script, they run none
             if naming:
-                yield [str(item) for item in words]
+                yield operands
             continue
-        for position, word in enumerate(words):
-            name, rest = os.path.basename(word), words[position + 1:]
+        for position, word in enumerate(operands):
+            name, rest = os.path.basename(word), operands[position + 1:]
             script = bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
             if script:
                 yield "("
@@ -339,7 +368,7 @@ def commands_in(audit, items, naming):
                 yield ")"
                 break
         else:
-            yield [str(item) for item in words]
+            yield operands
 
 
 def command_segments(command, naming=False):
@@ -435,11 +464,16 @@ def unwrapped(words):
     return words
 
 
+def significant_words(words):
+    """The words without the redirections. `shell_tokens` cuts a file descriptor from its operator (`2`, `>`); the splitter keeps
+    them in one word."""
+    words = [word for word, after in zip(words, words[1:] + [""]) if not (word.isdigit() and after[:1] in ("<", ">"))]
+    return [word for _, word in shell_reader()._significant(words)]
+
+
 def cd_target(current, words):
     """The folder after a `cd` of these words. A redirection is no operand. A bare `cd` goes to the home folder."""
-    # `shell_tokens` cuts the file descriptor from its operator (`2`, `>`); the splitter keeps them in one word
-    words = [word for word, after in zip(words, words[1:] + [""]) if not (word.isdigit() and after[:1] in ("<", ">"))]
-    operands = [word for _, word in shell_reader()._significant(words)][1:]
+    operands = significant_words(words)[1:]
     return folder_after(current, next((word for word in operands if word == "-" or not word.startswith("-")), "~"))
 
 
@@ -584,15 +618,16 @@ def test_run(command, cwd, declared):
     if tokens[-3:] == ["||", "echo", FAILED_LINE]:
         del tokens[-3:]
     helper = None
-    if tokens[-3:-1] == ["run-declared", "--worktree"]:
-        helper, tokens = unquoted(tokens[-1]), tokens[:-3]
-        start = max((index + 1 for index, token in enumerate(tokens) if token == "&&"), default=0)
-        words = [token for token in tokens[start:] if set(token) != {"\n"}]
+    start = max((index + 1 for index, token in enumerate(tokens) if token == "&&"), default=0)
+    last = [token for token in tokens[start:] if set(token) != {"\n"}]
+    words = significant_words(last)
+    if words[-3:-1] == ["run-declared", "--worktree"] and words[-1] == last[-1]:  # nothing may follow the folder
+        helper, tokens = unquoted(words[-1]), tokens[:start]
+        words = words[:-3]
         if not words or os.path.basename(unquoted(words[-1])) != "audit":
             return None
         if words[:-1] and not (os.path.basename(words[0]).startswith("python") and all(word.startswith("-") for word in words[1:-1])):
             return None
-        tokens = tokens[:start]
     else:
         index = len(tokens)
         for token in reversed(wanted):
@@ -609,9 +644,10 @@ def test_run(command, cwd, declared):
     current, steps, step = cwd, [], []
     for token in tokens:
         if token == "&&":
-            if not step or step[0] not in ("cd", "git") or any(is_operator(word) for word in step):
+            words = significant_words(step)
+            if not words or words[0] not in ("cd", "git") or any(is_operator(word) for word in step):
                 return None
-            if step[0] == "cd":
+            if words[0] == "cd":
                 current = cd_target(current, [unquoted(word) for word in step])
             steps += step + ["&&"]
             step = []
