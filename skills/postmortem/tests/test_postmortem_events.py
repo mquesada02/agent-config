@@ -43,6 +43,12 @@ class EventCase(PostmortemCase):
         self.out = os.path.join(self.root, f"out{self.count}")
         return data
 
+    STOP = "orca orchestration worker-stop --dispatch ctx_1"
+
+    def stopped(self, command):
+        """The worker-stopped events of one command of one session."""
+        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
+
     def events(self, data, kind):
         return [event for event in data["events"] if event["event"] == kind]
 
@@ -548,9 +554,6 @@ def of_message(row, message_id):
 class ReviewFindingTest(EventCase):
     """One test or more for each confirmed finding of review round 1."""
 
-    def stopped(self, command):
-        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
-
     def test_a_trailing_comment_is_no_call(self):
         self.assertEqual(self.stopped("ls  # then orca orchestration worker-stop --dispatch ctx_1"), [])
         self.assertEqual(self.stopped("ls;# orca orchestration worker-stop --dispatch ctx_1\nls"), [])
@@ -667,11 +670,6 @@ class ReviewFindingTest(EventCase):
 class ShellReaderTest(EventCase):
     """Review round 2: the calls of a command are read with the Bash reader that the hooks share."""
 
-    STOP = "orca orchestration worker-stop --dispatch ctx_1"
-
-    def stopped(self, command):
-        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
-
     def test_the_heredoc_and_comment_forms_of_bash(self):
         for command in (f"cat > n <<\\EOF\n{self.STOP}\nEOF", f"python3 - <<'EOF'\n{self.STOP}\nEOF"):
             with self.subTest(command):
@@ -767,11 +765,6 @@ class TimeInsideTurnTest(EventCase):
 
 
 class ReviewRoundFourTest(EventCase):
-    STOP = "orca orchestration worker-stop --dispatch ctx_1"
-
-    def stopped(self, command):
-        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
-
     def test_a_heredoc_operator_in_a_comment_or_a_quoted_text_is_none(self):
         for first in ("# write it with <<EOF below", 'git commit -m "explain the <<EOF form"', "echo 'use <<EOF here'",
                       'echo "$(date) use <<EOF here"'):
@@ -816,11 +809,6 @@ class ReviewRoundFourTest(EventCase):
 
 
 class ReviewRoundFiveTest(EventCase):
-    STOP = "orca orchestration worker-stop --dispatch ctx_1"
-
-    def stopped(self, command):
-        return self.events(self.run_events([typed(0, "go"), bash(10, "c1", command), result(20, "c1")]), "worker-stopped")
-
     def test_a_denial_with_no_call_row_adds_no_waiting_time(self):
         for kind in ("user-rejected", "interrupted"):
             with self.subTest(kind):

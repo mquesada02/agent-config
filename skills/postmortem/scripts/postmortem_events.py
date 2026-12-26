@@ -8,6 +8,7 @@ minutes as `spans` (the intervals of its transcript, so that one minute can coun
 import collections
 import datetime
 import functools
+import itertools
 import json
 import os
 import re
@@ -120,10 +121,7 @@ class Row:
     def text(self):
         """The text of an input or of a reply."""
         if self.queued:
-            prompt = self.data["attachment"].get("prompt")
-            if isinstance(prompt, str):
-                return prompt
-            return block_text(prompt)
+            return block_text(self.data["attachment"].get("prompt"))
         return block_text(self.blocks)
 
     def is_input(self):
@@ -419,8 +417,11 @@ class Transcript:
 def holds_worker_input(rows, markers):
     """A worker session has an input that holds all markers (spec 6.10). Only a real input counts: a report or a notice that quotes
     them has another origin."""
-    return bool(markers) and any(row.is_input() and row.data.get("isMeta") is not True and row.kind in (None, "human")
+    return any(row.is_input() and row.data.get("isMeta") is not True and row.kind in (None, "human")
                                  and all(marker in row.text for marker in markers) for row in rows)
+
+
+Facts = collections.namedtuple("Facts", "markers prompts")
 
 
 class Session:
@@ -433,7 +434,7 @@ class Session:
         waiting = []
         # A session can have a main transcript in more than one project folder. A subagent transcript has another name.
         mains = [path for path in entry["files"] if os.path.basename(path) == f"{self.id}.jsonl"]
-        worker = any(holds_worker_input(load(path), facts.markers) for path in mains)
+        worker = bool(facts.markers) and any(holds_worker_input(load(path), facts.markers) for path in mains)
         for path in entry["files"]:  # one at a time: a transcript can be large
             transcript = Transcript(path, from_time, until, path in mains)
             transcript.worker = worker
@@ -466,7 +467,7 @@ class Session:
         for index, row in enumerate(transcript.rows):
             if not transcript.used(index) or not self.in_timeline(row):
                 continue
-            if previous is not None and not row.queued and row.starts_turn() and self.is_owner_input(transcript, row):
+            if previous is not None and row.starts_turn() and self.is_owner_input(transcript, row):
                 spans.append((previous, row.time))
             for block in row.results:
                 call = transcript.calls.get(block.get("tool_use_id"))
@@ -487,7 +488,7 @@ class Session:
         for index, row in enumerate(transcript.rows):
             if not transcript.used(index) or not self.in_timeline(row):
                 continue
-            if previous is not None and (row.queued or not row.starts_turn()):
+            if previous is not None and not row.starts_turn():
                 spans.append((previous, row.time))
             previous = row.time
         idle = []
@@ -506,13 +507,10 @@ class Session:
 
     def add(self, kind, transcript, index, label, spans):
         rows = transcript.rows
-        before = [row for row in rows[:index][::-1] if holds_content(row)][:CONTEXT_ROWS][::-1]
-        after = []
-        for row in rows[index + 1:]:
-            if len(after) == CONTEXT_ROWS:
-                break
-            if holds_content(row):
-                after.append(row)
+        earlier = (rows[position] for position in range(index - 1, -1, -1) if holds_content(rows[position]))
+        later = (rows[position] for position in range(index + 1, len(rows)) if holds_content(rows[position]))
+        before = list(itertools.islice(earlier, CONTEXT_ROWS))[::-1]
+        after = list(itertools.islice(later, CONTEXT_ROWS))
         event = {"event": kind, "session": self.id, "transcript": transcript.path, "row": rows[index].number,
                  "time": iso(rows[index].time), "label": label, "spans": spans, "sample": before + [rows[index]] + after}
         self.events.append(event)
@@ -546,10 +544,10 @@ class Session:
         for command, found in failures.items():
             if len(found) < REPEATS:
                 continue
-            last = max(index for index, _ in found)
+            last, last_call = max(found, key=lambda item: item[0])
             start = min(transcript.time(transcript.calls[call_id].row) for _, call_id in found)
             spans = clipped(transcript.counted, start, transcript.time(last))
-            written = next(transcript.calls[call_id].input["command"] for index, call_id in found if index == last)
+            written = transcript.calls[last_call].input["command"]
             own = []  # a background command has its own duration (spec 6.7, B19)
             for _, call_id in found:
                 end = transcript.background_end(call_id)
@@ -576,7 +574,7 @@ class Session:
         first = True  # no turn of this transcript started yet
         for index, row in enumerate(transcript.rows):
             used = transcript.used(index)
-            starts = not row.queued and row.starts_turn()
+            starts = row.starts_turn()
             if used and self.is_owner_input(transcript, row):
                 if starts and first:
                     spans = []  # a first input of a session has 0 minutes (spec 6.10)
@@ -713,9 +711,8 @@ def grouped(events, unverified):
         for event in members:
             if event["spans"] is not None:
                 spans[event["transcript"]] += event["spans"]
-        measured = any(event["spans"] is not None for event in members)
         group = {"id": f"g{number}", "event": members[0]["event"], "label": members[0]["label"], "count": len(members),
-                 "minutes": round(sum(minutes_of(merged(value)) for value in spans.values()), 4) if measured else None}
+                 "minutes": round(sum(minutes_of(merged(value)) for value in spans.values()), 4) if spans else None}
         for event in members:
             event["group"] = group["id"]
         block = group_block(group, members, unverified)
@@ -732,7 +729,6 @@ def grouped(events, unverified):
 
 def find_events(read, until, exported):
     """The events of the read sessions: the keys of the run data, and {batch name: text}. `exported` is None with no export."""
-    Facts = collections.namedtuple("Facts", "markers prompts")
     facts = Facts((), ()) if exported is None else Facts(exported["worker_markers"], exported["successor_prompts"])
     sessions = [Session(entry, until, facts) for entry in read]
     handovers = [item for session in sessions for item in session.handovers]
