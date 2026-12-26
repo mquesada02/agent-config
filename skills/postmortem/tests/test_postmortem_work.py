@@ -93,6 +93,12 @@ class AuditFailedTest(WorkCase):
                 self.assertEqual(event.get("evidence"), ["S2: no declared run TOKEN"] if inside else [])
                 self.assertEqual("no declared run" in self.batches(), inside)
 
+    def test_a_check_call_gets_no_evidence_of_a_record(self):
+        self.record(30, [{"id": "S2", "result": "fail", "evidence": "no declared run"}])
+        data = self.run_events(self.calls((CHECK, FAIL)))  # the record is inside the time of the check
+        self.assertEqual(self.only(data, "audit-failed").get("evidence"), [])
+        self.assertNotIn("no declared run", self.batches())
+
     def test_the_output_of_a_large_result_is_read_from_its_file(self):
         path = self.write(os.path.join(self.root, "output.txt"), FAIL + "\ncommand-failed\n")
         rows = [typed(0, "go"), bash(10, "c1", CHECK), result(40, "c1", data={"stdout": "S1 pass", "persistedOutputPath": path})]
@@ -126,7 +132,7 @@ class AuditFailedTest(WorkCase):
     def test_a_result_that_no_call_of_the_command_can_be_given_to(self):
         other = CHECK.replace('/w/a', '/w/b')
         refused = "no branch to check\nS2 fail\nresult fail"  # one result for two calls
-        for joint, events in (("; ", 2), (" && ", 1)):
+        for joint, events in (("; ", 2), ("\n", 2), (" && ", 1), (" &&\n", 1), (" \\\n && ", 1), (" && \\\n ", 1)):
             with self.subTest(joint):
                 data = self.run_events(self.calls((f"{CHECK}{joint}{other}", refused), (CHECK, FAIL)))
                 self.assertEqual(len(self.events(data, "audit-failed")), events)
@@ -396,6 +402,7 @@ class TestRepeatedTest(TestRunCase):
 
     def test_git_calls_that_separate_nothing(self):
         for between in (self.git_call("git status"), self.git_call("git fetch"), self.git_call("git pull", ok=False),
+                        self.git_call("git commit -m x", ok=False),
                         self.git_call("git pull", cwd=self.linked), self.git_call(f"git -C {self.linked} pull", cwd=self.linked),
                         self.git_call("git commit -m x", operation={"commit": {}}, cwd=self.linked)):
             with self.subTest(between[0]):
@@ -467,6 +474,20 @@ class TestRepeatedTest(TestRunCase):
         self.assertEqual(self.repeated(s2=other), [])
         run = self.place([typed(90, "go")] + self.run_of(100, "o1"))
         self.assertEqual(len(self.repeated(s2=run)), 2)  # the run of the other session is a run of the same worktree
+
+    def test_a_session_that_started_in_a_subfolder_takes_no_change_from_its_worktree(self):
+        folder = os.path.join(self.main, "sub")
+        os.makedirs(folder)
+        other = self.place([{**typed(1, "go"), "cwd": folder}])
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        for change in (self.edit(os.path.join(folder, "x.py")), self.diff({"changedFiles": [os.path.join(folder, "x.py")]}),
+                       self.git_call("git commit -m x", operation=operation, cwd=folder), self.git_call("git pull", cwd=folder)):
+            with self.subTest(change[0]):
+                self.assertEqual(self.repeated(change, s2=other), [])
+        self.assertEqual(self.repeated(second=f"git -C {folder} pull && {TEST}", s2=other), [])
+        nested = os.path.join(self.main, "nested")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/nested", nested)
+        self.assertEqual(len(self.repeated(self.edit(os.path.join(nested, "x.py")), s2=other)), 1)
 
     def test_the_folder_of_the_run_and_the_longest_path(self):
         nested = os.path.join(self.main, "nested")

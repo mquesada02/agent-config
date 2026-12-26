@@ -441,9 +441,13 @@ def audit_calls(command, cwd):
 
 
 def only_and_joins(command):
-    """True when only `&&` joins the commands of a Bash call."""
-    tokens = shell_tokens(command.strip().removesuffix(FAILED_SUFFIX))
-    return tokens is not None and all(token == "&&" for token in tokens if is_operator(token))
+    """True when only `&&` joins the commands of a Bash call. A new line that follows `&&` joins nothing."""
+    audit = shell_reader()
+    tokens = shell_tokens(audit._join_as_bash(without_heredoc_bodies(audit, command.strip().removesuffix(FAILED_SUFFIX))))
+    if tokens is None:
+        return False
+    return all(token == "&&" or (before == "&&" and set(token) == {"\n"})
+               for before, token in zip([""] + tokens, tokens) if is_operator(token))
 
 
 def audit_results(text):
@@ -686,7 +690,8 @@ def holds_worker_input(rows, markers):
                                  and all(marker in row.text for marker in markers) for row in rows)
 
 
-Facts = collections.namedtuple("Facts", "markers prompts declared records locate")  # locate(folder): its worktree, or None
+# locate(folder): the worktree of a run there, or None. holders(path): the worktrees that a change there is inside.
+Facts = collections.namedtuple("Facts", "markers prompts declared records locate holders")
 Run = collections.namedtuple("Run", "time worktree call moves event")  # moves: the worktrees that its own git steps change
 
 
@@ -965,10 +970,15 @@ class Session:
             if failed is not None and transcript.used(failed):
                 self.add("tests-failed", transcript, call.row, label, spans, background=own)
             if worktree is not None and transcript.used(call.row):
-                moves = {self.facts.locate(item) for sub, _, folders in git_steps(before, transcript.cwd(call.row))
-                         if sub in GIT_SEPARATORS for item in folders}
+                moved = [item for sub, _, folders in git_steps(before, transcript.cwd(call.row)) if sub in GIT_SEPARATORS
+                         for item in folders]
+                moves = self.holding(moved)
                 event = self.event("tests-repeated", transcript, call.row, label, spans, background=own)
                 self.runs.append(Run(transcript.rows[call.row].time, worktree, (transcript.path, call_id), moves, event))
+
+    def holding(self, paths):
+        """The worktrees that a change at one of the paths is inside."""
+        return {tree for path in paths if path for tree in self.facts.holders(path)}
 
     def commits(self, transcript):
         """(row of the result, call id, the worktrees) of each commit of a transcript (spec 6.4 and B24)."""
@@ -983,7 +993,7 @@ class Session:
                 continue
             # the folder of a commit step says where it ran; with no step (a script made the commit) only the row does
             folders = [folder for found in steps for folder in found] if steps else [transcript.cwd(index)]
-            yield index, call_id, {self.facts.locate(folder) for folder in folders if folder} - {None}
+            yield index, call_id, self.holding(folders)
 
     def separators(self, transcript):
         """Each edit and commit that separates two test runs (spec 6.4), as (time, worktree, call)."""
@@ -1001,18 +1011,18 @@ class Session:
             if call.name in EDIT_TOOLS and block.get("is_error") is not True:
                 path = call.input.get("file_path") or call.input.get("notebook_path")
                 if isinstance(path, str):
-                    change(index, call_id, [self.facts.locate(path)])
+                    change(index, call_id, self.holding([path]))
             diff = transcript.data(index).get("bashEditDiff")
             if isinstance(diff, dict):
                 named = [path for key in DIFF_LISTS for path in diff.get(key) or ()]
                 named += [item.get("filePath") for item in diff.get("files") or () if isinstance(item, dict)]
                 if diff.get("unavailable") or (diff.get("shared") and not named):
                     change(index, call_id, [ANY_WORKTREE])
-                change(index, call_id, [self.facts.locate(path) for path in named if isinstance(path, str)])
+                change(index, call_id, self.holding(path for path in named if isinstance(path, str)))
             if call.name == "Bash" and transcript.failure(call_id)[0] is None:
                 for sub, _, folders in git_steps(str(call.input.get("command")), transcript.cwd(call.row)):
                     if sub in GIT_MOVES:
-                        change(index, call_id, [self.facts.locate(folder) for folder in folders])
+                        change(index, call_id, self.holding(folders))
 
     def discards(self, transcript):
         """The calls that throw work away: a cleanup, `git reset --hard` and `git revert` (spec 6)."""
@@ -1035,7 +1045,7 @@ class Session:
                     self.measure(whole)
                     commits = list(self.commits(whole))
                 time = transcript.rows[call.row].time
-                trees = {self.facts.locate(folder) for folder in place} - {None}
+                trees = self.holding(place)
                 last = max((transcript.rows[index].time for index, _, found in commits
                             if transcript.rows[index].time and transcript.rows[index].time < time and (not trees or trees & found)),
                            default=None)
@@ -1257,13 +1267,13 @@ def lost_time(events, others, until, facts):
         event["spans"] = spans or None
 
 
-def find_events(read, until, exported, rounds, records, pulls, others, locate, files):
+def find_events(read, until, exported, rounds, records, pulls, others, locate, holders, files):
     """The events of the read sessions and of the other sources: the keys of the run data, and {batch name: text}. `exported` is None
     with no export. `rounds`, `records` and `pulls` come from `postmortem_reviews`, `others` are all sessions of the repo that do not
     run, and `files` are the transcripts of all sessions."""
     declared = None if exported is None else exported["declared_test_command"]
-    facts = Facts((), (), declared, records, locate) if exported is None else \
-        Facts(exported["worker_markers"], exported["successor_prompts"], declared, records, locate)
+    facts = Facts((), (), declared, records, locate, holders) if exported is None else \
+        Facts(exported["worker_markers"], exported["successor_prompts"], declared, records, locate, holders)
     reviewers, caps, without_transcript = {}, collections.defaultdict(list), 0
     for session_id, paths in files.items():
         for path in paths:

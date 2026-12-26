@@ -387,15 +387,24 @@ def find_sessions(repo, state, parents, range_from, until, files_of):
     return read, skipped, [unattributed[parent] for parent in sorted(unattributed)], scans, others
 
 
-def worktree_locator(folders):
-    """A function that gives the worktree that holds a path: the longest of `folders` that holds it, else None (spec 6.3)."""
-    trees = sorted({os.path.realpath(folder) for folder in folders}, key=len, reverse=True)
+def worktree_locator(listed, starts):
+    """Two functions of a path, over the listed worktrees and the start folders of the sessions. `locate` gives the worktree of a run:
+    the longest folder that holds the path, else None (spec 6.3). `holders` gives each worktree that a change of the path is inside
+    (spec 6.4): each folder that holds it, but none outside the longest listed worktree that holds it. A start folder can be a plain
+    subfolder of a worktree, so it hides no change from that worktree."""
+    inner = sorted({os.path.realpath(folder) for folder in listed}, key=len, reverse=True)
+    trees = sorted({os.path.realpath(folder) for folder in [*listed, *starts]}, key=len, reverse=True)
 
     @functools.lru_cache(maxsize=None)
     def locate(path):
         return next((tree for tree in trees if within(path, tree)), None)
 
-    return locate
+    @functools.lru_cache(maxsize=None)
+    def holders(path):
+        own = next((tree for tree in inner if within(path, tree)), None)
+        return frozenset(tree for tree in trees if within(path, tree) and (own is None or within(tree, own)))
+
+    return locate, holders
 
 
 # ---- the ledgers and the lost periods ----
@@ -588,8 +597,8 @@ def command_collect(args):
         if pulls is None:
             unavailable.append({"source": "pull requests", "reason": why})
             pulls = []
-    locate = worktree_locator([*repo.worktrees, *(scan.start for scan in scans)])
-    events, batches = find_events(read, started, exported, rounds_of(exported), records_of(exported), pulls, others, locate, files)
+    locate, holders = worktree_locator(repo.worktrees, [scan.start for scan in scans])
+    events, batches = find_events(read, started, exported, rounds_of(exported), records_of(exported), pulls, others, locate, holders, files)
     run = {
         "range": {"from": iso(range_from), "to": iso(started)},
         "repo": repo.main,
