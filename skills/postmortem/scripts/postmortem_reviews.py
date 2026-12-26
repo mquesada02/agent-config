@@ -21,7 +21,7 @@ def branch_events(exported):
 
 
 def rounds_of(exported):
-    """Each review round of the exported ledgers: the loop, phase and number, its reviewers and time, the kind of its cap event (or
+    """Each review round of the exported ledgers: the loop and phase, its reviewers and time, the kind of its cap event (or
     None), its Blocking findings, and `end`, the time of the last round of the phase (spec 6, 6.7 and 6.9)."""
     caps = (exported or {}).get("base_caps")
     caps = caps if isinstance(caps, dict) else {}

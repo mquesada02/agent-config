@@ -201,6 +201,13 @@ class CapTest(WorkCase):
         self.assertIn("finding F1 a.py:1: breaks the rule here", self.batches())
         self.minutes(self.only(data, "cap-passed"), 100)
 
+    def test_the_cap_event_uses_the_main_transcript_that_holds_the_reviewers(self):
+        self.review(7, [finding(5, "F1"), verdict("F1", "confirmed")])
+        self.session("s1", self.place([say(1, "an older main of the same session")]), project="a-old")  # it sorts first
+        event = self.only(self.collected(), "cap-reached")
+        self.minutes(event, 200)
+        self.assertEqual(event["row"], 6)
+
     def test_the_final_phase_has_its_own_base_cap(self):
         self.review(4, [finding(3, "F1", phase="final"), verdict("F1", "confirmed")], phase="final")
         data = self.collected()

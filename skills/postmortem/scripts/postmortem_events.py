@@ -737,7 +737,8 @@ class Session:
             self.separators(transcript)
             self.discards(transcript)
             if transcript.main:
-                rounds = [item for item in rounds if not self.cap(transcript, item)]
+                rounds = [item for item in rounds
+                          if not (item["main"] in (None, transcript.path) and self.cap(transcript, item))]
         for item in rounds:  # no main transcript has a row before the round: the sample holds only the findings
             self.events.append(cap_event(item, self.id, None, None, None, []))
         self.waiting = merged(waiting)
@@ -1291,7 +1292,8 @@ def find_events(read, until, exported, rounds, records, pulls, others, locate, h
         elif found["event"] and session_id in entries:
             last = next((row.time for row in reversed(load(path)) if row.time), None)
             if last and parse_time(entries[session_id]["from"]) < last <= until:
-                caps[session_id].append(found)
+                main = path.split(os.sep + "subagents" + os.sep)[0] + ".jsonl"  # the main transcript that holds the reviewer
+                caps[session_id].append({**found, "main": main if main in files[session_id] else None})
     sessions = []
     for entry in read:
         session = Session(entry["id"], entry["files"], until, facts)
