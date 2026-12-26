@@ -236,7 +236,7 @@ Each folder holds one case:
 | `setup-pattern-kind-config-reply` | Setup writes the pattern of the kind and no pattern of the language. |
 | `setup-pattern-named-command` | pytest-playwright with a pattern that has its own folder, in one interview. Turn 1: the group command and the default command follow the pattern. |
 | `setup-pattern-named-command-reply` | Setup writes both commands and the pattern of the kind. |
-| `setup-pattern-named-command-no-folder` | The pattern sits beside the product file. Turn 1: both commands stay and the draft names the open step. |
+| `setup-pattern-named-command-no-folder` | The pattern sits beside the product file, and plain `pytest` would collect it. Turn 1: both commands stay and the draft names the open step. |
 | `setup-pattern-named-command-no-folder-reply` | Setup writes the two unchanged commands and the pattern, and reports the open step. |
 | `setup-pattern-named-command-uncollected` | The pattern has a file name that pytest does not collect. Turn 1: both commands stay and the draft names the open step. |
 | `setup-pattern-named-command-uncollected-reply` | Setup writes the two unchanged commands and the pattern, and reports the open step. |

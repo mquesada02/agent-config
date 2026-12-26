@@ -40,12 +40,12 @@ A development dependency is added with the package manager of the repo:
 
 The smallest config puts the tests of a kind in their own folder and collects the default path of [general.md](general.md). When the user records a pattern for the kind, the config collects that pattern instead.
 
-Some commands of this file name the default folder or glob, and no config stands behind them: `pytest tests/e2e` of pytest-playwright, and the `node --test`, `pytest` and `unittest` commands of "Testcontainers" and "Pact". A recorded pattern of the kind changes such a command of a new group only when the pattern has its own folder and a file name that the runner collects. A command that the user types is kept.
+Some commands of this file name the default folder or glob, and no config stands behind them: `pytest tests/e2e` of pytest-playwright, and the `node --test`, `pytest` and `unittest` commands of "Testcontainers" and "Pact". A recorded pattern of the kind changes such a command of a new group only when the pattern has its own folder and a file name that the runner collects. A command that the user types is kept, and the rules below do not apply to it.
 
-- **Own folder**: the part of the pattern before its first placeholder names a folder that holds no product file. That folder is `<folder>`.
-- **Collected file name**: for pytest, it fits `python_files` (the repo setting, else the default patterns of "The default command"). For `unittest`, it fits `test*.py`. `node --test` collects each file that its glob matches.
-- **The command**: `pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test "<folder>/**/<glob>"`, where `<glob>` is the file name of the pattern with each placeholder replaced by `*`. "The default command" then applies to the recorded pattern.
-- **Every other pattern**: keep the command of the group and the default command, and name both in the report as an open step for the user.
+- **Own folder**: `<folder>` is the folders of the pattern before its first part with a placeholder, for example `tests/browser` in `tests/browser/test_<stem>.py`. There is at least one. Below it, no file is a product file, and no file is a test file that the pattern does not fit.
+- **Collected file name**: for pytest, the file name of the pattern fits `python_files` (the repo setting, else the default patterns of "The default command"). For `unittest`, it fits `test*.py`, and the pattern has no further folder after `<folder>`, because discovery enters no subfolder without `__init__.py`. `node --test` collects each file that its glob matches.
+- **The command**: `pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test "<folder>/**/<glob>"`, where `<glob>` is the file name of the pattern with each placeholder replaced by `*`. A Python command keeps the prefix `uv run` or `poetry run` of the command that it replaces. "The default command" then applies to the recorded pattern.
+- **Every other pattern**: keep the command of the group and the default command, also when the default command would run the new test, and name both in the report as an open step for the user.
 
 | Tool | Packages | Files that setup adds |
 |---|---|---|

@@ -2189,12 +2189,18 @@ class SetupExpectTest(unittest.TestCase):
     def test_a_command_with_no_config_takes_the_pattern_of_its_kind(self):
         large = read(os.path.join(helper.SKILL, "large.md"))
         for part in ("only when the pattern has its own folder and a file name that the runner collects",
-                     "holds no product file", "it fits `python_files` (the repo setting", "it fits `test*.py`",
+                     "`<folder>` is the folders of the pattern before its first part with a placeholder",
+                     "for example `tests/browser` in `tests/browser/test_<stem>.py`", "There is at least one.",
+                     "no file is a product file, and no file is a test file that the pattern does not fit",
+                     "fits `python_files` (the repo setting", "it fits `test*.py`, and the pattern has no further folder",
                      "`pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test \"<folder>/**/<glob>\"`",
-                     "keep the command of the group and the default command", "A command that the user types is kept."):
+                     "keeps the prefix `uv run` or `poetry run`",
+                     "also when the default command would run the new test", "A command that the user types is kept"):
             self.assertIn(part, large)
         self.assertNotIn("-o 'python_files=", large)
-        self.assertIn("change the command that question 5 proposed", read(os.path.join(helper.SKILL, "setup.md")))
+        setup = read(os.path.join(helper.SKILL, "setup.md"))
+        self.assertIn("change the command that question 5 proposed", setup)
+        self.assertIn('falls under "Every other pattern"', setup)
 
     def test_the_python_location_gives_no_path_that_breaks_collection(self):
         layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
