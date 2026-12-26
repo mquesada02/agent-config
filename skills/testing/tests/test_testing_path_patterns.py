@@ -1,5 +1,6 @@
 """`detected.path_patterns` of intake.py: the candidate patterns of the test files, with counts."""
 import sys
+import os
 import unittest
 
 import helper_testing_rules as helper
@@ -121,6 +122,11 @@ class RustTest(PathPatternCase):
         self.repo.put("Cargo.toml", '[workspace]\nmembers = ["cart"]\n')
         self.repo.put("cart/Cargo.toml", '[package]\nname = "cart"\n')
         self.put("cart/src/lib.rs")
+
+    def test_a_dangling_src_lib_rs_is_no_library(self):
+        self.put("src/cart.rs", "tests/cart.rs")
+        os.symlink("gone.rs", os.path.join(self.repo.root, "src", "lib.rs"))
+        self.assertEqual(self.patterns("rust"), [])
 
     def test_each_candidate_is_detected(self):
         self.put("cart/src/price/total.rs", "cart/src/price/mod.rs", "cart/src/tax.rs", "cart/src/stock.rs")

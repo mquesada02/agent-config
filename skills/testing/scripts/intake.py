@@ -1829,15 +1829,15 @@ PATH_CANDIDATES = {
 }
 
 
-def rust_place(files, rel):
+def rust_place(base, rel):
     """(package folder, stem) of a Rust product file, with the stem of the Rust entry, else None.
     It skips the no-path cases of "Path derivation" that depend on the file. It does not check the
     test layout of the crate or a tests/<stem>/ folder: those are for write, and detection counts
-    files that exist. rel, the package folder and `files` are paths from the language root."""
+    files that exist. rel and the package folder are paths from the language root `base`."""
     folder = posixpath.dirname(rel)
-    while folder and posixpath.join(folder, "Cargo.toml") not in files:
+    while folder and not os.path.isfile(os.path.join(base, folder, "Cargo.toml")):
         folder = posixpath.dirname(folder)
-    if posixpath.join(folder, "src", "lib.rs") not in files:
+    if not os.path.isfile(os.path.join(base, folder, "src", "lib.rs")):
         return None
     inner = under(posixpath.join(folder, "src"), rel)
     if inner is None or inner == "mod.rs" or inner.startswith("bin/"):
@@ -1874,7 +1874,7 @@ def path_patterns(repo, language, root, is_product):
         stem, extension = posixpath.splitext(name)
         package = ""
         if language == "rust":
-            place = rust_place(files, rel)
+            place = rust_place(base, rel)
             if place is None:
                 continue
             package, stem = place
