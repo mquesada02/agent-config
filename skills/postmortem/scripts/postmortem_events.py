@@ -434,7 +434,7 @@ def discard_steps(command, cwd, failed):
         for index, word in enumerate(words):
             rest = words[index + 1:]
             if word.endswith(CLEANUP) and any(flag in rest for flag in DISCARD_FLAGS):
-                paths = [item for item in rest if not item.startswith("-")]
+                paths = [item for before, item in zip([""] + rest, rest) if before != "--base" and not item.startswith("-")]
                 if paths:
                     yield "cleanup", folder_after(current, paths[0])
                 break

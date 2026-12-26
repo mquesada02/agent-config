@@ -378,6 +378,12 @@ class TestFailedTest(TestRunCase):
         event = self.only(self.run_events(rows), "tests-failed")
         self.minutes(event, 300 - (200 - 12))  # the call to its notice, without the wait for the owner
 
+    def test_b19_a_background_run_with_no_notice_is_not_measured(self):
+        rows = [typed(0, "go"), bash(10, "c1", TEST), result(20, "c1"), bash(100, "c2", TEST, run_in_background=True),
+                started(101, "c2"), say(320)]
+        event = self.only(self.run_events(rows), "tests-repeated")
+        self.assertIsNone(event["minutes"])
+
     def test_c44_a_queued_input_inside_the_run_ends_no_waiting_time(self):
         rows = [typed(0, "go"), bash(10, "c1", TEST), queued(550, "also this"), failed(610, "c1")]
         data = self.run_events(rows)
@@ -735,6 +741,16 @@ class WorkDiscardedTest(WorkCase):
 
     def test_a_wrapped_reset_hard(self):
         self.assertEqual(len(self.discarded(self.command("timeout 60 git reset --hard"))), 1)
+
+    def test_the_value_of_base_is_not_the_cleanup_path(self):
+        self.work_session("w1", os.path.join(self.trees, "gone"))
+        for number, options in enumerate(("--closed-unmerged --base develop", "--base develop --closed-unmerged")):
+            with self.subTest(options):
+                self.state(marker=at(500), sessions={})
+                command = f"{self.CLEANUP} {options} {self.trees}/gone"
+                self.session("s1", self.place([typed(600, "go"), bash(610, f"c{number}", command), result(620, f"c{number}")]))
+                event, = self.events(self.collected(since=None), "work-discarded")
+                self.minutes(event, 90)
 
     def test_a_relative_cleanup_path_follows_the_cd_before_it(self):
         self.work_session("w1", os.path.join(self.trees, "gone"))
