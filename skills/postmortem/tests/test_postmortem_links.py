@@ -177,6 +177,28 @@ class LinkTest(TextCase):
                                  "docs/no_4.png": 10})
 
 
+    def lines_of(self, content):
+        self.track("notes.md", content)
+        return {item["target"]: item["line"] for event in self.collect()["events"] if event["event"] == "dead-link"
+                for item in event["targets"]}
+
+    def test_the_line_of_a_definition_with_its_target_on_the_next_line(self):
+        content = "[a]:\n  gone-1.md\n\n> [b\\]: c]:\n> <gone-2.md>\n\n- [d]:\n\n[e]: gone-3.md\n\n[e]:\n  gone\\_4.md\n"
+        self.assertEqual(self.lines_of(content), {"gone-1.md": 2, "gone-2.md": 5, "gone-3.md": 9, "gone_4.md": 12})
+
+    def test_the_line_of_a_target_after_a_line_that_the_parser_strips(self):
+        content = "\u00a0\n[l](gone-1.md)\n\n> \u3000\n> [l](gone-2.md)\n"
+        self.assertEqual(self.lines_of(content), {"gone-1.md": 2, "gone-2.md": 5})
+
+    def test_the_line_of_a_reference_link_before_a_parenthesis(self):
+        self.assertEqual(self.lines_of("see [a](\nfoo bar) end\n\n[a]: gone.md\n"), {"gone.md": 1})
+
+    def test_the_line_of_a_script_name_in_a_code_span_over_two_lines(self):
+        self.track("package.json", json.dumps({"scripts": {}}))
+        content = "see `echo a\nnpm  run gone-1` here\n\nand `echo gone-2\npnpm run -w pkg gone-2` too\n\n`\ndocs/My\nGone.md`\n"
+        self.assertEqual(self.lines_of(content), {"npm run gone-1": 2, "pnpm run gone-2": 5, "docs/My Gone.md": 8})
+
+
 class SpanTest(TextCase):
     def test_an_absolute_path_and_a_home_path(self):
         content = f"`{self.root}/gone.txt` `~/gone.txt` `{self.main}/docs/real.md` `~/here.txt`"

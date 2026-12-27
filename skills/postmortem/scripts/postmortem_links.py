@@ -35,6 +35,7 @@ PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:-\d+)*|#[\w-]*)+$")  # `file.py
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
 # An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know.
 ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\.|[^'\\])*'""", re.DOTALL)
+DEFINITION_TARGET = re.compile(r"(?<!\\)\]:[\s>]*([^\s>])")  # `]:`, then spaces, new lines and quote marks
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
@@ -236,7 +237,7 @@ def placed(rule):
             label = start + 1 if state.src[start] == "!" else start
             if state.src[label] == "[":
                 end = state.md.helpers.parseLinkLabel(state, label)
-                if state.src[end + 1:end + 2] == "(":  # the line of the target, not of the text of the link
+                if state.src[end + 1:end + 2] == "(" and state.pos > end + 1:  # an inline link: the line of its target
                     target = end + 2
                     while state.src[target:target + 1] in (" ", "\n"):
                         target += 1
@@ -286,14 +287,37 @@ def shell_targets(body, bases, scripts):
             yield index, target
 
 
+def block_start(token, lines):
+    """The line of the first line of an inline block. The parser strips its content, also of a line of a Unicode space only."""
+    first = token.content.split("\n")[0]
+    return next((n for n in range(*token.map) if first in lines[n]), token.map[0])
+
+
+def span_line(target, lines, first, last):
+    """The line of a target in the lines of its code span: the line that holds it; else the line that holds its first and last word
+    (other spacing, a flag); else the line that holds its script name or, for a path with a space, its first word."""
+    words = target.split()
+    needle = words[-1] if words[0] in MANAGERS else words[0]
+    holds = (lambda line: target in line, lambda line: words[0] in line and words[-1] in line, lambda line: needle in line)
+    return next((n for test in holds for n in range(first, last + 1) if test(lines[n])), first)
+
+
+def definition_line(definition, lines):
+    """The line of the target of a reference definition: the first text after `]:`."""
+    start, end = definition["map"]
+    block = "\n".join(lines[start:end])
+    target = DEFINITION_TARGET.search(block)
+    return start + block.count("\n", 0, target.start(1)) if target else start
+
+
 def markdown_targets(parser, text, folder, bases, scripts):
     """(line index, target) of each dead target of a text."""
     env, lines = {}, text.split("\n")
     for token in parser.parse(text, env):
         if token.type == "inline":
-            start = token.map[0]
+            start = block_start(token, lines)
             for first, last, target in inline_targets(token.children, folder, bases, scripts):
-                yield next((n for n in range(start + first, start + last + 1) if target in lines[n]), start + first), target
+                yield span_line(target, lines, start + first, start + last) if first != last else start + first, target
         elif token.type == "fence" and (token.info.split() or [""])[0].lower() in LANGUAGES:
             for index, target in shell_targets(token.content, bases, scripts):
                 yield token.map[0] + 1 + index, target
@@ -301,7 +325,7 @@ def markdown_targets(parser, text, folder, bases, scripts):
     for reference in (*env.get("references", {}).items(), *((entry["label"], entry) for entry in env.get("duplicate_refs", ()))):
         label, definition = reference
         if not label.startswith("^") and dead_link(definition["href"], folder):  # `[^1]: text` is a footnote
-            yield definition["map"][0], definition["href"]
+            yield definition_line(definition, lines), definition["href"]
 
 
 def dead_targets(text, folder, root, scripts, parser):
