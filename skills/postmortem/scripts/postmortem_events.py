@@ -1377,6 +1377,11 @@ def sample_text(event, left_out=0):
     return "\n".join([f"### sample: {place}"] + lines)
 
 
+def byte_size(text):
+    """The bytes of a text as a batch file holds it."""
+    return len(text.encode("utf-8", "replace"))
+
+
 def group_block(group, events, unverified):
     measured = "not measured" if group["minutes"] is None else group["minutes"]
     head = [f"## {group['id']} {group['event']}", f"label: {group['label']}", f"count: {group['count']}", f"minutes: {measured}"]
@@ -1386,7 +1391,7 @@ def group_block(group, events, unverified):
     left_out = 0
     while True:
         block = "\n".join(head + samples) + "\n\n"
-        if len(block.encode("utf-8", "replace")) <= BATCH_BYTES:
+        if byte_size(block) <= BATCH_BYTES:
             return block
         # a batch holds whole groups, so a large group gives fewer samples, and then fewer lines of its one sample
         if len(samples) > 1:
@@ -1420,7 +1425,7 @@ def grouped(events, unverified):
         for event in members:
             event["group"] = group["id"]
         block = group_block(group, members, unverified)
-        length = len(block.encode("utf-8", "replace"))
+        length = byte_size(block)
         if not batches or size + length > BATCH_BYTES:
             batches.append([])
             size = 0

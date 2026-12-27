@@ -16,12 +16,6 @@ class TextCase(PostmortemCase):
         self.memory = os.path.join(os.path.dirname(self.state_folder), "memory")
         self.write(os.path.join(self.main, "docs", "real.md"), "real\n")
 
-    def track(self, relative, content, repo=None):
-        repo = repo or self.main
-        path = self.write(os.path.join(repo, relative), content)
-        self.git(repo, "add", "-f", relative)
-        return path
-
     def dead(self, data):
         """{path of the text: [its dead targets]}"""
         return {event["text"]: [item["target"] for item in event["targets"]] for event in data["events"] if event["event"] == "dead-link"}

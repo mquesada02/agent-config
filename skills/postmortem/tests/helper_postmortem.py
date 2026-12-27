@@ -140,6 +140,12 @@ class PostmortemCase(unittest.TestCase):
         self.git(self.main, "worktree", "add", "-q", "-b", "feat/linked", self.linked)
         self.count = 0
 
+    def track(self, relative, content="tracked\n", repo=None):
+        repo = repo or self.main
+        path = self.write(os.path.join(repo, relative), content)
+        self.git(repo, "add", "-f", relative)
+        return path
+
     def folder(self, *parts):
         path = os.path.join(self.root, *parts)
         os.makedirs(path, exist_ok=True)

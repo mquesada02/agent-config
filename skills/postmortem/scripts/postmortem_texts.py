@@ -4,7 +4,7 @@ dead-link scan and the text batches. `postmortem.py` imports this module and giv
 import os
 import stat
 
-from postmortem_events import BATCH_BYTES, redact, within
+from postmortem_events import BATCH_BYTES, byte_size, redact, within
 from postmortem_links import dead_targets, markdown_parser, missing, script_names
 
 MARKDOWN = (".md", ".markdown")
@@ -48,18 +48,18 @@ class Texts:
 
     def __init__(self, main, memory, config, config_repo, tracked):
         self.main, self.memory, self.config, self.config_repo, self.tracked = main, memory, config, config_repo, tracked
-        self.problems, self.unlisted, self.scan_problem = [], set(), None
+        self.problems, self.scan_problem = [], None
         self.files = {repo: self.tracked_files(repo) for repo in {main, config_repo} if repo}
 
     def tracked_files(self, repo):
         names = self.tracked(repo)
         if names is None:
             self.problems.append(f"git cannot list the files of {repo}")
-            self.unlisted.add(repo)
-        return [os.path.join(repo, name) for name in names or ()]
+            return None
+        return [os.path.join(repo, name) for name in names]
 
     def tracked_markdown(self, repo):
-        return [path for path in self.files.get(repo, ()) if path.lower().endswith(MARKDOWN) and is_file(path, self.problems)]
+        return [path for path in self.files.get(repo) or () if path.lower().endswith(MARKDOWN) and is_file(path, self.problems)]
 
     def global_rules(self):
         path = os.path.join(self.config, "CLAUDE.md")
@@ -107,9 +107,10 @@ class Texts:
         except Exception as problem:  # a package that does not load can raise any error (spec section 12, "parser of #1341")
             self.scan_problem = f"cannot load markdown_it: {problem}"
             return []
-        scripts, reasons = script_names([path for path in self.files.get(self.main, ()) if os.path.basename(path) == "package.json"])
+        tracked = self.files[self.main]
+        scripts, reasons = script_names([path for path in tracked or () if os.path.basename(path) == "package.json"])
         self.problems.extend(reasons)
-        if self.main in self.unlisted:  # the package.json files are not known
+        if tracked is None:  # the package.json files are not known
             scripts = None
         found = []
         for path in self.scanned():
@@ -171,26 +172,22 @@ def used_texts(loads, paths, main, worktrees, parents, config):
 
 # ---- the text batches ----
 
-def size(text):
-    return len(text.encode("utf-8", "replace"))
-
-
 def pieces(text, limit):
     """The text in pieces of at most `limit` bytes, cut after a line when a line fits."""
     piece, used = [], 0
     for line in text.splitlines(keepends=True):
-        while size(line) > limit:
+        while byte_size(line) > limit:
             head = line.encode("utf-8", "replace")[:limit].decode("utf-8", "ignore")
             if piece:
                 yield "".join(piece)
                 piece, used = [], 0
             yield head
             line = line[len(head):]
-        if used + size(line) > limit:
+        if used + byte_size(line) > limit:
             yield "".join(piece)
             piece, used = [], 0
         piece.append(line)
-        used += size(line)
+        used += byte_size(line)
     if piece:
         yield "".join(piece)
 
@@ -200,12 +197,12 @@ def text_batches(texts):
     batches, open_batch = [], False
     for path, content in texts:
         block = f"## {path}\n\n{content}\n\n"
-        if size(block) > BATCH_BYTES:
-            room = BATCH_BYTES - size(f"## {path} (part 999999 of 999999)\n\n\n\n")
+        if byte_size(block) > BATCH_BYTES:
+            room = BATCH_BYTES - byte_size(f"## {path} (part 999999 of 999999)\n\n\n\n")
             found = list(pieces(content, room))
             batches += [f"## {path} (part {number} of {len(found)})\n\n{piece}\n\n" for number, piece in enumerate(found, 1)]
             open_batch = False
-        elif open_batch and size(batches[-1]) + size(block) <= BATCH_BYTES:
+        elif open_batch and byte_size(batches[-1]) + byte_size(block) <= BATCH_BYTES:
             batches[-1] += block
         else:
             batches.append(block)

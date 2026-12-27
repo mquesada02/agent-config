@@ -39,7 +39,7 @@ def read_answer(path):
         place = f"{wrong}: problem {number}"
         need(isinstance(problem, dict) and set(problem) <= KEYS, f"{place} is no object with the keys of a problem")
         need(isinstance(problem.get("target"), str) and problem["target"].strip(), f"{place} has no target")
-        need(problem.get("kind") in list(KINDS), f"{place} has an unknown kind")
+        need(problem.get("kind") in KINDS, f"{place} has an unknown kind")
         need(all(isinstance(problem.get(key), str) and problem[key].strip() for key in TEXT_KEYS), f"{place} lacks a text")
         for key in LIST_KEYS:
             value = problem.get(key, [] if key in ("groups", "texts") else None)

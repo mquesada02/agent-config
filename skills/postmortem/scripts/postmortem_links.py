@@ -11,7 +11,7 @@ import shlex
 import shutil
 import urllib.parse
 
-from postmortem_events import lines_outside_heredocs, redact, shell_reader
+from postmortem_events import QUOTED, lines_outside_heredocs, redact, shell_reader
 
 # Keywords and builtins of bash: `compgen -k` and `compgen -b`.
 SHELL_WORDS = frozenset("""
@@ -37,9 +37,9 @@ PLACE_SUFFIX = re.compile(r"(::?[\w\[\],-]+|#[\w-]*)+$")  # `file.py:12`, `:3,5`
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
 # An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know. One on
 # one line is masked; so the mask never takes the end line of a heredoc.
-ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\[^\n]|[^'\\\n])*'""", re.DOTALL)
+ANSI_C = re.compile(rf"(?P<kept>{QUOTED.pattern}|(?<![^\s;&|()])#[^\n]*)|" + r"""\$'(?:\\[^\n]|[^'\\\n])*'""", re.DOTALL)
 # An escape or a quoted word stays. A comment starts only where a word starts.
-COMMENT = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*")|(?<![^\s;&|()])#.*""")
+COMMENT = re.compile(rf"(?P<kept>{QUOTED.pattern})|(?<![^\s;&|()])#.*")
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 
@@ -318,8 +318,7 @@ def markdown_targets(parser, text, folder, bases, scripts):
             for index, target in shell_targets(token.content, bases, scripts):
                 yield token.map[0] + 1 + index, target
     # a reference definition gives no token, used or not
-    for reference in (*env.get("references", {}).items(), *((entry["label"], entry) for entry in env.get("duplicate_refs", ()))):
-        label, definition = reference
+    for label, definition in (*env.get("references", {}).items(), *((entry["label"], entry) for entry in env.get("duplicate_refs", ()))):
         if not label.startswith("^") and dead_link(definition["href"], folder):  # `[^1]: text` is a footnote
             yield definition["map"][0], definition["href"]
 
@@ -336,6 +335,8 @@ def dead_targets(text, folder, root, scripts, parser):
 
 def masked_targets(text, found):
     """The findings with what `redact` hides in the whole text hidden too: a rule can need more than one line (spec 7.3)."""
+    if not found:
+        return []
     kept = {line.strip() for line in redact(text).split("\n")}
     result = []
     for target, number, line in found:

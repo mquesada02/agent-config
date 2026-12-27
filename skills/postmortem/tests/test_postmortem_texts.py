@@ -15,12 +15,6 @@ class UsedCase(PostmortemCase):
         self.user_skill = self.write(os.path.join(self.config, "skills", "u", "SKILL.md"), "user skill\n")
         self.repo_skill = self.write(os.path.join(self.main, ".claude", "skills", "r", "SKILL.md"), "repo skill\n")
 
-    def track(self, relative, content="tracked\n", repo=None):
-        repo = repo or self.main
-        path = self.write(os.path.join(repo, relative), content)
-        self.git(repo, "add", "-f", relative)
-        return path
-
     def rows(self, *rows, cwd=None):
         rows = [typed(0, "start", cwd=cwd or self.main), *rows]
         self.session("s1", rows)
