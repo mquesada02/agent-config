@@ -190,7 +190,7 @@ class CommandVariantTest(VariantCase):
             names += [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
         self.assertTrue(names)
         # spec 1.3: the one package is `markdown_it`, and only the dead-link scan uses it
-        self.assertEqual([name for name in names if name.split(".")[0] not in sys.stdlib_module_names | own], ["markdown_it"])
+        self.assertEqual(sorted({name.split(".")[0] for name in names} - sys.stdlib_module_names - own), ["markdown_it"])
 
     def test_the_test_runner_and_the_readme_name_the_new_folders(self):
         with open(os.path.join(ROOT, "scripts", "run-tests.py")) as handle:

@@ -168,6 +168,15 @@ class LinkTest(TextCase):
         self.assertEqual(lines, {"gone-1.md": 4, "docs/gone.sh": 5, "gone-2.md": 8, "gone-3.md": 9})
 
 
+    def test_the_line_of_a_target_that_the_text_writes_in_another_form(self):
+        self.track("notes.md", "one `a\nb` two [x](docs/no\\_1.md)\nthree [long\ntext](docs/no&amp;2.md) `docs/My\nGone.md`\n\n"
+                               "# `c` [y](docs/no\\_3.md)\n\n![i `docs/gone\\.sh`\n](docs/no\\_4.png)\n")
+        lines = {item["target"]: item["line"] for event in self.collect()["events"] if event["event"] == "dead-link"
+                 for item in event["targets"]}
+        self.assertEqual(lines, {"docs/no_1.md": 2, "docs/no&2.md": 4, "docs/My Gone.md": 4, "docs/no_3.md": 7, "docs/gone\\.sh": 9,
+                                 "docs/no_4.png": 10})
+
+
 class SpanTest(TextCase):
     def test_an_absolute_path_and_a_home_path(self):
         content = f"`{self.root}/gone.txt` `~/gone.txt` `{self.main}/docs/real.md` `~/here.txt`"

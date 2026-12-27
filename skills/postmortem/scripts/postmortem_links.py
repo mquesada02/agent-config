@@ -225,31 +225,53 @@ def span_targets(content, bases, scripts):
     yield from dead_scripts(content, scripts)
 
 
+def placed(rule):
+    """The inline rule of the parser, which also notes the source lines of its tokens, counted in their block: the first line, the
+    line of the target of a link, and the last line. The parser gives no position to an inline token."""
+    def noted(state, silent):
+        start, count = state.pos, len(state.tokens)
+        found = rule(state, silent)
+        if found and not silent:
+            target = start
+            label = start + 1 if state.src[start] == "!" else start
+            if state.src[label] == "[":
+                end = state.md.helpers.parseLinkLabel(state, label)
+                if state.src[end + 1:end + 2] == "(":  # the line of the target, not of the text of the link
+                    target = end + 2
+                    while state.src[target:target + 1] in (" ", "\n"):
+                        target += 1
+            for token in state.tokens[count:]:
+                token.meta.setdefault("lines", tuple(state.src.count("\n", 0, place) for place in (start, target, state.pos)))
+        return found
+    return noted
+
+
 def markdown_parser():
     """The CommonMark parser (spec 1.3). It is loaded here only: no other part of the script needs the package."""
     from markdown_it import MarkdownIt
+    from markdown_it.rules_inline import autolink, backtick, image, link
     parser = MarkdownIt("commonmark")
     parser.normalizeLink = lambda url: url  # a target keeps the form of the text, as a file name on the disk does
+    for name, rule in (("autolink", autolink), ("backticks", backtick), ("image", image), ("link", link)):
+        parser.inline.ruler.at(name, placed(rule))
     return parser
 
 
 def inline_targets(tokens, folder, bases, scripts):
-    """(line breaks before it, target) of each dead target of the inline tokens of one block."""
-    breaks = 0
+    """(first line, last line, target) of each dead target of the inline tokens of one block. A link has one line: that of its target.
+    A code span can cross lines."""
     for token in tokens:
-        if token.type in ("softbreak", "hardbreak"):
-            breaks += 1
-        elif token.type == "html_inline":
-            breaks += token.content.count("\n")
-        elif token.type == "code_inline":
+        if token.type == "code_inline":
+            first, _, last = token.meta["lines"]
             for target in span_targets(token.content, bases, scripts):
-                yield breaks, target
+                yield first, last, target
         elif token.type in ("link_open", "image"):
+            start, line, _ = token.meta["lines"]
             target = token.attrGet("href" if token.type == "link_open" else "src")
             if dead_link(target, folder):
-                yield breaks, target
-            for inner, found in inline_targets(token.children or [], folder, bases, scripts):  # the text of an image
-                yield breaks + inner, found
+                yield line, line, target
+            for first, last, found in inline_targets(token.children or [], folder, bases, scripts):  # the text of an image
+                yield start + first, start + last, found
 
 
 def shell_targets(body, bases, scripts):
@@ -269,10 +291,9 @@ def markdown_targets(parser, text, folder, bases, scripts):
     env, lines = {}, text.split("\n")
     for token in parser.parse(text, env):
         if token.type == "inline":
-            start, end = token.map
-            for breaks, target in inline_targets(token.children, folder, bases, scripts):
-                # a code span over two lines holds no break, so the line of the target is searched from there
-                yield next((n for n in range(start + breaks, end) if target in lines[n]), start + breaks), target
+            start = token.map[0]
+            for first, last, target in inline_targets(token.children, folder, bases, scripts):
+                yield next((n for n in range(start + first, start + last + 1) if target in lines[n]), start + first), target
         elif token.type == "fence" and (token.info.split() or [""])[0].lower() in LANGUAGES:
             for index, target in shell_targets(token.content, bases, scripts):
                 yield token.map[0] + 1 + index, target
