@@ -130,26 +130,25 @@ def read_text(path, problems):
         return None
 
 
+def of_main(path, main, worktrees, parents):
+    """A path in a worktree of the repo stands for the same file in the main checkout, also in a removed worktree below a known
+    worktree parent."""
+    real = os.path.realpath(path)
+    for tree in sorted((os.path.realpath(tree) for tree in worktrees[1:]), key=len, reverse=True):
+        if within(real, tree):
+            return os.path.join(main, os.path.relpath(real, tree))
+    for parent in sorted((os.path.realpath(parent) for parent in parents), key=len, reverse=True):
+        if within(real, parent) and real != parent:
+            first, _, rest = os.path.relpath(real, parent).partition(os.sep)
+            if rest and missing(os.path.join(parent, first)):
+                return os.path.join(main, rest)
+    return real
+
+
 def used_texts(loads, paths, main, worktrees, parents, config):
     """The texts of `paths` that a used row loaded. `loads` holds ("path", path), ("userSettings", name), ("projectSettings", name)
     and ("Skill", name)."""
     by_real = {os.path.realpath(path): path for path in paths}
-    trees = sorted((os.path.realpath(tree) for tree in worktrees[1:]), key=len, reverse=True)
-    parents = sorted((os.path.realpath(parent) for parent in parents), key=len, reverse=True)
-
-    def of_main(path):
-        """A path in a worktree of the repo stands for the same file in the main checkout, also in a
-        removed worktree below a known worktree parent."""
-        real = os.path.realpath(path)
-        for tree in trees:
-            if within(real, tree):
-                return os.path.join(main, os.path.relpath(real, tree))
-        for parent in parents:
-            if within(real, parent) and real != parent:
-                first, _, rest = os.path.relpath(real, parent).partition(os.sep)
-                if rest and missing(os.path.join(parent, first)):
-                    return os.path.join(main, rest)
-        return real
 
     def skill(folder, name):
         return by_real.get(os.path.realpath(os.path.join(folder, "skills", name, "SKILL.md")))
@@ -158,7 +157,7 @@ def used_texts(loads, paths, main, worktrees, parents, config):
     for source, value in loads:
         if source == "path":
             try:
-                found.add(by_real.get(os.path.realpath(of_main(value))))
+                found.add(by_real.get(os.path.realpath(of_main(value, main, worktrees, parents))))
             except ValueError:  # a text with a NUL or a lone surrogate is no path, so it names no text
                 continue
         elif source == "userSettings":

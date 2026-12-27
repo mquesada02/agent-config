@@ -144,6 +144,7 @@ class CaseTest(ProposeCase):
                                                    groups=[self.group("worker-stopped")]))
         self.assertEqual(sorted(case["type"] for case in proposal["cases"]), ["event", "statement"])
         self.assertIn("Quote: a quote of the batch", self.report)
+        self.assertEqual([case["quotes"] for case in proposal["cases"] if case["type"] == "event"], [["a quote of the batch"]])
 
     def test_only_new_cases_count_in_the_limit(self):
         self.state(proposals=[self.earlier(result="listed", statements=[{"text": self.guide, "quote": "The build uses make."}])])
@@ -278,6 +279,7 @@ class LimitTest(ProposeCase):
                 self.assertIn(f"Proposal r0-p2 is to apply, result: {outcome or 'none'}", section)
                 self.assertIn("new cases: 2", section)
                 self.assertIn(f"Open issue: {ISSUE}", section)  # F30
+                self.assertIn("- worker-stopped, not measured: session s1, transcript ", section)
                 first, second = self.stored()["proposals"]
                 self.assertEqual((len(first["cases"]), len(second["cases"]), second["text"]), (0, 2, "as accepted"))
 
@@ -298,6 +300,7 @@ class LimitTest(ProposeCase):
         proposal = next(iter(proposal.values()))
         self.assertEqual((proposal["action"], proposal["issue"], proposal["text"]), ("comment", ISSUE, "one more case"))
         self.assertIn(f"Open issue: {ISSUE}", self.section("Known problems"))
+        self.assertIn("- worker-stopped, not measured: session s1, transcript ", self.section("Known problems"))
 
     def test_rule_3_a_known_problem_with_no_new_case_has_only_the_line(self):
         self.run_of()
@@ -341,17 +344,18 @@ class LimitTest(ProposeCase):
         self.track("hooks/gate.py")
         closed = {"link": ISSUE, "state": "closed"}
         self.assertEqual(self.stopped(1, issue=closed, target="src/app.py"), {})
-        for body in (f"Came back: {ISSUE}", "Came back, see #9."):
+        for body in (f"Came back: {ISSUE}", "Came back, see #9.", "(#9)", f"{ISSUE}#issuecomment-1", "acme-org/widget-app#9"):
             with self.subTest(body=body):
                 self.setUp()
                 made = self.stopped(2, issue=closed, target="src/app.py", text=self.issue_text(body))
                 self.assertEqual([(item["action"], item["issue"]) for item in made.values()], [("new-issue", None)])
-        self.setUp()
-        self.rows(*self.stops(2))
-        self.run_of()
-        problem = self.problem(groups=[self.group("worker-stopped")], issue=closed, target="src/app.py",
-                               text=self.issue_text("See #91."))
-        self.refuses("does not link the closed issue", problem)
+        for body in ("See #91.", f"See {ISSUE}1", "See other/repo#9", "no link"):
+            with self.subTest(refused=body):
+                self.setUp()
+                self.rows(*self.stops(2))
+                self.run_of()
+                self.refuses("does not link the closed issue", self.problem(
+                    groups=[self.group("worker-stopped")], issue=closed, target="src/app.py", text=self.issue_text(body)))
 
     def test_the_closed_issue_of_an_earlier_proposal_is_linked_too(self):
         self.state(proposals=[self.earlier(issue=ISSUE)])
@@ -360,6 +364,28 @@ class LimitTest(ProposeCase):
         self.refuses("does not link the closed issue", self.problem(
             groups=[self.group("worker-stopped")], earlier=["r0-p1"], issue_states={"r0-p1": "closed"}, target="src/app.py",
             text=self.issue_text()))
+
+
+class LineTest(ProposeCase):
+    """F31: the line of a quote that only the masked text holds."""
+
+    KEY = "-----BEGIN PRIVATE KEY-----\nAAAA\nBBBB\nCCCC\n-----END PRIVATE KEY-----\n"
+
+    def line_of(self, content, quote):
+        self.setUp()
+        path = self.track("docs/secret.md", content)
+        self.run_of()
+        proposal = self.one(self.problem(kind="correction", texts=[path], quotes=[quote]))
+        return proposal["cases"][0]["line"]
+
+    def test_the_line_is_that_of_the_text(self):
+        secret = "password=hunter2hunter2"
+        for content, quote, line in ((self.KEY + "export " + secret + "\n", "export " + secret, 6),
+                                     (self.KEY + "export " + secret + "\n", "export password=***", 6),
+                                     ("first\nuse " + secret + " here\n" + self.KEY, "use password=*** here", 2),
+                                     ("a " + secret + "\n" + self.KEY + "b " + secret + " end\n", "b password=*** end", 7)):
+            with self.subTest(quote=quote, line=line):
+                self.assertEqual(self.line_of(content, quote), line)
 
 
 class OrderTest(ProposeCase):
@@ -431,6 +457,15 @@ class ActionTest(ProposeCase):
 
     def test_a_path_in_a_linked_worktree_stands_for_the_main_checkout(self):
         self.assertEqual(self.action(os.path.join(self.linked, "src", "app.py")), "new-issue")
+
+    def test_a_path_in_a_removed_worktree_stands_for_the_main_checkout(self):
+        self.assertEqual(self.action(os.path.join(self.trees, "removed", "src", "app.py")), "new-issue")
+
+    def test_a_product_repo_whose_files_git_cannot_list_is_refused(self):
+        self.run_of()
+        self.write(os.path.join(self.main, ".git", "index"), "broken")
+        self.refuses("git cannot list the files", self.problem(kind="correction", texts=[self.guide],
+                     quotes=["The build uses make."], target="src/app.py", text=self.issue_text()))
 
     def test_every_other_target_is_listed(self):
         self.write(os.path.join(self.main, "local.txt"), "untracked\n")
@@ -512,6 +547,12 @@ class FormTest(ProposeCase):
 
     def stop(self, **keys):
         return self.problem(groups=[self.group("worker-stopped")], **keys)
+
+    def test_a_blank_quote_is_refused(self):
+        for quote in ("", "  \n "):
+            with self.subTest(quote=quote):
+                self.setUp()
+                self.refuses("a quote is blank", self.stop(quotes=["some words", quote]))
 
     def test_one_group_in_two_problems_is_refused(self):
         self.refuses("one group is in two problems", self.stop(), self.stop(title="two"))
@@ -835,6 +876,15 @@ class StateTest(ProposeCase):
         self.run_of()
         self.state(private_names=[])
         self.refuses("the state file cannot be read")
+
+    def test_a_failed_first_write_leaves_no_folder(self):
+        os.rename(os.path.dirname(self.state_folder), os.path.join(self.root, "moved-away"))
+        self.run_of()
+        self.file_of([])
+        before = self.snapshot()
+        done = self.limited(10)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertEqual(self.snapshot(), before)
 
     def test_a_failed_write_leaves_the_old_state_and_no_report(self):
         path = self.state(proposals=[self.earlier(text="x" * 200_000)])

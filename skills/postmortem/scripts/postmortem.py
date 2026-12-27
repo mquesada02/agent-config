@@ -767,7 +767,7 @@ def command_propose(args):
         raise Refusal("this run is stored already, or a later one is: run collect again")
     problems = read_problems(args.problems)
     config = config_repo()
-    targets = Targets(repo.main, repo.worktrees, os.path.join(repo.project_folder(), "memory"), config_folder(), config, tracked_files)
+    targets = Targets(repo.main, repo.worktrees, run["worktree_parents"], os.path.join(repo.project_folder(), "memory"), config_folder(), config, tracked_files)
     identifier = run_id(state)
     entries, proposals, added = judge(problems, run, state["proposals"], targets,
                                       (Repo(config).pair if config else None, repo.pair), allowed_names(repo), identifier)
@@ -792,7 +792,11 @@ def store(path, state, report_path, text):
     """Writes the report and then the state file, or neither."""
     folder = os.path.dirname(path)
     content = json.dumps(state)
+    made, missing = [], folder
     try:
+        while absent(missing):
+            made.append(missing)  # the deepest first
+            missing = os.path.dirname(missing)
         os.makedirs(folder, exist_ok=True)
         os.chmod(folder, 0o700)  # spec 5.1: also a folder that is there already
         write_file(report_path, text)
@@ -802,6 +806,9 @@ def store(path, state, report_path, text):
             os.unlink(report_path)
             raise
     except OSError as problem:
+        for empty in made:  # a refusal leaves nothing written (spec 2)
+            with contextlib.suppress(OSError):
+                os.rmdir(empty)
         raise Refusal(f"the state cannot be written: {path}: {problem}")
 
 

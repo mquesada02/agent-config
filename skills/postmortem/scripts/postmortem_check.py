@@ -76,6 +76,7 @@ def read_problems(path):
     for number, problem in enumerate(problems, 1):
         place = f"the problems file is not of this form: {path}: problem {number}"
         check_form(problem, place, MERGED_KEYS)
+        need(all(quote.split() for quote in problem["quotes"]), f"{place}: a quote is blank")
         need(all(key in problem for key in ("earlier", "issue", "text", "tracker")), f"{place} lacks earlier, issue, text or tracker")
         earlier = problem["earlier"]
         need(isinstance(earlier, list) and all(isinstance(item, str) for item in earlier), f"{place}: earlier is no list of ids")

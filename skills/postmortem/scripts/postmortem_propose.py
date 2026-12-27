@@ -7,10 +7,11 @@ import re
 
 from postmortem_check import no_space
 from postmortem_events import Refusal, iso, merged, minutes_of, parse_time, redact, within
-from postmortem_texts import read_text
+from postmortem_texts import of_main, read_text
 
 CASE_LIMIT, MINUTE_LIMIT = 2, 15  # spec 8.2 rule 4
 NOT_APPLIED = (None, "failed")
+MASK = "***"  # what `redact` puts in place of a secret
 
 
 def to_apply(proposal):
@@ -23,21 +24,29 @@ def squeezed(text):
 
 
 def line_of(content, quote):
-    """The line at which `quote` starts in `content`, without regard to white space, else None."""
+    """The line at which `quote` starts in `content`, without regard to white space, else None. Where `content` does not hold the
+    quote as it is, a mask in the quote stands for the hidden text, and the shortest such place counts."""
     chars, lines = [], []
     for number, line in enumerate(content.split("\n"), 1):
         part = no_space(line)
         chars.append(part)
         lines += [number] * len(part)
-    found = "".join(chars).find(no_space(quote))
-    return None if found < 0 else lines[found]
+    text, wanted = "".join(chars), no_space(quote)
+    found = text.find(wanted)
+    if found >= 0:
+        return lines[found]
+    pieces = [re.escape(piece) for piece in wanted.split(MASK) if piece]
+    if MASK not in wanted or not pieces:
+        return None
+    places = [match.span(1) for match in re.finditer(f"(?=({'.+?'.join(pieces)}))", text)]
+    return lines[min(places, key=lambda place: place[1] - place[0])[0]] if places else None
 
 
 # ---- cases ----
 
-def event_case(event):
+def event_case(event, quotes):
     case = {"type": "event", "event": event["event"], "session": event["session"], "transcript": event["transcript"], "row": event["row"],
-            "time": event["time"], "minutes": event["minutes"]}
+            "time": event["time"], "minutes": event["minutes"], "quotes": quotes}
     if "pull_request" in event:
         case["link"] = event["pull_request"]["url"]
     details = [*event.get("evidence", ()), *event.get("findings", ())]
@@ -56,7 +65,7 @@ def statements_of(problem, contents):
             content = contents.get(path)
             if content is None:
                 continue
-            line = line_of(content[0], quote) or line_of(content[1], quote)  # as written, then as the reader saw it
+            line = line_of(content, quote)
             if line:
                 holders.append((path, line))
         if not holders and problem["groups"]:
@@ -99,6 +108,7 @@ def is_new(case, earlier, states):
 
 def cases_of(problem, events, contents):
     """(all cases, the quotes that are no statement, the minutes of the events) of a problem."""
+    statements, quotes = statements_of(problem, contents)
     cases, spans = [], {}
     for event in events:
         if event["group"] not in problem["groups"]:
@@ -107,10 +117,9 @@ def cases_of(problem, events, contents):
             cases += [{"type": "dead-link", "text": event["text"], "target": item["target"], "line": item["line"],
                        "source": item["source"], "minutes": None} for item in event["targets"]]
         else:
-            cases.append(event_case(event))
+            cases.append(event_case(event, quotes))
         for path, found in (event["spans"] or {}).items():  # one minute of one transcript counts once (spec 6.8)
             spans.setdefault(path, []).extend((parse_time(start), parse_time(end)) for start, end in found)
-    statements, quotes = statements_of(problem, contents)
     minutes = round(sum(minutes_of(merged(found)) for found in spans.values()), 4)
     return cases + statements, quotes, minutes
 
@@ -120,17 +129,15 @@ def cases_of(problem, events, contents):
 class Targets:
     """Which file belongs to which target (spec 10.1 to 10.4). `config_repo` is the config folder when it is a config repo, else None."""
 
-    def __init__(self, main, worktrees, memory, config, config_repo, tracked):
+    def __init__(self, main, worktrees, parents, memory, config, config_repo, tracked):
         self.main, self.memory, self.config, self.config_repo, self.tracked = main, os.path.realpath(memory), config, config_repo, tracked
-        self.linked = [os.path.realpath(tree) for tree in worktrees[1:]]
+        self.worktrees, self.parents = worktrees, parents
 
     def path(self, written):
-        """The full path that `written` names: from the repo root, and a path in a linked worktree stands for the main checkout."""
+        """The full path that `written` names: from the repo root, and a path in a worktree stands for the main checkout."""
         full = os.path.join(self.main, os.path.expanduser(written))
-        for tree in sorted(self.linked, key=len, reverse=True):
-            if within(full, tree):
-                return os.path.join(self.main, os.path.relpath(os.path.realpath(full), tree))
-        return full
+        mapped = of_main(full, self.main, self.worktrees, self.parents)
+        return full if mapped == os.path.realpath(full) else mapped
 
     def in_memory(self, full):
         """True when the resolved file is inside the `memory/` folder."""
@@ -250,8 +257,12 @@ def closed_issue(problem, earlier, states):
 
 
 def links(body, link):
-    number = re.search(r"\d+$", link.rstrip("/"))
-    return link in body or bool(number and re.search(rf"#{number.group()}(?!\d)", body))
+    """True when `body` holds the link, or for an issue on GitHub `#<number>` or `<owner>/<repo>#<number>` of its repo."""
+    link = link.rstrip("/")
+    if re.search(rf"{re.escape(link)}(?![\w-])", body):
+        return True
+    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", link)
+    return bool(found and re.search(rf"(?<![\w./-])(?:{re.escape(found.group(1))})?#{found.group(2)}(?!\w)", body, re.IGNORECASE))
 
 
 def check_problems(problems, run, proposals):
@@ -283,7 +294,7 @@ def judge(problems, run, proposals, targets, pairs, allowed, run_id):
     contents, unreadable = {}, []
     for path in dict.fromkeys(path for problem in problems for path in problem["texts"]):
         content = read_text(path, unreadable)
-        contents[path] = None if content is None else (content, redact(content))
+        contents[path] = content
 
     entries = []
     for number, problem in enumerate(problems, 1):
