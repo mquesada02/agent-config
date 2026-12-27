@@ -1,0 +1,860 @@
+"""Tests of the command `propose` (spec #1330, 5.2 to 5.9, 6.8, 7.11 to 7.13, 8, 9.1, 9.2, 10.1 to 10.5, and the rows F17, F22,
+F30 and F31 of section 12)."""
+import glob
+import json
+import os
+import resource
+import stat
+import subprocess
+import sys
+import unittest
+
+from helper_postmortem import FIELDS, SCRIPT, PostmortemCase, ago, at, bash, denied, date_ago, result, say, typed, use
+
+CONFIG_ORIGIN = "https://github.com/cfg-owner/cfg-tools.git"
+CONFIG_ISSUE = "https://github.com/cfg-owner/cfg-tools/issues/5"
+ISSUE = "https://github.com/acme-org/widget-app/issues/9"
+
+
+class ProposeCase(PostmortemCase):
+    def setUp(self):
+        super().setUp()
+        self.memory = os.path.join(os.path.dirname(self.state_folder), "memory")
+        self.note = self.write(os.path.join(self.memory, "note.md"), "first line\n")
+        self.guide = self.track("docs/guide.md", "# Guide\n\nThe build uses make.\nThe tests use tox.\nThe docs use sphinx.\n")
+        self.track("src/app.py")
+
+    def rows(self, *rows, session="s1"):
+        return self.session(session, [typed(0, "start", origin="peer", cwd=self.main), *rows])
+
+    def denial(self, command, start=10, end=20, call="c1"):
+        """One `call-denied` event of `end` - `start` seconds."""
+        return [bash(start, call, command), denied(start, call, "permission-mode"), say(end, "reply to " + command, id="m" + call)]
+
+    def stops(self, count, command="orca orchestration worker-stop --dispatch d1"):
+        """`count` events with no measured time, in one group."""
+        rows = []
+        for number in range(count):
+            rows += [bash(100 + number * 2, f"w{number}", command), result(101 + number * 2, f"w{number}")]
+        return rows
+
+    def run_of(self, **options):
+        out = self.out_folder()
+        since = [] if self.marked() else ["--since", date_ago(30)]
+        done = self.script("collect", "--repo", options.get("repo", self.main), "--out", out, *since)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.out = out
+        with open(os.path.join(out, "run.json")) as handle:
+            self.run_data = json.load(handle)
+        return self.run_data
+
+    def marked(self):
+        path = os.path.join(self.state_folder, "state.json")
+        return os.path.exists(path) and self.stored()["marker"] is not None
+
+    def group(self, kind, part=""):
+        found = [group["id"] for group in self.run_data["groups"] if group["event"] == kind and part in group["label"]]
+        self.assertEqual(len(found), 1, self.run_data["groups"])
+        return found[0]
+
+    def problem(self, title="a problem", **keys):
+        data = {"kind": "failure", "title": title, "cause": "the cause", "groups": [], "texts": [], "quotes": ["some quoted words"],
+                "target": "Orca", "change": "change it", "contradicts": [], "earlier": [], "issue": None, "tracker": True,
+                "text": "do this"}
+        return {**data, **keys}
+
+    def issue_text(self, body="The change."):
+        return {"title": "fix the gate", "body": body}
+
+    def file_of(self, problems):
+        return self.write(os.path.join(self.root, "problems.json"), problems if isinstance(problems, str) else json.dumps(problems))
+
+    def propose(self, *problems, repo=None):
+        done = self.script("propose", "--repo", repo or self.main, "--out", self.out, "--problems", self.file_of(list(problems)))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.answered = json.loads(done.stdout)
+        with open(self.answered["report"]) as handle:
+            self.report = handle.read()
+        return {item["id"]: item for item in self.stored(os.path.dirname(self.answered["report"]))["proposals"] if item.get("run") == self.answered["run"]}
+
+    def one(self, *problems):
+        made = self.propose(*problems)
+        self.assertEqual(len(made), 1, self.report)
+        return next(iter(made.values()))
+
+    def refuses(self, reason, *problems, content=None):
+        path = self.file_of(content if content is not None else list(problems))
+        before = self.snapshot()
+        done = self.script("propose", "--repo", self.main, "--out", self.out, "--problems", path)
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertEqual(done.stdout, "")
+        self.assertIn(reason, done.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def stored(self, folder=None):
+        with open(os.path.join(folder or self.state_folder, "state.json")) as handle:
+            return json.load(handle)
+
+    def section(self, heading):
+        return self.report.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    def earlier(self, identifier="r0-p1", **keys):
+        return {"id": identifier, "run": "r0", "kind": "failure", "title": "old", "cause": "old", "cases": [], "minutes": 0,
+                "statements": [], "dead_targets": [], "target": "Orca", "action": "list", "issue": None, "text": "old text",
+                "answer": "accept", "answered": "2026-01-02T03:04:05.000Z", "note": None, "result": "applied", "link": None, **keys}
+
+
+class CaseTest(ProposeCase):
+    """8.1."""
+
+    def test_each_event_is_one_case(self):
+        self.rows(*self.stops(3))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")]))
+        self.assertEqual(len(proposal["cases"]), 3)
+        self.assertEqual({case["event"] for case in proposal["cases"]}, {"worker-stopped"})
+        self.assertIn("new cases: 3", self.section("Problems"))
+
+    def test_a_dead_link_event_has_one_case_per_dead_target(self):
+        path = self.track("notes.md", "[a](gone-a.md) and [b](gone-b.md)\n")
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("dead-link")], kind="stale"))
+        self.assertEqual(proposal["dead_targets"], [{"text": path, "target": "gone-a.md"}, {"text": path, "target": "gone-b.md"}])
+        self.assertEqual(len(proposal["cases"]), 2)
+
+    def statement_problem(self, *quotes, **keys):
+        return self.problem(kind="stale", texts=[self.guide], quotes=list(quotes), **keys)
+
+    def test_each_wrong_statement_is_one_case_with_its_line(self):
+        self.run_of()
+        proposal = self.one(self.statement_problem("The build uses make.", "The tests use tox."))
+        self.assertEqual([item["quote"] for item in proposal["statements"]], ["The build uses make.", "The tests use tox."])
+        self.assertIn(f"The tests use tox. ({self.guide}, line 4)", self.report)  # F31
+
+    def test_two_statements_are_the_same_when_one_quote_holds_the_other(self):
+        self.run_of()
+        made = self.propose(self.statement_problem("The build uses make.", "The   build uses\nmake.", "build uses make"))
+        self.assertEqual(made, {})
+        self.assertIn("new cases: 1", self.report)
+
+    def test_a_problem_with_events_and_statements_has_both(self):
+        self.rows(*self.stops(1))
+        self.run_of()
+        proposal = self.one(self.statement_problem("The build uses make.", "a quote of the batch",
+                                                   groups=[self.group("worker-stopped")]))
+        self.assertEqual(sorted(case["type"] for case in proposal["cases"]), ["event", "statement"])
+        self.assertIn("Quote: a quote of the batch", self.report)
+
+    def test_only_new_cases_count_in_the_limit(self):
+        self.state(proposals=[self.earlier(result="listed", statements=[{"text": self.guide, "quote": "The build uses make."}])])
+        self.run_of()
+        self.assertEqual(self.propose(self.statement_problem("The build uses make.", "The tests use tox.")), {})
+        self.assertIn("new cases: 1", self.section("Problems"))
+        self.assertNotIn("The build uses make.", self.section("Problems"))
+
+    def test_an_event_is_new_also_when_an_earlier_proposal_is_rejected_or_listed(self):
+        self.state(proposals=[self.earlier(result="listed")])
+        self.rows(*self.stops(2))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")], earlier=["r0-p1"]))
+        self.assertEqual(len(proposal["cases"]), 2)
+
+
+class HeldTest(ProposeCase):
+    """8.1: when a dead target or a statement of an earlier proposal is no new case. The earlier proposal is not named by the problem,
+    so only rule 4 applies."""
+
+    QUOTE = "The build uses make."
+    STATES = (  # (keys of the earlier proposal, state of its issue, is it a new case)
+        ({"answer": "reject", "result": None}, None, False),
+        ({"answer": "accept", "result": None}, None, False),
+        ({"answer": "accept", "result": "failed"}, None, False),
+        ({"result": "listed"}, None, False),
+        ({"result": "listed", "issue": ISSUE}, "closed", False),
+        ({"result": "applied", "issue": ISSUE}, "open", False),
+        ({"result": "applied", "issue": ISSUE}, "unknown", False),
+        ({"result": "applied", "issue": ISSUE}, None, False),
+        ({"result": "applied", "issue": ISSUE}, "closed", True),
+        ({"result": "applied", "action": "edit-memory"}, None, True),
+    )
+
+    def run_states(self, held, problem):
+        for keys, issue_state, new in self.STATES:
+            with self.subTest(keys=keys, issue=issue_state):
+                self.setUp()
+                self.state(proposals=[self.earlier(**{**keys, **held()})])
+                made = problem(issue_state)
+                self.assertIn(f"new cases: {1 if new else 0}", self.report)
+                self.assertEqual(len(made), 1 if new else 0)
+
+    def states_of(self, issue_state):
+        """A second problem names the earlier proposal, so the state of its issue is in the problems file."""
+        if issue_state is None:
+            return []
+        return [self.problem("other", quotes=["q of the batch"], texts=[self.memory_text()], earlier=["r0-p1"],
+                             issue_states={"r0-p1": issue_state})]
+
+    def memory_text(self):
+        return self.note
+
+    def test_a_statement(self):
+        def problem(issue_state):
+            self.run_of()
+            others = self.states_of(issue_state)
+            made = self.propose(self.problem(kind="correction", texts=[self.guide], quotes=[self.QUOTE]), *others)
+            return {key: value for key, value in made.items() if value["title"] == "a problem"}
+        self.run_states(lambda: {"statements": [{"text": self.guide, "quote": "build uses make"}]}, problem)
+
+    def test_a_dead_target(self):
+        def problem(issue_state):
+            path = self.track("notes.md", "[a](gone-a.md)\n")
+            self.run_of()
+            others = self.states_of(issue_state)
+            made = self.propose(self.problem(kind="correction", groups=[self.group("dead-link")]), *others)
+            self.assertIn(path, self.run_data["texts_in_scope"])
+            return {key: value for key, value in made.items() if value["title"] == "a problem"}
+        self.run_states(lambda: {"dead_targets": [{"text": os.path.join(self.main, "notes.md"), "target": "gone-a.md"}]}, problem)
+
+    def test_the_same_quote_of_another_text_is_new(self):
+        self.state(proposals=[self.earlier(answer="reject", statements=[{"text": "/other.md", "quote": self.QUOTE}])])
+        self.run_of()
+        self.assertEqual(len(self.propose(self.problem(kind="correction", texts=[self.guide], quotes=[self.QUOTE]))), 1)
+
+
+class LimitTest(ProposeCase):
+    """8.2: the five rules in their order."""
+
+    def stopped(self, count=2, **keys):
+        self.rows(*self.stops(count))
+        self.run_of()
+        return self.propose(self.problem(groups=[self.group("worker-stopped")], **keys))
+
+    def test_two_cases_give_a_proposal_and_one_does_not(self):
+        self.assertEqual(len(self.stopped(2)), 1)
+        self.setUp()
+        self.assertEqual(self.stopped(1), {})
+        self.assertIn("No proposal", self.section("Problems"))
+
+    def test_fifteen_minutes_give_a_proposal_and_fourteen_do_not(self):
+        for minutes, count in ((15, 1), (14, 0)):
+            with self.subTest(minutes=minutes):
+                self.setUp()
+                self.rows(*self.denial("alpha", 10, 10 + minutes * 60))
+                self.run_of()
+                made = self.propose(self.problem(groups=[self.group("call-denied")]))
+                self.assertEqual(len(made), count, self.report)
+                self.assertIn(f"minutes: {minutes}\n", self.report)
+
+    def test_a_correction_with_one_case_gives_a_proposal(self):
+        self.assertEqual(len(self.stopped(1, kind="correction")), 1)
+
+    def test_a_correction_with_no_new_case_gives_none(self):
+        self.state(proposals=[self.earlier(result="listed", statements=[{"text": self.guide, "quote": "The build uses make."}])])
+        self.run_of()
+        self.assertEqual(self.propose(self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."])), {})
+
+    def test_rule_1_a_rejected_proposal_gives_none_and_takes_the_new_cases(self):
+        older = self.earlier("r0-p1", answer="reject", result=None, answered="2026-01-01T00:00:00.000Z")
+        newer = self.earlier("r0-p2", answer="reject", result=None, answered="2026-02-02T00:00:00.000Z", cases=[{"type": "event"}],
+                             text="keep me", issue=ISSUE)
+        self.state(proposals=[older, newer, self.earlier("r0-p3", result=None, issue=ISSUE)])
+        made = self.stopped(2, earlier=["r0-p2", "r0-p1", "r0-p3"], issue_states={"r0-p2": "open", "r0-p3": "open"})
+        self.assertEqual(made, {})
+        section = self.section("Rejected problems")
+        self.assertIn("Rejected on 2026-02-02T00:00:00.000Z", section)
+        self.assertIn("new cases: 2", section)
+        self.assertIn(f"Open issue: {ISSUE}", section)
+        self.assertIn("worker-stopped", section)
+        first, second, third = self.stored()["proposals"]
+        self.assertEqual((len(first["cases"]), len(second["cases"]), len(third["cases"]), second["text"]), (0, 3, 0, "keep me"))
+
+    def test_rule_2_a_proposal_to_apply_gives_none_and_takes_the_new_cases(self):
+        for outcome in (None, "failed"):
+            with self.subTest(result=outcome):
+                self.setUp()
+                self.state(proposals=[self.earlier("r0-p1", result=outcome), self.earlier("r0-p2", result=outcome, text="as accepted")])
+                self.assertEqual(self.stopped(2, earlier=["r0-p1", "r0-p2"], issue={"link": ISSUE, "state": "open"}), {})
+                section = self.section("Problems with a proposal to apply")
+                self.assertIn(f"Proposal r0-p2 is to apply, result: {outcome or 'none'}", section)
+                self.assertIn("new cases: 2", section)
+                self.assertIn(f"Open issue: {ISSUE}", section)  # F30
+                first, second = self.stored()["proposals"]
+                self.assertEqual((len(first["cases"]), len(second["cases"]), second["text"]), (0, 2, "as accepted"))
+
+    def test_rule_1_stands_before_rule_2(self):
+        self.state(proposals=[self.earlier("r0-p1", answer="reject", result=None), self.earlier("r0-p2", result=None)])
+        self.assertEqual(self.stopped(2, earlier=["r0-p1", "r0-p2"]), {})
+        self.assertIn("new cases: 2", self.section("Rejected problems"))
+        self.assertEqual([len(item["cases"]) for item in self.stored()["proposals"]], [2, 0])
+
+    def test_a_rejected_problem_with_no_new_case_is_in_the_report_with_0(self):
+        self.state(proposals=[self.earlier(answer="reject", statements=[{"text": self.guide, "quote": "The build uses make."}])])
+        self.run_of()
+        self.propose(self.problem(texts=[self.guide], quotes=["The build uses make."], earlier=["r0-p1"]))
+        self.assertIn("new cases: 0", self.section("Rejected problems"))
+
+    def test_rule_3_a_known_problem_gets_a_comment_with_one_case(self):
+        proposal = self.stopped(1, issue={"link": ISSUE, "state": "open"}, text="one more case")
+        proposal = next(iter(proposal.values()))
+        self.assertEqual((proposal["action"], proposal["issue"], proposal["text"]), ("comment", ISSUE, "one more case"))
+        self.assertIn(f"Open issue: {ISSUE}", self.section("Known problems"))
+
+    def test_rule_3_a_known_problem_with_no_new_case_has_only_the_line(self):
+        self.run_of()
+        self.assertEqual(self.propose(self.statement_of_nothing(issue={"link": ISSUE, "state": "open"})), {})
+        self.assertIn(f"Open issue: {ISSUE}", self.section("Known problems"))
+        self.assertIn("new cases: 0", self.section("Known problems"))
+
+    def statement_of_nothing(self, **keys):
+        self.state(proposals=[self.earlier(result="listed", statements=[{"text": self.guide, "quote": "The build uses make."}])])
+        return self.problem(texts=[self.guide], quotes=["The build uses make."], **keys)
+
+    def test_rule_3_takes_the_open_issue_of_the_newest_earlier_proposal(self):
+        others = [self.earlier("r0-p1", issue=ISSUE), self.earlier("r0-p2", issue=ISSUE + "1"), self.earlier("r0-p3", issue=ISSUE + "2"),
+                  self.earlier("r0-p4")]
+        for state, link in (("open", ISSUE + "1"), ("unknown", ISSUE + "1"), ("closed", ISSUE)):
+            for match in (None, "unknown", {"link": CONFIG_ISSUE, "state": "closed"}):  # CM45
+                with self.subTest(state=state, match=match):
+                    self.setUp()
+                    self.state(proposals=others)
+                    states = {"r0-p1": "open", "r0-p2": state, "r0-p3": "closed"}
+                    made = self.stopped(1, earlier=["r0-p1", "r0-p2", "r0-p3", "r0-p4"], issue_states=states, issue=match)
+                    self.assertEqual([item["issue"] for item in made.values()], [link])
+
+    def test_rule_3_prefers_the_open_match(self):
+        self.state(proposals=[self.earlier(issue=ISSUE)])
+        made = self.stopped(1, earlier=["r0-p1"], issue_states={"r0-p1": "open"}, issue={"link": ISSUE + "7", "state": "open"})
+        self.assertEqual([item["issue"] for item in made.values()], [ISSUE + "7"])
+
+    def test_an_unknown_issue_state_is_named_in_the_report(self):
+        self.state(proposals=[self.earlier(issue=ISSUE)])
+        self.stopped(1, earlier=["r0-p1"], issue_states={"r0-p1": "unknown"})
+        self.assertIn(ISSUE, self.section("Issues with an unknown state"))
+
+    def test_a_failed_search_leaves_the_limits_and_names_the_tracker(self):  # F17, F22
+        self.assertEqual(self.stopped(1, issue="unknown"), {})
+        self.assertIn("tracker: the search for an issue failed: a problem", self.section("Sources not available"))
+        self.setUp()
+        self.assertEqual(len(self.stopped(2, issue="unknown")), 1)
+
+    def test_a_closed_issue_leaves_the_limits_and_the_new_issue_links_it(self):
+        self.track("hooks/gate.py")
+        closed = {"link": ISSUE, "state": "closed"}
+        self.assertEqual(self.stopped(1, issue=closed, target="src/app.py"), {})
+        for body in (f"Came back: {ISSUE}", "Came back, see #9."):
+            with self.subTest(body=body):
+                self.setUp()
+                made = self.stopped(2, issue=closed, target="src/app.py", text=self.issue_text(body))
+                self.assertEqual([(item["action"], item["issue"]) for item in made.values()], [("new-issue", None)])
+        self.setUp()
+        self.rows(*self.stops(2))
+        self.run_of()
+        problem = self.problem(groups=[self.group("worker-stopped")], issue=closed, target="src/app.py",
+                               text=self.issue_text("See #91."))
+        self.refuses("does not link the closed issue", problem)
+
+    def test_the_closed_issue_of_an_earlier_proposal_is_linked_too(self):
+        self.state(proposals=[self.earlier(issue=ISSUE)])
+        self.rows(*self.stops(2))
+        self.run_of()
+        self.refuses("does not link the closed issue", self.problem(
+            groups=[self.group("worker-stopped")], earlier=["r0-p1"], issue_states={"r0-p1": "closed"}, target="src/app.py",
+            text=self.issue_text()))
+
+
+class OrderTest(ProposeCase):
+    """6.8 and 8.3."""
+
+    def test_the_order_is_by_minutes_then_cases_then_title(self):
+        self.rows(*self.denial("alpha", 10, 70, "c1"), *self.denial("beta", 100, 340, "c2"), *self.stops(2, "orca orchestration "
+                  "worker-abandon --dispatch d1"), *self.denial("gamma", 400, 460, "c3"), *self.denial("delta", 500, 560, "c4"),
+                  *self.denial("delta", 600, 660, "c5"))
+        self.run_of()
+        groups = {name: self.group("call-denied", name) for name in ("alpha", "beta", "gamma", "delta")}
+        problems = [self.problem(title, groups=[groups[name]], kind="correction") for title, name in
+                    (("z one minute", "alpha"), ("four minutes", "beta"), ("b one minute", "gamma"), ("two cases", "delta"))]
+        made = self.propose(*problems)
+        self.assertEqual([item["title"] for item in made.values()], ["four minutes", "two cases", "b one minute", "z one minute"])
+        self.assertEqual(self.answered["proposals"], list(made))
+        titles = [line[4:] for line in self.section("Problems").splitlines() if line.startswith("### ")]
+        self.assertEqual(titles, ["four minutes", "two cases", "b one minute", "z one minute"])
+
+    def test_a_minute_that_two_cases_share_counts_once(self):
+        self.rows(bash(10, "c1", "alpha"), bash(10, "c2", "beta"), denied(10, "c1", "permission-mode"),
+                  denied(10, "c2", "permission-mode"), say(610, "reply", id="m9"))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("call-denied", "alpha"), self.group("call-denied", "beta")]))
+        self.assertEqual([case["minutes"] for case in proposal["cases"]], [10.0, 10.0])
+        self.assertEqual(proposal["minutes"], 10.0)
+
+
+class ActionTest(ProposeCase):
+    """5.9 and 10.2 to 10.4."""
+
+    def setUp(self):
+        super().setUp()
+        self.track(".claude/skills/own/SKILL.md", "own\n")
+
+    def config_repo(self):
+        self.init_repo(self.config, CONFIG_ORIGIN)
+        self.track("hooks/gate.py", repo=self.config)
+        self.track("CLAUDE.md", repo=self.config)
+
+    def action(self, target, **keys):
+        self.run_of()
+        keys.setdefault("text", self.issue_text())
+        proposal = self.one(self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."], target=target, **keys))
+        self.assertEqual((proposal["target"], proposal["issue"]), (target, None))
+        return proposal["action"]
+
+    def listed(self, target, **keys):
+        self.assertEqual(self.action(target, text="in plain words", **keys), "list")
+
+    def edits(self, *files):
+        return [{"file": path, "old": "first line", "new": "second line"} for path in files]
+
+    def test_a_memory_file_is_edited(self):
+        self.assertEqual(self.action(self.note, text=self.edits(self.note)), "edit-memory")
+
+    def test_a_new_memory_file_is_edited(self):
+        path = os.path.join(self.memory, "new.md")
+        self.assertEqual(self.action(path, text=[{"file": path, "old": "", "new": "a fact"}]), "edit-memory")
+
+    def test_a_tracked_file_of_the_product_repo_is_an_issue_when_it_has_a_tracker(self):
+        self.assertEqual(self.action("src/app.py"), "new-issue")
+
+    def test_a_product_file_with_no_tracker_is_listed(self):
+        self.listed("src/app.py", tracker=False)
+
+    def test_a_new_file_in_a_top_folder_with_tracked_files_is_an_issue(self):
+        self.assertEqual(self.action("src/new/other.py"), "new-issue")
+
+    def test_a_path_in_a_linked_worktree_stands_for_the_main_checkout(self):
+        self.assertEqual(self.action(os.path.join(self.linked, "src", "app.py")), "new-issue")
+
+    def test_every_other_target_is_listed(self):
+        self.write(os.path.join(self.main, "local.txt"), "untracked\n")
+        for target in ("Orca", "Claude Code", "local.txt", "new-at-the-root.md", "other/new.py", "/etc/hosts", "a\0b", "src"):
+            with self.subTest(target=target):
+                self.setUp()
+                self.write(os.path.join(self.main, "local.txt"), "untracked\n")
+                self.listed(target)
+
+    def test_a_file_of_the_config_repo_is_an_issue(self):
+        for name in ("hooks/gate.py", "CLAUDE.md", "hooks/new-hook.py"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.config_repo()
+                self.assertEqual(self.action(os.path.join(self.config, name), tracker=False), "new-issue")
+
+    def test_an_untracked_file_of_the_config_folder_is_listed(self):
+        for name in ("settings.local.json", "plugins/p/SKILL.md"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.config_repo()
+                self.write(os.path.join(self.config, name), "x")
+                self.listed(os.path.join(self.config, name))
+
+    def test_with_no_config_repo_a_config_file_is_listed(self):
+        for origin in (None, "https://gitlab.example/o/r.git"):
+            with self.subTest(origin=origin):
+                self.setUp()
+                self.init_repo(self.config, origin)
+                self.track("CLAUDE.md", repo=self.config)
+                self.listed(os.path.join(self.config, "CLAUDE.md"))
+        self.setUp()
+        self.write(os.path.join(self.config, "CLAUDE.md"), "x")
+        self.listed(os.path.join(self.config, "CLAUDE.md"))
+
+    def test_a_known_problem_is_a_comment_for_each_kind_of_target(self):  # CM42
+        for target in (None, "src/app.py", "Orca"):
+            with self.subTest(target=target):
+                self.setUp()
+                self.run_of()
+                proposal = self.one(self.problem(texts=[self.guide], quotes=["The build uses make."], target=target or self.note,
+                                                 issue={"link": ISSUE, "state": "open"}, text="one more"))
+                self.assertEqual((proposal["action"], proposal["issue"]), ("comment", ISSUE))
+
+
+class EditTest(ProposeCase):
+    """10.1."""
+
+    def edit_problem(self, file):
+        return self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."], target=self.note,
+                            text=[{"file": file, "old": "", "new": "x"}])
+
+    def test_an_edit_outside_the_memory_folder_is_refused(self):
+        outside = self.write(os.path.join(self.root, "outside.md"), "x\n")
+        link = os.path.join(self.memory, "link.md")
+        os.symlink(outside, link)
+        folder = os.path.join(self.memory, "folder")
+        os.symlink(self.folder("elsewhere"), folder)
+        self.run_of()
+        for file in (outside, link, os.path.join(folder, "new.md"), os.path.join(self.memory, "..", "x.md"), "note.md", self.memory,
+                     "src/app.py"):
+            with self.subTest(file=file):
+                self.refuses("not inside the memory/ folder", self.edit_problem(file))
+
+    def test_an_edit_path_with_the_home_sign_is_stored_as_a_full_path(self):
+        self.run_of()
+        self.env["HOME"] = self.root
+        proposal = self.one(self.edit_problem("~/" + os.path.relpath(self.note, self.root)))
+        self.assertEqual(proposal["text"][0]["file"], self.note)
+
+
+class FormTest(ProposeCase):
+    """7.11, 7.13 and the text forms of 5.8."""
+
+    def setUp(self):
+        super().setUp()
+        self.rows(*self.stops(2))
+        self.run_of()
+
+    def stop(self, **keys):
+        return self.problem(groups=[self.group("worker-stopped")], **keys)
+
+    def test_one_group_in_two_problems_is_refused(self):
+        self.refuses("one group is in two problems", self.stop(), self.stop(title="two"))
+
+    def test_an_unknown_group_text_or_earlier_proposal_is_refused(self):
+        self.refuses("unknown group id", self.problem(groups=["g99"]))
+        self.refuses("not in the list of the texts in scope", self.problem(texts=["/nowhere.md"]))
+        self.refuses("unknown earlier proposal", self.stop(earlier=["r9-p9"]))
+
+    def test_an_earlier_proposal_with_an_issue_needs_its_state(self):
+        self.state(proposals=[self.earlier(issue=ISSUE)])
+        self.refuses("no state in issue_states", self.stop(earlier=["r0-p1"]))
+
+    def test_a_problems_file_of_another_form_is_refused(self):
+        self.refuses("is not valid JSON", content="{")
+        self.refuses("no list of problems", content="{}")
+        self.refuses("is no object with the keys", self.stop(more=1))
+        for key in ("earlier", "issue", "text", "tracker"):
+            with self.subTest(missing=key):
+                problem = self.stop()
+                del problem[key]
+                self.refuses("lacks earlier, issue, text or tracker", problem)
+        for keys, reason in (({"kind": "other"}, "unknown kind"), ({"earlier": "r0-p1"}, "no list of ids"), ({"tracker": 1}, "tracker"),
+                             ({"issue": {"link": ISSUE}}, "issue is not"), ({"issue": "none"}, "issue is not"),
+                             ({"issue": {"link": ISSUE, "state": "unknown"}}, "issue is not"),
+                             ({"issue_states": {"r0-p1": "gone"}}, "issue_states"), ({"issue_states": []}, "issue_states"),
+                             ({"quotes": []}, "no quote"), ({"groups": []}, "no group and no text")):
+            with self.subTest(keys=keys):
+                self.refuses(reason, self.problem(**{"groups": [self.group("worker-stopped")], **keys}))
+
+    def test_a_text_of_another_form_than_its_action_is_refused(self):
+        memory = {"target": self.note}
+        edit = {"file": self.note, "old": "", "new": "x"}
+        cases = (({"target": "src/app.py"}, ("plain", {"title": "t"}, {"title": "t", "body": " "}, {"title": "a\nb", "body": "b"})),
+                 (memory, ("plain", [], [{**edit, "more": 1}], [{"file": self.note, "new": "x"}], [{**edit, "old": None}])),
+                 ({"target": "Orca"}, ("", [edit])),
+                 ({"issue": {"link": ISSUE, "state": "open"}}, ("", self.issue_text())))
+        for keys, texts in cases:
+            for text in texts:
+                with self.subTest(keys=keys, text=text):
+                    self.refuses("the text of", self.stop(text=text, **keys))
+
+    def test_a_run_with_no_problem_and_the_groups_that_no_problem_names(self):
+        self.assertEqual(self.propose(), {})
+        section = self.section("Groups that no problem names")
+        self.assertIn("worker-stopped", section)
+        self.assertIn("count 2, not measured", section)
+        self.assertNotIn("owner-input", section)
+
+
+class PrivateNameTest(ProposeCase):
+    """10.5."""
+
+    def setUp(self):
+        super().setUp()
+        self.init_repo(self.config, CONFIG_ORIGIN)
+        self.track("hooks/gate.py", repo=self.config)
+
+    def config_problem(self, body, **keys):
+        keys.setdefault("text", self.issue_text(body))
+        return self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."],
+                            target=os.path.join(self.config, "hooks", "gate.py"), **keys)
+
+    def test_each_kind_of_private_name_is_refused_in_another_letter_case(self):
+        pull = {"number": 3, "title": "t", "headRefName": "feat/closed-branch", "closedAt": ago(1), "mergedAt": None,
+                "url": "https://github.com/acme-org/widget-app/pull/3", "isCrossRepository": False}
+        self.write(os.path.join(self.root, "pulls.json"), json.dumps([pull]))
+        self.write(os.path.join(self.root, "bin", "gh"), f"#!/bin/sh\ncat {self.root}/pulls.json\n")
+        self.session("Secret-Session", [typed(0, "go", origin="peer", cwd=self.main, gitBranch="feat/used-branch")])
+        self.run_of()
+        names = ("widget-app", "acme-org", "feat/used-branch", "feat/linked", "feat-linked", "widget-main", "secret-session", self.home,
+                 "fakeuser", ORIGIN_URL, "feat/closed-branch")
+        for name in names:
+            with self.subTest(name=name):
+                self.refuses("holds a private name", self.config_problem(f"see {name.upper()} here"))
+        self.refuses("holds a private name", self.config_problem("fine", text={"title": "in Acme-Org", "body": "b"}))
+
+    def test_a_name_inside_a_word_is_refused(self):  # CM38
+        self.run_of()
+        self.refuses("holds a private name", self.config_problem("the fakeusers file"))
+
+    def test_the_allowed_names_pass(self):
+        self.session("s2", [typed(0, "go", origin="peer", cwd=self.main, gitBranch="HEAD")])
+        self.run_of()
+        body = "main, master, develop, HEAD and config"
+        self.assertEqual(self.one(self.config_problem(body))["action"], "new-issue")
+
+    def test_a_private_name_inside_an_allowed_name_passes_only_there(self):
+        self.session("ai", [typed(0, "go", origin="peer", cwd=self.main)])
+        self.run_of()
+        self.assertEqual(len(self.propose(self.config_problem("on main."))), 1)
+        self.setUp()
+        self.session("ai", [typed(0, "go", origin="peer", cwd=self.main)])
+        self.run_of()
+        self.refuses("holds a private name", self.config_problem("main-ai"))
+
+    def test_a_repo_of_the_run_with_the_origin_of_the_config_repo_is_checked(self):
+        self.git(self.main, "remote", "set-url", "origin", CONFIG_ORIGIN)
+        self.run_of()
+        self.refuses("holds a private name", {**self.config_problem("by fakeuser"), "target": "src/app.py"})
+
+    def test_a_comment_on_an_issue_of_the_config_repo_is_checked(self):
+        self.run_of()
+        problem = self.config_problem("x", issue={"link": CONFIG_ISSUE, "state": "open"})
+        self.refuses("holds a private name", {**problem, "text": "seen by fakeuser"})
+
+    def test_a_comment_on_a_product_issue_and_a_product_issue_are_not_checked(self):
+        self.run_of()
+        problem = self.config_problem("x", issue={"link": ISSUE, "state": "open"})
+        self.assertEqual(self.one({**problem, "text": "seen by fakeuser"})["action"], "comment")
+        self.setUp()
+        self.run_of()
+        proposal = self.one({**self.config_problem("by fakeuser"), "target": "src/app.py"})
+        self.assertEqual(proposal["action"], "new-issue")
+
+    def test_a_run_on_the_config_repo_allows_its_name_owner_and_tracked_paths(self):
+        self.track("docs/a.md", "The docs use sphinx.\n", repo=self.config)
+        self.session("s9", [typed(0, "go", origin="peer", cwd=self.config, gitBranch="hooks/gate.py")])
+        out = self.out_folder()
+        self.assertEqual(self.script("collect", "--repo", self.config, "--out", out, "--since", date_ago(3)).returncode, 0)
+        self.out = out
+        problem = self.problem(kind="correction", texts=[os.path.join(self.config, "docs", "a.md")], quotes=["The docs use sphinx."],
+                               target="hooks/gate.py", text=self.issue_text("cfg-owner/cfg-tools changes hooks/gate.py"))
+        made = self.propose(problem, repo=self.config)
+        self.assertEqual([item["action"] for item in made.values()], ["new-issue"])
+
+
+ORIGIN_URL = "https://github.com/acme-org/widget-app.git"
+
+
+class ReportTest(ProposeCase):
+    """9.1, 9.2 and the counts and names of 3.6, 6.1, 6.3 and 7.11."""
+
+    def test_the_parts_of_the_report(self):
+        self.write(os.path.join(self.config, "settings.json"), json.dumps({"cleanupPeriodDays": 2}))
+        self.running("live-session")
+        self.session("live-session", [typed(0, "go", origin="peer", cwd=self.main)])
+        gone = os.path.join(self.trees, "other-place", "gone")
+        os.makedirs(os.path.dirname(gone))
+        self.session("lost-session", [typed(0, "go", origin="peer", cwd=os.path.join(self.root, "elsewhere", "widget-main", "x"))])
+        self.session("s0", [typed(0, "go", origin="peer", cwd=self.linked)])
+        self.session("foreign-session", [typed(0, "go", origin="peer", cwd=os.path.join(self.trees, "gone")),
+                                         {"type": "pr-link", "timestamp": at(1), "prRepository": "o/r"}])
+        self.rows("{ not a row", typed(30, "no, do it the other way", cwd=self.main), *self.denial("alpha", 40, 100))
+        self.run_of()
+        self.propose(self.problem(groups=[self.group("call-denied")], quotes=["words of the batch"]))
+        run = self.run_data
+        for part in (f"range: {run['range']['from']} to {run['range']['to']}", f"lost period: {run['lost']['from']}",
+                     "unreadable rows: 1", f"waiting time for the owner: {run['waiting_minutes']:g} minutes",
+                     "calls with an unknown result, counted as not failed: 0",
+                     "review rounds not used, their reviewer has no transcript: 0", "tests-failed not checked", "Read: 2",
+                     "- s1: from", "- s0: from", "Skipped, they run: 1", "- live-session: read from",
+                     f"{os.path.join(self.trees)}: 1 sessions", "words of the batch", "Cause: the cause", "transcript ", "row "):
+            with self.subTest(part=part):
+                self.assertIn(part, self.report)
+        self.assertIn("call-denied, 1 minutes: session s1", self.section("Problems"))
+        for item in run["unavailable"]:
+            self.assertIn(item["reason"], self.section("Sources not available"))
+        name = os.path.basename(self.answered["report"])
+        self.assertRegex(name, rf"^\d{{4}}-\d{{2}}-\d{{2}}-{self.answered['run']}\.md$")
+        self.assertEqual(os.path.dirname(self.answered["report"]), self.state_folder)
+
+    def test_a_case_with_no_time_and_the_lost_ledgers_and_the_counts(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        data = {**self.run_data, "rounds_without_transcript": 3, "unknown_results": 4, "lost_at_boot": ago(1), "lost": None}
+        self.write(os.path.join(self.out, "run.json"), json.dumps(data))
+        self.propose(self.problem(groups=[self.group("worker-stopped")]))
+        for part in ("lost period: none", "are lost", "their reviewer has no transcript: 3", "counted as not failed: 4",
+                     "worker-stopped, not measured"):
+            self.assertIn(part, self.report)
+
+    def test_the_evidence_lines_and_the_findings_of_an_event(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        events = [{**event, "evidence": ["S2: the run is missing"], "findings": ["finding F1 a.py:3: wrong"]}
+                  for event in self.run_data["events"]]
+        self.write(os.path.join(self.out, "run.json"), json.dumps({**self.run_data, "events": events}))
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")]))
+        self.assertEqual(proposal["cases"][0]["details"], ["S2: the run is missing", "finding F1 a.py:3: wrong"])
+        self.assertIn("  - S2: the run is missing", self.report)
+        self.assertIn("  - finding F1 a.py:3: wrong", self.report)
+
+    def test_the_evidence_of_a_dead_link_and_of_a_closed_pull_request(self):
+        path = self.track("notes.md", "see [a](gone-a.md)\n")
+        pull = {"number": 3, "title": "t", "headRefName": "feat/x", "closedAt": ago(1), "mergedAt": None,
+                "url": "https://github.com/acme-org/widget-app/pull/3", "isCrossRepository": False}
+        self.write(os.path.join(self.root, "pulls.json"), json.dumps([pull]))
+        self.write(os.path.join(self.root, "bin", "gh"), f"#!/bin/sh\ncat {self.root}/pulls.json\n")
+        self.run_of()
+        self.propose(self.problem(groups=[self.group("dead-link"), self.group("work-discarded")]))
+        self.assertIn(f"gone-a.md ({path}, line 1: see [a](gone-a.md))", self.report)
+        self.assertIn(pull["url"], self.report)
+
+    def test_a_secret_in_the_problems_file_is_masked_in_the_report(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        secret = "password: hunter2hunter2"
+        self.propose(self.problem(secret, cause="c\n" + secret, groups=[self.group("worker-stopped")], quotes=[secret],
+                                  target=secret, text=f"list\n{secret}"))
+        self.assertNotIn("hunter2", self.report)
+        self.assertIn("password", self.report)
+
+    def test_a_secret_in_a_memory_edit_is_masked_in_the_report(self):
+        self.run_of()
+        secret = "password: hunter2hunter2"
+        self.one(self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."], target=self.note,
+                              text=[{"file": self.note, "old": secret, "new": secret}]))
+        self.assertNotIn("hunter2", self.report)
+
+    def test_the_proposals_are_the_last_part_with_their_text(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")], text="## Proposals\nin plain words"))
+        part = self.report.split("\n## Proposals\n")
+        self.assertEqual(len(part), 2)
+        self.assertIn(f"### {proposal['id']}: a problem", part[1])
+        self.assertIn("answer: none, result: none", part[1])
+        self.assertIn("> in plain words", part[1])
+
+
+class StateTest(ProposeCase):
+    """5.1 to 5.6."""
+
+    def test_the_pending_run_stands_beside_the_old_marker(self):
+        marker = ago(20)
+        self.state(marker=marker, sessions={"s1": {"from": marker}})
+        self.running("live-session")
+        self.session("live-session", [typed(0, "go", origin="peer", cwd=self.main)])
+        self.rows(*self.stops(2))
+        run = self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")]))
+        state = self.stored()
+        self.assertEqual((state["marker"], state["sessions"]), (marker, {"s1": {"from": marker}}))
+        self.assertEqual(state["pending"], {"run": proposal["run"], "marker": run["range"]["to"], "sessions": {
+            "s1": {"from": at(103)}, "live-session": {"from": marker, "skipped": True}}})
+        self.assertTrue(self.answered["pending"])
+        self.assertEqual(state["private_names"][proposal["run"]], run["private_names"])
+        self.assertIn(self.trees, state["worktree_parents"])
+        for field in ("answer", "answered", "note", "result", "link"):
+            self.assertIsNone(proposal[field])
+        self.assertEqual(stat.S_IMODE(os.stat(self.state_folder).st_mode), 0o700)
+
+    def test_status_shows_the_open_proposals_with_every_field(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")]))
+        self.assertEqual(sorted(proposal), sorted(FIELDS))
+        done = self.script("status", "--repo", self.main)
+        pending = json.loads(done.stdout)["pending"]
+        self.assertEqual((pending["open"], pending["to-rewrite"], pending["answered"]), ([proposal], [], []))
+
+    def test_an_entry_of_a_missing_transcript_stays_until_the_marker_moves(self):
+        self.state(sessions={"removed-session": {"from": ago(40)}})
+        self.rows(*self.stops(2))
+        self.run_of()
+        self.one(self.problem(groups=[self.group("worker-stopped")]))
+        self.assertIn("removed-session", self.stored()["sessions"])
+
+    def test_the_first_write_creates_the_folders(self):
+        project = os.path.dirname(self.state_folder)
+        os.rename(project, os.path.join(self.root, "moved-away"))
+        self.run_of()
+        self.assertFalse(os.path.exists(project))
+        self.propose()
+        self.assertEqual(stat.S_IMODE(os.stat(self.state_folder).st_mode), 0o700)
+
+    def test_a_given_worktree_parent_is_stored(self):
+        other = self.folder("more-trees")
+        out = self.out_folder()
+        self.script("collect", "--repo", self.main, "--out", out, "--since", date_ago(3), "--worktree-parent", other)
+        self.out = out
+        self.propose()
+        self.assertIn(other, self.stored()["worktree_parents"])
+
+    def test_with_no_proposal_the_marker_moves_at_once(self):
+        self.state(worktree_parents=["/kept/parent"], sessions={"removed-session": {"from": ago(40)}})
+        self.running("live-session")
+        self.session("live-session", [typed(0, "go", origin="peer", cwd=self.main)])
+        os.chmod(self.state_folder, 0o755)
+        self.rows(say(50, "x", cwd=self.main))
+        run = self.run_of()
+        self.propose()
+        state = self.stored()
+        self.assertEqual((state["marker"], state["pending"], self.answered["pending"]), (run["range"]["to"], None, False))
+        self.assertEqual(state["sessions"], {"s1": {"from": at(50)},
+                                             "live-session": {"from": run["range"]["from"], "skipped": True}})
+        self.assertIn("/kept/parent", state["worktree_parents"])
+        self.assertEqual(state["private_names"][self.answered["run"]], run["private_names"])
+        self.assertEqual(stat.S_IMODE(os.stat(self.state_folder).st_mode), 0o700)
+
+        first = self.answered["run"]
+        self.rows(say(50, "x", cwd=self.main), say(60, "new", cwd=self.main))
+        again = self.run_of()
+        self.assertEqual([(item["id"], item["from"], item["last"]) for item in again["sessions"]["read"]], [("s1", at(50), at(60))])
+        self.propose()
+        self.assertNotEqual(self.answered["run"], first)
+        self.assertEqual(len(glob.glob(os.path.join(self.state_folder, "*.md"))), 2)
+
+    def test_a_second_propose_of_one_run_is_refused(self):
+        self.run_of()
+        self.propose()
+        self.refuses("stored already")
+
+    def test_a_pending_run_is_refused(self):
+        self.run_of()
+        self.state(pending={"run": "r1", "sessions": {}, "marker": ago(1)})
+        self.refuses("a run is pending")
+
+    def test_the_run_of_another_repo_is_refused(self):
+        self.run_of()
+        other = os.path.join(self.root, "repos", "other")
+        self.init_repo(other)
+        done = self.script("propose", "--repo", other, "--out", self.out, "--problems", self.file_of([]))
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("another repo", done.stderr)
+
+    def test_a_folder_with_no_run_and_a_bad_state_are_refused(self):
+        self.out = self.folder("empty")
+        self.refuses("run.json")
+        self.run_of()
+        self.state(private_names=[])
+        self.refuses("the state file cannot be read")
+
+    def test_a_failed_write_leaves_the_old_state_and_no_report(self):
+        path = self.state(proposals=[self.earlier(text="x" * 200_000)])
+        self.run_of()
+        with open(path, "rb") as handle:
+            before = handle.read()
+        done = self.limited(100_000)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("cannot be written", done.stderr)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), before)
+        self.assertEqual(os.listdir(self.state_folder), ["state.json"])
+
+    def limited(self, size):
+        """`propose` that cannot write a file larger than `size` bytes."""
+        def limit():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+        return subprocess.run([sys.executable, "-I", SCRIPT, "propose", "--repo", self.main, "--out", self.out, "--problems",
+                               self.file_of([])], env=self.env, capture_output=True, text=True, preexec_fn=limit, timeout=120)
+
+
+if __name__ == "__main__":
+    unittest.main()
