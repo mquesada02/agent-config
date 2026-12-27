@@ -36,6 +36,8 @@ REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder 
 # An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know. One on
 # one line is masked; so the mask never takes the end line of a heredoc.
 ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\[^\n]|[^'\\\n])*'""", re.DOTALL)
+# An escape or a quoted word stays. A comment starts only where a word starts.
+COMMENT = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*")|(?<![^\s;&|()])#.*""")
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 
@@ -94,8 +96,11 @@ def dead_link(target, folder):
 
 def words_of(line):
     """The words of a command line. A line with a quote that does not close is split at its spaces."""
+    line = COMMENT.sub(lambda found: found.group("kept") or "", line)
+    if (len(line) - len(line.rstrip("\\"))) % 2:  # the backslash that continues the line is no part of a word
+        line = line[:-1]
     try:
-        return shlex.split(line, comments=True)
+        return shlex.split(line)
     except ValueError:
         return line.split()
 

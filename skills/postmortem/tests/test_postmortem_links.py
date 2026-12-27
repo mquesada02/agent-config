@@ -301,6 +301,20 @@ class FenceTest(TextCase):
         for target in ("nosuch1", "nosuch2"):
             self.assertIn(target, found)
 
+    def test_a_hash_inside_a_word_starts_no_comment(self):
+        self.track("package.json", json.dumps({"scripts": {"test#unit": "x", "gone": "x"}}))
+        self.write(os.path.join(self.main, "run#2.sh"), "x")
+        body = ("npm run test#unit\n./run#2.sh a\nnpm run gone#1 # npm run no-1\nnosuch1;# npm run no-2\n"
+                "echo '# x' && npm run no-3")
+        self.assertEqual(self.block(body), ["npm run gone#1", "nosuch1", "npm run no-3"])
+
+    def test_a_line_before_a_continuation_keeps_its_quotes(self):
+        self.track("package.json", json.dumps({"scripts": {"build": "x"}}))
+        self.write(os.path.join(self.main, "My Tool.sh"), "x")
+        body = ('npm run "build" \\\n  --x\ngit commit -m "then npm run build" \\\n  --x\n./My\\ Tool.sh --x \\\n  y\n'
+                'npm run "no-1" \\\n  --x')
+        self.assertEqual(self.block(body), ["npm run no-1"])
+
     def test_a_heredoc_in_an_indented_block(self):
         self.assertEqual(self.scan("- step\n\n    ```sh\n    cat <<EOF\n    nosuch1\n    EOF\n    nosuch2\n    ```\n"), ["nosuch2"])
 
