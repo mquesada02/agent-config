@@ -73,6 +73,41 @@ class LinkTest(TextCase):
         self.assertEqual(self.scan(content), ["gone-quoted.md", "gone-listed.md", "gone-item.md"])
 
 
+    def test_prose_after_a_label_is_no_reference_definition(self):
+        content = ("[Note]: Always run tests first.\n\n- [TODO]: fix the thing\n\n- [ ]: nothing\n\n"
+                   '[a]: gone-a.md "a title"\n[b]: gone-b.md\n')
+        self.assertEqual(self.scan(content), ["gone-a.md", "gone-b.md"])
+
+    def test_a_stray_backtick_stays_in_its_block(self):
+        content = ("- use the ` key\n- see [a](gone-list.md)\n- and `x`\n\n| ` |\n| [a](gone-table.md) |\n| `y` |\n\n"
+                   "## The ` mark\nsee [b](gone-head.md) and `z`\n\n> the ` sign\n\n[c](gone-quote.md) `w`\n")
+        self.assertEqual(self.scan(content), ["gone-list.md", "gone-table.md", "gone-head.md", "gone-quote.md"])
+
+    def test_a_span_over_two_lines_of_one_paragraph(self):
+        self.assertEqual(self.scan("see `docs/gone.sh\n--all` here"), ["docs/gone.sh"])
+
+    def test_a_text_with_a_byte_order_mark(self):
+        self.assertEqual(self.scan("\ufeff```bash\nls\n```\n[a](gone.md)\n"), ["gone.md"])
+
+    def test_brackets_in_the_text_of_a_link(self):
+        self.assertEqual(self.scan("[a [b [c]] d](gone-nested.md) and \\](no-link.md) and text](no-link-2.md"), ["gone-nested.md"])
+
+    def test_a_raw_html_block_holds_no_link(self):
+        content = "<pre>\n[a](gone-pre.md)\n</pre>\n<pre>[b](gone-one.md)</pre>\n\n[c](gone.md)\n"
+        self.assertEqual(self.scan(content), ["gone.md"])
+
+
+    def test_a_stray_backtick_does_not_keep_a_comment(self):
+        self.assertEqual(self.scan("- use the ` key\n- <!-- [a](gone-comment.md) --> and `x`\n"), [])
+
+    def test_a_raw_html_block_on_a_list_item_or_in_a_quote(self):
+        content = "- <pre>\n  [a](gone-item.md)\n  </pre>\n\n> <pre>\n> [b](gone-quoted.md)\n\n[c](gone.md)\n"
+        self.assertEqual(self.scan(content), ["gone.md"])
+
+    def test_an_indented_code_line_opens_no_raw_html_block(self):
+        self.assertEqual(self.scan("text\n\n    <pre>\n\n[c](gone.md)\n"), ["gone.md"])
+
+
 class SpanTest(TextCase):
     def test_an_absolute_path_and_a_home_path(self):
         content = f"`{self.root}/gone.txt` `~/gone.txt` `{self.main}/docs/real.md` `~/here.txt`"
@@ -198,6 +233,34 @@ class FenceTest(TextCase):
         self.assertEqual(self.block(body), ["nosuch3"])
 
 
+    def test_an_operator_in_a_comment_continues_no_line(self):
+        self.assertEqual(self.block("ls # a ||\nnosuch1\nls # table |\nnosuch2\nls # a \\\nnosuch3"),
+                         ["nosuch1", "nosuch2", "nosuch3"])
+
+    def test_an_arithmetic_shift_is_no_heredoc(self):
+        body = "echo $((1<<2))\nnosuch1\n((x = 1<<n))\nnosuch2\nlet x=1<<n\nnosuch3"
+        self.assertEqual(self.block(body), ["nosuch1", "nosuch2", "nosuch3"])
+
+    def test_a_line_that_starts_with_a_redirection_or_a_substitution(self):
+        self.assertEqual(self.block("2>/dev/null ls\n&>log ls\n`which ls` -l\n$(which ls) -l"), [])
+
+    def test_a_subshell_of_one_word(self):
+        self.assertEqual(self.block("(nosuch1)\n(nosuch2 --x)\ncase $1 in\n(one) echo ;;\nesac\n(nosuch3)"),
+                         ["nosuch1", "nosuch2", "nosuch3"])
+
+    def test_a_placeholder_inside_a_word(self):
+        self.track("package.json", json.dumps({"scripts": {}}))
+        self.assertEqual(self.block("scripts/run-<name>.sh\nnpm run build:<env>\nnpm run gone-<x>"), [])
+
+
+    def test_a_heredoc_after_a_let_command_is_still_a_heredoc(self):
+        self.assertEqual(self.block("let x=1; cat <<EOF\nnosuch1\nEOF\nnosuch2"), ["nosuch2"])
+
+    def test_the_word_case_as_an_argument_opens_no_case(self):
+        self.assertEqual(self.block("echo case\n(nosuch1)\nif true; then case $1 in\n(one) echo ;;\nesac; fi\n(nosuch2)"),
+                         ["nosuch1", "nosuch2"])
+
+
 class ScriptTest(TextCase):
     def test_the_script_name_of_each_package_manager(self):
         self.track("web/package.json", json.dumps({"scripts": {"build": "x", "test": "y"}}))
@@ -221,6 +284,12 @@ class ScriptTest(TextCase):
         self.write(os.path.join(self.main, ".git", "index"), "broken")
         self.assertEqual(self.dead(self.collect()), {})
         self.assertIn("git cannot list", json.dumps(self.output["unavailable"]))
+
+
+    def test_a_script_name_before_a_redirection(self):
+        self.track("package.json", json.dumps({"scripts": {"build": "x"}}))
+        self.assertEqual(self.scan("```sh\nnpm run gone>log\nnpm run build>log\nnpm run gone2 2>&1\n```\n"),
+                         ["npm run gone", "npm run gone2"])
 
 
 class ScanScopeTest(TextCase):

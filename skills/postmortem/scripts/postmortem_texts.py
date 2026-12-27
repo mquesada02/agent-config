@@ -76,7 +76,7 @@ class Texts:
         return list(unique.values())
 
     def scanned(self):
-        """(path, the folder that its path parts are counted from) of each text of the dead-link scan (spec 6.6)."""
+        """The path of each text of the dead-link scan (spec 6.6)."""
         groups = [(self.memory, walk_markdown(self.memory, self.problems)), (self.main, self.tracked_markdown(self.main)),
                   (self.main, walk_markdown(os.path.join(self.main, ".claude", "skills"), self.problems))]
         if self.config_repo == self.main:  # a run on the config repo
@@ -107,7 +107,7 @@ class Texts:
 
 def read_text(path, problems):
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
             return handle.read()
     except OSError as problem:
         problems.append(f"cannot read {path}: {problem}")
@@ -140,7 +140,10 @@ def used_texts(loads, paths, main, worktrees, parents, config):
     repo_skills, found = os.path.join(main, ".claude"), set()
     for source, value in loads:
         if source == "path":
-            found.add(by_real.get(os.path.realpath(of_main(value))))
+            try:
+                found.add(by_real.get(os.path.realpath(of_main(value))))
+            except ValueError:  # a text with a NUL or a lone surrogate is no path, so it names no text
+                continue
         elif source == "userSettings":
             found.add(skill(config, value))
         elif source == "projectSettings":
@@ -203,7 +206,8 @@ def text_files(paths, out):
             unreadable.append(path)
             continue
         content = redact(content)
-        name = f"text-{len(copies) + 1:03d}-{os.path.basename(path)[-80:]}"
+        tail = os.path.basename(path).encode("utf-8", "replace")[-80:].decode("utf-8", "ignore")  # a file name has a byte limit
+        name = f"text-{len(copies) + 1:03d}-{tail}"
         copies[name] = content
         texts.append((path, content))
     batches = text_batches(texts)

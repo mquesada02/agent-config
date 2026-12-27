@@ -26,7 +26,7 @@ MANAGER_VALUE_FLAGS = ("-w", "--workspace", "--prefix")
 FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
 QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ \t]?")
 LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?:\s|$)")
-TRAILING_OPERATOR = re.compile(r"(?:&&|\|\|?)\s*(?:\s#.*)?$")
+TRAILING_OPERATOR = re.compile(r"(?:&&|\|\|?)\s*$")
 ONE_PATTERN = r"""(?:[^\s()|;&<>'"`$]+|"[^"]*"|'[^']*')"""
 CASE_PATTERN = re.compile(rf"\s*\(?{ONE_PATTERN}(?:\s*\|\s*{ONE_PATTERN})*\)")
 FUNCTION = re.compile(r"\s*[^\s()'\"]+\s*\(\s*\)")
@@ -34,17 +34,27 @@ QUOTED_WORD = re.compile(r"""\s*(["'])(.*?)\1(?=$|[\s;&|()<>])""")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:[-:]\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
+REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
+CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
+CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation
 LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
-# One pass over the prose, so a link in a code span or in a comment is none. A code span does not cross an empty line.
-PROSE = re.compile(
+# One pass over the text of one block, so a link in a code span is none. A link is found by its `](target)`, so its text can hold
+# brackets of any depth. A reference definition ends its line.
+TITLE = r"""(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))"""
+INLINE = re.compile(
     r"(?P<escape>\\.)"
-    r"|(?P<comment><!--.*?-->)"
-    r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>(?:(?!\n[ \t]*\n).)+?)(?<!`)(?P=ticks)(?!`)"
-    r"|^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)[^\[\]\n]+\]:[ \t]+(?P<definition><[^<>\n]*>|\S+)"
-    r"|\[(?P<name>(?:[^\[\]]|\[[^\[\]]*\])*)\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)"
-    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*\)",
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>.+?)(?<!`)(?P=ticks)(?!`)"
+    r"|^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)[^\[\]\n]*[^\[\]\s][^\[\]\n]*\]:[ \t]+"
+    r"(?P<definition><[^<>\n]*>|\S+)(?=(?:[ \t]+" + TITLE + r")?[ \t]*$)"
+    r"|\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+" + TITLE + r")?[ \t]*\)",
     re.DOTALL | re.MULTILINE)
+NEW_BLOCK = re.compile(r"[ \t]*(?:[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|\|)")  # a list item, a heading or a table row
+# an escape or a code span (which crosses no block) keeps its text; else a comment
+COMMENT = re.compile(
+    r"(?P<kept>\\.|(?<!`)(?P<mark>`+)(?!`)(?:(?!\n(?:[ \t]*\n|" + NEW_BLOCK.pattern + r")).)+?(?<!`)(?P=mark)(?!`))|<!--.*?-->",
+    re.DOTALL)
+RAW_HTML = re.compile(r"[ \t]*<(pre|script|style|textarea)(?=[\s>]|$)", re.IGNORECASE)
 
 
 def missing(path):
@@ -107,18 +117,25 @@ def words_of(line):
         return line.split()
 
 
-def command_word(line):
+def cut_operators(word):
+    """The word up to an operator. A word with a `<placeholder>` stays whole."""
+    return word if re.search(r"<[^<>]*>", word) else re.split(r"[;&|<>)]" if "(" not in word else r"[;&|<>]", word)[0]
+
+
+def command_word(line, in_case):
     """The command that the first word of a line names, or None when the word is no command name."""
-    if CASE_PATTERN.match(line) or FUNCTION.match(line):
+    if (in_case and CASE_PATTERN.match(line)) or FUNCTION.match(line):
         return None
     quoted = QUOTED_WORD.match(line)
     if quoted:  # its quotes end it, also before an operator
         return None if ASSIGNMENT.match(quoted.group(2)) else quoted.group(2) or None
     words = words_of(line)
-    if not words or words[0].startswith(("|", "&", ";", ")")) or ASSIGNMENT.match(words[0]):
+    if not words or words[0].startswith(("|", "&", ";", ")", "`")) or REDIRECTION.match(words[0]) or ASSIGNMENT.match(words[0]):
         return None
-    word = re.split(r"[;&|<>]" if "/" in words[0] else r"[;&|]", words[0])[0].lstrip("(")
-    if "(" in word or word.endswith(")"):  # a function definition or a case pattern
+    if words[0].startswith("((") or words[0].endswith(")") and "(" not in words[0]:  # arithmetic, or a case pattern
+        return None
+    word = cut_operators(words[0].lstrip("("))
+    if "(" in word:  # a function definition
         return None
     return word or None
 
@@ -145,7 +162,7 @@ def dead_scripts(line, scripts):
             if name in MANAGER_VALUE_FLAGS:
                 next(rest, None)
             elif not name.startswith("-"):
-                name = re.split(r"[;&|)]", name)[0]
+                name = cut_operators(name)
                 if name and not not_checked(name) and name not in scripts:
                     yield f"{word.lstrip('(')} run {name}"
                 break
@@ -164,6 +181,15 @@ def arrays(audit, text):
             if not depth:
                 found.append((opened, start))
     return found + ([(opened, len(text))] if depth else [])
+
+
+def code_of(audit, line):
+    """The line without its comment, or None when it has one and so continues no line with a backslash."""
+    start = next((start for kind, start, _, _ in audit._units(line, tolerant=True) if kind == "comment"), None)
+    if start is None:
+        return line
+    cut = line[:start].rstrip()
+    return cut if TRAILING_OPERATOR.search(cut) else None
 
 
 def command_lines(body):
@@ -188,8 +214,8 @@ def command_lines(body):
         start, offset = offset, offset + len(line) + 1
         if any(low < start < high for low, high in inside):
             continue
-        before = lines[index - 1] if index else ""
-        continued = not before.lstrip().startswith("#") and (
+        before = code_of(audit, lines[index - 1]) if index else ""
+        continued = before is not None and (
             (len(before) - len(before.rstrip("\\"))) % 2 == 1 or bool(TRAILING_OPERATOR.search(before)))
         if not continued and line.strip() and not line.lstrip().startswith("#"):
             yield index, line
@@ -209,6 +235,7 @@ def parts(text):
     """(the prose with an empty line for each line of code, [(number of the first line, body) of each shell block])."""
     prose, blocks, fence = [], [], None
     blank, code, in_list = True, False, False  # for indented code blocks, outside a fence
+    raw = None  # (tag, quote depth) of an open raw HTML block
 
     def close():
         marker, language, indent, depth, first, body = fence
@@ -233,6 +260,11 @@ def parts(text):
         depth, inner = 0, line
         while found := QUOTE_MARK.match(inner):
             depth, inner = depth + 1, inner[found.end():]
+        if raw and depth >= raw[1]:
+            raw = None if f"</{raw[0]}>" in inner.lower() else raw
+            prose.append("")
+            continue
+        raw = None  # the quote ended, so its block ended
         if not inner.strip():
             blank = True
             prose.append("")
@@ -246,6 +278,12 @@ def parts(text):
         start = 0  # a block can open on the line of a list item
         while item := LIST_ITEM.match(inner, start):
             start = item.end()
+        if tag := RAW_HTML.match(inner, start):
+            name = tag.group(1).lower()
+            raw = None if f"</{name}>" in inner.lower() else (name, depth)
+            in_list = in_list or bool(start)
+            prose.append("")
+            continue
         found = FENCE.fullmatch(inner, start)
         if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
             language = (found.group(2).split() or [""])[0].lower()
@@ -286,21 +324,43 @@ def span_targets(content, bases, scripts):
     yield from dead_scripts(content, scripts)
 
 
-def prose_targets(prose, folder, bases, scripts, offset=0):
-    """(position, target) of each dead target of the prose."""
-    for found in PROSE.finditer(prose):
-        position = offset + found.start()
+def blocks_of(prose):
+    """(number of the first line, text) of each block of the prose: no code span or link crosses a block."""
+    def depth(line):
+        return line[:len(line) - len(line.lstrip(" \t>"))].count(">")
+
+    first, block, before = 0, [], None
+    for number, line in enumerate(prose.split("\n"), 1):
+        single = before is not None and before.lstrip().startswith(("#", "|"))  # a heading or a table row ends at its line
+        if block and (not line.strip() or single or NEW_BLOCK.match(line) or depth(line) > depth(before)):
+            yield first, "\n".join(block)
+            block, before = [], None
+        if line.strip():
+            first = first if block else number
+            block.append(line)
+            before = line
+    if block:
+        yield first, "\n".join(block)
+
+
+def without_comments(prose):
+    """The prose with each HTML comment left out. Its lines stay, so the line numbers do."""
+    return COMMENT.sub(lambda found: found.group() if found.group("kept") else "\n" * found.group().count("\n"), prose)
+
+
+def prose_targets(block, folder, bases, scripts):
+    """(position, target) of each dead target of one block."""
+    for found in INLINE.finditer(block):
+        position = found.start()
         if found.group("span") is not None:
             for target in span_targets(found.group("span").replace("\n", " "), bases, scripts):
                 yield position, target
-        elif found.group("definition") is not None or found.group("target") is not None:
+        elif found.group("definition") is not None or (found.group("target") is not None and "[" in block[:position]):
             target = found.group("definition") or found.group("target")
             if target.startswith("<") and target.endswith(">"):  # the delimiters are no part of the target
                 target = target[1:-1]
             if dead_link(target, folder):
                 yield position, target
-            if found.group("name"):  # the text of a link can hold a code span
-                yield from prose_targets(found.group("name"), folder, bases, scripts, offset + found.start("name"))
 
 
 def dead_targets(text, folder, root, scripts):
@@ -308,10 +368,13 @@ def dead_targets(text, folder, root, scripts):
     `scripts` the script names of the tracked package.json files, or None when they are not known."""
     bases = (root, folder)
     prose, blocks = parts(text)
-    found = [(prose.count("\n", 0, position) + 1, target) for position, target in prose_targets(prose, folder, bases, scripts)]
+    found = [(first + block.count("\n", 0, position), target) for first, block in blocks_of(without_comments(prose))
+             for position, target in prose_targets(block, folder, bases, scripts)]
     for first, body in blocks:
+        cases = 0  # open `case` statements: only there is `name)` a pattern
         for index, line in command_lines(body):
-            word = command_word(line)
+            cases = max(0, cases + len(CASE_OPENS.findall(line)) - len(CASE_CLOSES.findall(line)))
+            word = command_word(line, cases)
             if word and dead_command(word, bases):
                 found.append((first + index, word))
             found.extend((first + index, target) for target in dead_scripts(line, scripts))

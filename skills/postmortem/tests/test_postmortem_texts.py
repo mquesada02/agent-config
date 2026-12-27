@@ -229,6 +229,17 @@ class TextsTest(UsedCase):
         folder, output = self.texts(answer)
         self.assertEqual(sorted(self.listed(folder, output)), sorted([relative, linked, home]))
 
+    def test_a_target_that_is_no_path_names_no_text(self):
+        used = self.track("docs/a.md")
+        answer = json.dumps([self.problem(target="a\x00b"), self.problem(target="\ud800", contradicts=["c\x00"])])
+        folder, output = self.texts(answer, used=[used])
+        self.assertEqual(sorted(self.listed(folder, output)), [used])
+
+    def test_a_text_with_a_long_name_of_many_bytes(self):
+        path = self.track("docs/" + "\U0001F600" * 62 + ".md", "long name\n")
+        folder, output = self.texts(used=[path])
+        self.assertEqual(self.listed(folder, output), {path: "long name\n"})
+
     def test_no_text_gives_an_empty_index_and_no_batch(self):
         folder, output = self.texts()
         self.assertEqual((output["batches"], self.listed(folder, output)), ([], {}))

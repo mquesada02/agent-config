@@ -1,7 +1,7 @@
 """The events of `collect` (spec #1330, sections 6 and 7): it reads the transcripts of the read sessions, finds the events, gives each
 one its minutes and writes the event batches. `postmortem.py` imports this module. The sources that are no transcript come in as
-arguments: `postmortem_reviews.py` reads the review rounds, audit records and closed pull requests, and `postmortem_texts.py` scans the
-texts for dead links.
+arguments: `postmortem_reviews.py` reads the review rounds, audit records
+and closed pull requests, and `postmortem_texts.py` scans the texts for dead links.
 
 An event is one case, but a `dead-link` event has one case per dead target. An event holds its kind (`call-denied`, ...), its place (session, transcript, row), the text of its label, its
 minutes as `spans` ({transcript: intervals}, so that one minute of one transcript can count once) and the rows of its sample. An
@@ -70,6 +70,7 @@ CLEANUP = "worktree-cleanup/cleanup"
 NOT_CHECKED = ("tests-failed", "tests-repeated")
 SKILL_ROW = "Base directory for this skill:"  # spec 7.5: the row that a slash command adds
 SKILL_SOURCES = ("userSettings", "projectSettings")
+SHIFT = re.compile(r"\(\((?:(?!\)\)).)*$|^\s*let\s[^;&|]*$")  # an open `((`, or `let`
 
 
 class Refusal(Exception):
@@ -269,6 +270,8 @@ def lines_outside_heredocs(audit, command, quoting=True, open_is_data=False):
         index += 1
         for operator in audit.HEREDOC_OPERATOR.finditer(line):
             if quoting and hidden(audit, "\n".join([text for _, text in kept[:-1]] + [line[:operator.start()]])):
+                continue
+            if open_is_data and SHIFT.search(line[:operator.start()]):  # a shift inside arithmetic, in the commands of a text
                 continue
             end_word = operator.group("word").strip("'\"\\")
             end = next((n for n in range(index, len(lines))
