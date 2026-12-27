@@ -138,7 +138,7 @@ def of_main(path, main, worktrees, parents):
         if within(real, tree):
             return os.path.join(main, os.path.relpath(real, tree))
     for parent in sorted((os.path.realpath(parent) for parent in parents), key=len, reverse=True):
-        if within(real, parent) and real != parent:
+        if within(real, parent):
             first, _, rest = os.path.relpath(real, parent).partition(os.sep)
             if rest and missing(os.path.join(parent, first)):
                 return os.path.join(main, rest)

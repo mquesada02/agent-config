@@ -782,7 +782,7 @@ def command_propose(args):
     add_cases(state["proposals"], added)
     state["proposals"] += proposals
     state["private_names"][identifier] = run["private_names"]
-    state["worktree_parents"] = sorted({*state["worktree_parents"], *run["worktree_parents"]})
+    state["worktree_parents"] = run["worktree_parents"]  # collect put the stored ones in
     state["pending"] = {"run": identifier, "sessions": stored_sessions(run), "marker": marker_of(run)}
     if not proposals:
         move_marker(state)

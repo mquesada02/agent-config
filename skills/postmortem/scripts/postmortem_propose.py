@@ -37,7 +37,7 @@ def line_of(content, quote):
         return lines[found]
     # a mask stands only for what `redact` hides: the masked text is what a reader saw
     pieces = [re.escape(piece) for piece in wanted.split(MASK) if piece]
-    if MASK not in wanted or not pieces or wanted not in no_space(redact(content)):
+    if not pieces or wanted not in no_space(redact(content)):
         return None
     places = [match.span(1) for match in re.finditer(f"(?=({'.+?'.join(pieces)}))", text)]
     return lines[min(places, key=lambda place: place[1] - place[0])[0]] if places else None
@@ -395,8 +395,8 @@ def add_cases(proposals, added):
 
 def run_id(state):
     """An id that no earlier run of this state has."""
-    used = [*state["private_names"], *(item.get("run") for item in state["proposals"])]
-    numbers = [int(found.group(1)) for found in (re.fullmatch(r"r(\d+)", str(item)) for item in used) if found]
+    # each run that was stored has its private names, also a run with no proposal
+    numbers = [int(found.group(1)) for found in (re.fullmatch(r"r(\d+)", item) for item in state["private_names"]) if found]
     return f"r{max(numbers, default=0) + 1}"
 
 
