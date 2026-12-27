@@ -277,8 +277,8 @@ class Substituted(list):
 
 def one_word_redirections(audit, text):
     """The text with no unquoted `&` or `|` of a redirection (`>&`, `<&`, `&>`, `&>>`, `>|`), which the splitter reads as a separator.
-    Quoted, escaped and comment text stays. Also each `$(` and backtick body outside double quotes is read so: the splitter gives those
-    inside double quotes to `quoted_body`."""
+    Comment text stays. A quoted or escaped `<` or `>` becomes its mark of `QUOTED_SIGNS`, which `commands_in` turns back. Also each
+    `$(` and backtick body outside double quotes is read so: the splitter gives those inside double quotes to `quoted_body`."""
     def plain(match):
         token = match.group()
         if token[0] in "<>":

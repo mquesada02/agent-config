@@ -3,14 +3,12 @@
 import hashlib
 import json
 import os
-import shutil
 import unittest
 
 from helper_postmortem import ORIGIN, at, bash, date_ago, denied, failed, notice, queued, result, say, started, typed, use
 from test_postmortem_events import EventCase
 
 TEST = "python3 scripts/run-tests.py"
-CAPS = {"correctness": 5, "final": 3}
 
 
 class WorkCase(EventCase):
@@ -166,6 +164,10 @@ class AuditFailedTest(WorkCase):
                 data = self.run_events(self.calls((f"{CHECK}{joint}{other}", refused), (CHECK, FAIL)))
                 self.assertEqual(len(self.events(data, "audit-failed")), events)
 
+    def test_a_denied_audit_call_is_no_event(self):
+        rows = [typed(0, "go"), bash(10, "c1", CHECK), denied(20, "c1", "permission-rule", text=FAIL)]
+        self.assertEqual(self.events(self.run_events(rows), "audit-failed"), [])
+
     def test_a_relative_worktree_follows_the_cd_before_it(self):
         relative = CHECK.replace("/w/a", ".")
         data = self.run_events(self.calls((f"cd /w/a && {relative}", FAIL), (f"cd /w/b && {relative}", FAIL)))
@@ -282,6 +284,23 @@ class CapTest(WorkCase):
     def test_a_cap_round_with_only_rejected_findings_is_no_cap_reached(self):
         self.review(5, [finding(5, "F1"), verdict("F1", "confirmed"), verdict("F1", "rejected"), finding(5, "F2", kind="Minor")])
         self.assertEqual(self.events(self.collected(), "cap-reached"), [])
+
+    def test_a_code_review_finding_with_no_verdict_is_not_confirmed(self):
+        self.review(5, [finding(5, "F1"), status("F1", "fixed")])
+        self.assertEqual(self.events(self.collected(), "cap-reached"), [])
+
+    def test_a_finding_of_another_phase_with_the_same_round_number_does_not_count(self):
+        self.review(3, phase="final")  # for the transcripts of the final reviewers
+        self.review(3)  # for those of the correctness reviewers and the main one; the ledger follows
+        rounds = [round_event(number * 100, number, phase=phase) for phase in ("correctness", "final") for number in (1, 2, 3)]
+        self.ledger(rounds + [finding(3, "F1"), verdict("F1", "confirmed")])
+        self.assertEqual(self.events(self.collected(), "cap-reached"), [])
+
+    def test_the_cap_minutes_end_at_the_last_round_of_their_phase(self):
+        self.review(6, [finding(5, "F1"), verdict("F1", "confirmed")])
+        rounds = [round_event(number * 100, number) for number in range(1, 7)]
+        self.ledger(rounds + [round_event(900, 1, phase="final"), finding(5, "F1"), verdict("F1", "confirmed")])
+        self.minutes(self.only(self.collected(), "cap-reached"), 100)  # from 500 s to 600 s
 
     def test_only_the_blocking_findings_of_the_cap_round_count(self):
         loop = "plan-review-3"  # a plan-review finding counts with no verdict
@@ -731,7 +750,7 @@ class TestRepeatedTest(TestRunCase):
 
     def test_pwd_in_a_path_is_the_folder_of_the_shell(self):
         helper = "python3 -I ~/.claude/hooks/workflow-audit/audit run-declared --worktree "
-        for word in ('"$PWD"', "$PWD", '"${PWD}"'):
+        for word in ('"$PWD"', "$PWD", '"${PWD}"', "'$PWD'", "'${PWD}'"):
             with self.subTest(word):
                 self.assertEqual(len(self.repeated(first=helper + word, second=helper + word)), 1)
         operation = {"commit": {"sha": "abc", "kind": "committed"}}
