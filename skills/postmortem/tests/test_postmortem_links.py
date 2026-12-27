@@ -108,6 +108,27 @@ class LinkTest(TextCase):
         self.assertEqual(self.scan("text\n\n    <pre>\n\n[c](gone.md)\n"), ["gone.md"])
 
 
+    def test_a_fence_in_an_html_comment_is_no_fence(self):
+        content = "<!--\n```bash\nnosuch1\n-->\n\nsee `./nope/x.py`\n<!--\n```bash\nnosuch2\n```\n--> [a](gone.md)\n"
+        self.assertEqual(self.scan(content), ["./nope/x.py", "gone.md"])
+
+    def test_a_comment_inside_a_paragraph(self):
+        content = "text <!-- [a](gone-1.md)\n[b](gone-2.md) --> then [c](gone.md)\n\n`<!--` [d](gone-d.md) `-->`\n"
+        self.assertEqual(self.scan(content), ["gone.md", "gone-d.md"])
+
+    def test_a_stray_backtick_in_a_quoted_block(self):
+        content = ("> - a ` tick\n> - see `./nope/a.py`\n\n> # the ` char\n> see `./nope/b.py`\n\n"
+                   "a | b\n--|--\n` x | 1\nsee | `./nope/c.py`\n")
+        self.assertEqual(self.scan(content), ["./nope/a.py", "./nope/b.py", "./nope/c.py"])
+
+    def test_an_issue_number_is_no_heading(self):
+        self.assertEqual(self.scan("#12 adds [the\nguide](gone-hash.md)\n"), ["gone-hash.md"])
+
+    def test_indented_code_right_after_a_fence(self):
+        content = "```\nx\n```\n    [x](nope-1.md)\n\n> ```\n> x\n> ```\n>     [x](nope-2.md)\n\n<pre>\n</pre>\n    [x](nope-3.md)\n"
+        self.assertEqual(self.scan(content), [])
+
+
 class SpanTest(TextCase):
     def test_an_absolute_path_and_a_home_path(self):
         content = f"`{self.root}/gone.txt` `~/gone.txt` `{self.main}/docs/real.md` `~/here.txt`"
@@ -261,6 +282,11 @@ class FenceTest(TextCase):
                          ["nosuch1", "nosuch2"])
 
 
+    def test_an_ansi_c_string_with_an_escaped_quote_is_closed(self):
+        self.assertEqual(self.block("echo $'it\\'s'\nnosuch1\necho \"a $' b\"\nnosuch2\n# don't $'\nnosuch3"),
+                         ["nosuch1", "nosuch2", "nosuch3"])
+
+
 class ScriptTest(TextCase):
     def test_the_script_name_of_each_package_manager(self):
         self.track("web/package.json", json.dumps({"scripts": {"build": "x", "test": "y"}}))
@@ -290,6 +316,11 @@ class ScriptTest(TextCase):
         self.track("package.json", json.dumps({"scripts": {"build": "x"}}))
         self.assertEqual(self.scan("```sh\nnpm run gone>log\nnpm run build>log\nnpm run gone2 2>&1\n```\n"),
                          ["npm run gone", "npm run gone2"])
+
+
+    def test_a_package_json_with_a_byte_order_mark(self):
+        self.track("package.json", "\ufeff" + json.dumps({"scripts": {"build": "x"}}))
+        self.assertEqual(self.scan("```sh\nnpm run build\nnpm run gone\n```\n"), ["npm run gone"])
 
 
 class ScanScopeTest(TextCase):

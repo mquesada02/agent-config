@@ -627,6 +627,7 @@ def command_collect(args):
         "range": {"from": iso(range_from), "to": iso(started)},
         "repo": repo.main,
         "worktrees": repo.worktrees,
+        "worktree_parents": sorted(parents),
         "sessions": {"read": read, "skipped": skipped, "unattributed": unattributed},
         "invalid_rows": sum(scan.invalid for scan in scans),
         "unavailable": unavailable,
@@ -665,7 +666,7 @@ def read_out(folder, name, keys):
 def read_run(args):
     repo = Repo(args.repo)
     read_state(repo.state_path())  # a state that cannot be read makes every command refuse (spec 5.5)
-    return read_out(args.out, "run.json", ("groups", "batches", "texts_in_scope", "used_texts", "repo", "worktrees"))
+    return read_out(args.out, "run.json", ("groups", "batches", "texts_in_scope", "used_texts", "repo", "worktrees", "worktree_parents"))
 
 
 def command_texts(args):
@@ -678,7 +679,7 @@ def command_texts(args):
         for problem in read_answer(path):
             for target in (problem["target"], *problem["contradicts"]):  # a target can have any form: `~`, or from the repo root
                 named.add(("path", os.path.join(run["repo"], os.path.expanduser(target))))
-    parents = {os.path.dirname(tree) for tree in run["worktrees"][1:]}
+    parents = set(run["worktree_parents"])
     wanted = {*run["used_texts"], *used_texts(named, run["texts_in_scope"], run["repo"], run["worktrees"], parents, config_folder())}
     files, data = text_files([path for path in run["texts_in_scope"] if path in wanted], out)
     write_out(out, {**files, "texts.json": json.dumps(data)})

@@ -175,13 +175,13 @@ class ScopeTest(UsedCase):
 
 
 class TextsTest(UsedCase):
-    def texts(self, *answers, used=(), code=0):
+    def texts(self, *answers, used=(), code=0, options=()):
         """Runs `collect` with a session that read `used`, then `texts`. Returns (the folder of the run, the output)."""
         rows = []
         for number, path in enumerate(used):
             rows += [use(10 + number, f"r{number}", "Read", {"file_path": path}), result(10 + number, f"r{number}")]
         self.rows(*rows)
-        data = self.collect()
+        data = self.collect(*options)
         folder = os.path.dirname(self.output["run_data"])
         options = []
         for number, answer in enumerate(answers):
@@ -239,6 +239,13 @@ class TextsTest(UsedCase):
         path = self.track("docs/" + "\U0001F600" * 62 + ".md", "long name\n")
         folder, output = self.texts(used=[path])
         self.assertEqual(self.listed(folder, output), {path: "long name\n"})
+
+    def test_a_target_in_a_removed_worktree_of_a_given_parent(self):
+        path = self.track("docs/a.md")
+        parent = self.folder("elsewhere")
+        answer = [self.problem(target=os.path.join(parent, "removed", "docs", "a.md"))]
+        folder, output = self.texts(answer, options=("--worktree-parent", parent))
+        self.assertEqual(list(self.listed(folder, output)), [path])
 
     def test_no_text_gives_an_empty_index_and_no_batch(self):
         folder, output = self.texts()

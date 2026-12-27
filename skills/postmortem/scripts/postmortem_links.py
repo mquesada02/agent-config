@@ -35,6 +35,8 @@ ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:[-:]\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
+# An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know.
+ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\.|[^'\\])*'""", re.DOTALL)
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation
@@ -44,16 +46,14 @@ LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
 TITLE = r"""(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))"""
 INLINE = re.compile(
     r"(?P<escape>\\.)"
+    r"|<!--.*?-->"
     r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>.+?)(?<!`)(?P=ticks)(?!`)"
-    r"|^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)[^\[\]\n]*[^\[\]\s][^\[\]\n]*\]:[ \t]+"
+    r"|^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)[^\[\]\n]*[^\[\]\s][^\[\]\n]*\]:[ \t]+"
     r"(?P<definition><[^<>\n]*>|\S+)(?=(?:[ \t]+" + TITLE + r")?[ \t]*$)"
     r"|\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+" + TITLE + r")?[ \t]*\)",
     re.DOTALL | re.MULTILINE)
-NEW_BLOCK = re.compile(r"[ \t]*(?:[-*+][ \t]|\d{1,9}[.)][ \t]|#{1,6}(?:[ \t]|$)|\|)")  # a list item, a heading or a table row
-# an escape or a code span (which crosses no block) keeps its text; else a comment
-COMMENT = re.compile(
-    r"(?P<kept>\\.|(?<!`)(?P<mark>`+)(?!`)(?:(?!\n(?:[ \t]*\n|" + NEW_BLOCK.pattern + r")).)+?(?<!`)(?P=mark)(?!`))|<!--.*?-->",
-    re.DOTALL)
+HEADING = re.compile(r"[ \t]*#{1,6}(?:[ \t]|$)")
+TABLE_RULE = re.compile(r"(?=.*\|)[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$")  # `--|:-:`
 RAW_HTML = re.compile(r"[ \t]*<(pre|script|style|textarea)(?=[\s>]|$)", re.IGNORECASE)
 
 
@@ -195,7 +195,9 @@ def code_of(audit, line):
 def command_lines(body):
     """(index, line) of each line of a shell block that starts a command: no comment, continuation or heredoc line (spec 6.6). In a
     block with `$ ` prompts, only the prompt lines are commands: the others are output."""
-    lines = body.split("\n")
+    original = body.split("\n")
+    body = ANSI_C.sub(lambda found: found.group() if found.group("kept") else re.sub(r"[^\n]", "_", found.group()), body)
+    lines = body.split("\n")  # read in place of the original lines; the same length
     audit = shell_reader()
     kept = lines_outside_heredocs(audit, body, open_is_data=True)
     if any(line.lstrip().startswith("$ ") for _, line in kept):
@@ -203,7 +205,7 @@ def command_lines(body):
         stripped = [line.lstrip()[2:] if line.lstrip().startswith(("$ ", "> ")) else line for line in lines]
         for index, line in lines_outside_heredocs(audit, "\n".join(stripped), open_is_data=True):
             if lines[index].lstrip().startswith("$ "):
-                yield index, line
+                yield index, original[index].lstrip()[2:]
         return
     text = "\n".join(line for _, line in kept)
     inside = [(start, end) for kind, start, end, _ in audit._units(text, tolerant=True)
@@ -218,7 +220,7 @@ def command_lines(body):
         continued = before is not None and (
             (len(before) - len(before.rstrip("\\"))) % 2 == 1 or bool(TRAILING_OPERATOR.search(before)))
         if not continued and line.strip() and not line.lstrip().startswith("#"):
-            yield index, line
+            yield index, original[index]
 
 
 def unquote_block(line, depth):
@@ -232,75 +234,114 @@ def unquote_block(line, depth):
 
 
 def parts(text):
-    """(the prose with an empty line for each line of code, [(number of the first line, body) of each shell block])."""
+    """([(number of the first line, text) of each block of the prose], [(number of the first line, body) of each shell block]). No
+    code span, link or comment crosses a block. A block of the prose has no quote markers."""
     prose, blocks, fence = [], [], None
-    blank, code, in_list = True, False, False  # for indented code blocks, outside a fence
-    raw = None  # (tag, quote depth) of an open raw HTML block
+    open_block, table, quoted = None, False, 0  # the lines of the open prose block, and the quote depth of the line before
+    blank, code, in_list, empty = True, False, False, True  # for indented code blocks, outside a fence; `empty`: no prose before
+    raw = comment = None  # (tag, quote depth) of an open raw HTML block, and the quote depth of an open comment block
 
     def close():
         marker, language, indent, depth, first, body = fence
         if language in LANGUAGES:
             blocks.append((first, "\n".join(body)))
 
+    def add(number, line):
+        nonlocal open_block, empty
+        if open_block is None:
+            open_block = []
+            prose.append((number, open_block))
+        open_block.append(line)
+        empty = False
+
+    def end():
+        nonlocal open_block, empty
+        open_block, empty = None, True
+
     for number, line in enumerate(text.split("\n"), 1):
         if fence is not None:
             marker, language, indent, depth, first, body = fence
             inner = unquote_block(line, depth)
             if inner is not None:
-                prose.append("")
                 found = FENCE.fullmatch(inner)
                 if found and found.group(1).startswith(marker) and not found.group(2).strip():
                     close()
-                    fence = None
+                    fence, blank = None, True  # code can follow with no empty line
                 else:
                     body.append(inner[min(indent, len(inner) - len(inner.lstrip())):])
                 continue
             close()  # the quote ended, so its block ended
-            fence = None
+            fence, blank = None, True
         depth, inner = 0, line
         while found := QUOTE_MARK.match(inner):
             depth, inner = depth + 1, inner[found.end():]
+        deeper, quoted = depth > quoted, depth
         if raw and depth >= raw[1]:
-            raw = None if f"</{raw[0]}>" in inner.lower() else raw
-            prose.append("")
+            if f"</{raw[0]}>" in inner.lower():
+                raw, blank = None, True
             continue
         raw = None  # the quote ended, so its block ended
+        if comment is not None and depth >= comment:
+            if "-->" not in inner:
+                continue
+            comment, blank, inner = None, True, inner.split("-->", 1)[1].lstrip()  # the rest of the line is read
+        comment = None
         if not inner.strip():
-            blank = True
-            prose.append("")
+            blank, table = True, False
+            end()
             continue
+        if deeper:
+            end()
         width = len(inner.expandtabs(4)) - len(inner.expandtabs(4).lstrip())
         code = width >= 4 and not in_list and (blank or code)
         blank = False
         if code:
-            prose.append("")
+            table = False
+            end()
             continue
         start = 0  # a block can open on the line of a list item
         while item := LIST_ITEM.match(inner, start):
             start = item.end()
-        if tag := RAW_HTML.match(inner, start):
+        tag, found = RAW_HTML.match(inner, start), FENCE.fullmatch(inner, start)
+        if found and found.group(1)[0] == "`" and "`" in found.group(2):
+            found = None
+        opens_comment = inner[start:].lstrip().startswith("<!--") and "-->" not in inner
+        if start or tag or found or opens_comment:
+            table = False
+            end()
+            in_list = in_list or bool(start)
+        if opens_comment:
+            comment = depth
+        elif tag:
             name = tag.group(1).lower()
             raw = None if f"</{name}>" in inner.lower() else (name, depth)
-            in_list = in_list or bool(start)
-            prose.append("")
-            continue
-        found = FENCE.fullmatch(inner, start)
-        if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
+        elif found:
             language = (found.group(2).split() or [""])[0].lower()
             fence = (found.group(1), language, start or len(inner) - len(inner.lstrip()), depth, number + 1, [])
-            in_list = in_list or bool(start)
-            prose.append("")
-            continue
-        prose.append(line)
-        if LIST_ITEM.match(inner):
-            in_list = True
-        elif inner.startswith("#"):
-            in_list, blank = False, True  # code can follow a heading with no empty line
-        elif width == 0 and (number == 1 or not prose[-2].strip()):
-            in_list = False
+        elif TABLE_RULE.match(inner):  # the line before is the header of the table
+            if open_block and len(open_block) > 1:
+                header = open_block.pop()
+                end()
+                add(number - 1, header)
+            table = True
+            end()
+        else:
+            alone = table or bool(HEADING.match(inner)) or inner.lstrip().startswith("|")  # a row or a heading is its own block
+            if alone:
+                end()
+            was_empty = empty
+            add(number, inner)
+            if alone:
+                end()
+            if LIST_ITEM.match(inner):
+                in_list = True
+            elif HEADING.match(inner):
+                in_list, blank = False, True  # code can follow a heading with no empty line
+            elif width == 0 and was_empty:
+                in_list = False
     if fence is not None:  # a fence with no end goes to the end of the text
         close()
-    return "\n".join(prose), blocks
+    return [(first, "\n".join(lines)) for first, lines in prose], blocks
 
 
 def path_with_spaces(words, whole):
@@ -324,30 +365,6 @@ def span_targets(content, bases, scripts):
     yield from dead_scripts(content, scripts)
 
 
-def blocks_of(prose):
-    """(number of the first line, text) of each block of the prose: no code span or link crosses a block."""
-    def depth(line):
-        return line[:len(line) - len(line.lstrip(" \t>"))].count(">")
-
-    first, block, before = 0, [], None
-    for number, line in enumerate(prose.split("\n"), 1):
-        single = before is not None and before.lstrip().startswith(("#", "|"))  # a heading or a table row ends at its line
-        if block and (not line.strip() or single or NEW_BLOCK.match(line) or depth(line) > depth(before)):
-            yield first, "\n".join(block)
-            block, before = [], None
-        if line.strip():
-            first = first if block else number
-            block.append(line)
-            before = line
-    if block:
-        yield first, "\n".join(block)
-
-
-def without_comments(prose):
-    """The prose with each HTML comment left out. Its lines stay, so the line numbers do."""
-    return COMMENT.sub(lambda found: found.group() if found.group("kept") else "\n" * found.group().count("\n"), prose)
-
-
 def prose_targets(block, folder, bases, scripts):
     """(position, target) of each dead target of one block."""
     for found in INLINE.finditer(block):
@@ -368,7 +385,7 @@ def dead_targets(text, folder, root, scripts):
     `scripts` the script names of the tracked package.json files, or None when they are not known."""
     bases = (root, folder)
     prose, blocks = parts(text)
-    found = [(first + block.count("\n", 0, position), target) for first, block in blocks_of(without_comments(prose))
+    found = [(first + block.count("\n", 0, position), target) for first, block in prose
              for position, target in prose_targets(block, folder, bases, scripts)]
     for first, body in blocks:
         cases = 0  # open `case` statements: only there is `name)` a pattern
@@ -401,7 +418,7 @@ def script_names(files):
     names, reasons = set(), []
     for path in files:
         try:
-            with open(path, encoding="utf-8") as handle:
+            with open(path, encoding="utf-8-sig") as handle:  # npm reads a file with a byte order mark
                 data = json.load(handle)
             names.update(dict(data.get("scripts") or {}))
         except FileNotFoundError:
