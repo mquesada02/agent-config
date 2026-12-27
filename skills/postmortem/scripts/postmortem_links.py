@@ -219,9 +219,12 @@ def span_targets(content, bases, scripts):
         return
     # a path with a space is the whole span; else the span is a command, and its first word is checked when it is a path
     whole = content.strip()
-    if dead_path(words[0], bases) and all(missing(at(name, base)) for name in (whole, PLACE_SUFFIX.sub("", whole))
-                                          for base in bases):
-        yield whole if path_with_spaces(words, whole) else words[0]
+    if path_with_spaces(words, whole) and not any(os.path.isfile(at(words[0], base)) for base in bases):
+        if dead_path(whole, bases):
+            yield whole
+    elif dead_path(words[0], bases) and all(missing(at(name, base)) for name in (whole, PLACE_SUFFIX.sub("", whole))
+                                            for base in bases):
+        yield words[0]
     yield from dead_scripts(content, scripts)
 
 

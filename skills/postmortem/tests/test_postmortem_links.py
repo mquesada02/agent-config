@@ -231,6 +231,13 @@ class SpanTest(TextCase):
         content = "`docs/My Gone.md` `docs/My Other.md` `docs/My Dir/gone.md` `docs/My Real.md` `docs/My Real.md:4`"
         self.assertEqual(self.scan(content), ["docs/My Gone.md", "docs/My Other.md", "docs/My Dir/gone.md"])
 
+    def test_a_path_whose_text_up_to_a_space_names_a_folder_or_has_no_slash(self):
+        for name in ("My Dir/real.md", "docs/My Old/real.md", "docs/My/x.md", "docs/run", "tool"):
+            self.write(os.path.join(self.main, name), "x")
+        content = ("`My Dir/gone.md` `My Dir/real.md` `My Dir/gone-2.md:4` `docs/My Old/gone.md` `docs/My Old/real.md` "
+                   "`docs/run out.json` `tool docs/real.md`")
+        self.assertEqual(self.scan(content), ["My Dir/gone.md", "My Dir/gone-2.md:4", "docs/My Old/gone.md"])
+
     def test_a_command_with_arguments_names_only_its_path(self):
         content = "`docs/gone.sh notes.md` `docs/gone-tool --out notes.md` `docs/gone-run <file.md>` `docs/gone-cmd now`"
         self.assertEqual(self.scan(content), ["docs/gone.sh", "docs/gone-tool", "docs/gone-run", "docs/gone-cmd"])
