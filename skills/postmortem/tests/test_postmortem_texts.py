@@ -166,6 +166,14 @@ class ScopeTest(UsedCase):
         self.assertIn("not valid UTF-8", reasons[0])
         self.assertIn("caf", reasons[0])
 
+    def test_a_text_whose_path_holds_a_line_break_is_left_out_and_named(self):
+        left_out = self.track("a\nb.md")
+        data = self.collect()
+        self.assertNotIn(left_out, data["texts_in_scope"])
+        reasons = [entry["reason"] for entry in data["unavailable"] if entry["source"] == "texts"]
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("a\\nb.md", reasons[0])
+
     def test_a_config_folder_that_is_no_config_repo_gives_no_tracked_files(self):
         """1.6: no git repo, or an origin that is not on GitHub."""
         path = self.write(os.path.join(self.config, "docs", "rules.md"), "x\n")

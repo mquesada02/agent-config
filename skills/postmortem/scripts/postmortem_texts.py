@@ -66,13 +66,12 @@ class Texts:
         return [path] if is_file(path, self.problems) else []
 
     def readable_names(self, paths):
-        """The paths that are valid UTF-8. Each other one is a problem (spec section 12, "file names of #1341")."""
+        """The paths that the list of the texts can hold: valid UTF-8 on one line. Each other one is a problem (spec section 12, "file
+        names of #1341", and the same for a line break)."""
         for path in paths:
-            try:
-                path.encode("utf-8")
-            except UnicodeEncodeError:
-                shown = path.encode("utf-8", "backslashreplace").decode("utf-8")
-                self.problems.append(f"the name of a text is not valid UTF-8, so it is left out: {shown}")
+            # a lone surrogate, from a name that is not valid UTF-8, turns into `?`
+            if path.encode("utf-8", "replace").decode("utf-8") != path or path.splitlines() != [path]:
+                self.problems.append(f"the name of a text is not valid UTF-8 or holds a line break, so it is left out: {ascii(path)}")
                 continue
             yield path
 
