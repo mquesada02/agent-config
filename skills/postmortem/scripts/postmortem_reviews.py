@@ -27,7 +27,7 @@ def rounds_of(exported):
     caps = caps if isinstance(caps, dict) else {}
     found = []
     for events in branch_events(exported):
-        rounds, findings, reasons, statuses, verdicts = [], {}, {}, {}, {}
+        rounds, findings, statuses, verdicts = [], {}, {}, {}
         ends = collections.defaultdict(list)
         for event in events:
             kind = event.get("kind")
@@ -36,9 +36,8 @@ def rounds_of(exported):
                 ends[(event["loop"], event["phase"])].append(parse_time(event["time"]))
             elif kind == "finding":
                 findings[event["id"]] = event
-                reasons[event["id"]] = event["reason"]
             elif kind == "finding-amend":
-                reasons[event["id"]] = event["reason"]
+                findings[event["id"]] = {**findings[event["id"]], "reason": event["reason"]}  # a copy: the export stays
             elif kind == "status":
                 statuses[event["finding"]] = event["status"]
             elif kind == "verdict":
@@ -57,7 +56,8 @@ def rounds_of(exported):
                 cap_event = "cap-passed"
             found.append({"loop": event["loop"], "phase": event["phase"], "reviewers": event["reviewers"],
                           "time": parse_time(event["time"]), "end": max(ends[phase]), "event": cap_event,
-                          "findings": [f"finding {item['id']} {item['loc']}: {redact(reasons[item['id']])}" for item in blocking]})
+                          "findings": [f"finding {item['id']} {item['loc']}: {redact(item['reason'])}" for item in blocking
+                                       if cap_event]})  # only a cap event shows them
     return found
 
 

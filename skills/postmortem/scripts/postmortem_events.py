@@ -337,7 +337,7 @@ def segments_in(audit, command, naming=False):
 
 def commands_in(audit, items, naming):
     """`segments_in` of the items of the splitter."""
-    index, owned = 0, False
+    index = 0
     while index < len(items):
         segment = items[index]
         if not isinstance(segment, list):
@@ -1070,8 +1070,7 @@ class Session:
                 end = max(position for position, item in enumerate(transcript.rows) if item.time)
             event = events.get(worktree)
             if event is None:
-                event = events[worktree] = self.add("audit-failed", transcript, index, "", [], fixed=True, items=[], evidence=[],
-                                                    extra=[])
+                event = events[worktree] = self.add("audit-failed", transcript, index, "", [], fixed=True, items=[], evidence=[])
             event["spans"][transcript.path] += clipped(transcript.counted, transcript.time(index), transcript.time(end))
             event["items"] += [item for items in failed for item in items if item not in event["items"]]
             event["label"] = " ".join(event["items"]) or "result fail"
@@ -1079,7 +1078,8 @@ class Session:
                 for line in self.evidence(transcript.rows[row].time, transcript.rows[index].time):
                     if line not in event["evidence"]:
                         event["evidence"].append(line)
-                        event["extra"].append(f"evidence {line}")
+        for event in events.values():
+            event["extra"] = [f"evidence {line}" for line in event["evidence"]]
 
     def evidence(self, start, end):
         """The evidence of the failed items of each audit record between a call and its result (spec 3.6)."""
