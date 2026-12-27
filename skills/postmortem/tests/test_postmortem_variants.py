@@ -179,9 +179,10 @@ class CommandVariantTest(VariantCase):
 
     def test_the_script_imports_the_standard_library_only(self):
         # The other files of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
-        own = {"postmortem_events", "postmortem_reviews", "redact_rules", "bash_reader"}
+        modules = ("check", "events", "links", "reviews", "texts")
+        own = {f"postmortem_{name}" for name in modules} | {"redact_rules", "bash_reader"}
         names = []
-        others = (os.path.join(os.path.dirname(SCRIPT), name + ".py") for name in ("postmortem_events", "postmortem_reviews"))
+        others = (os.path.join(os.path.dirname(SCRIPT), f"postmortem_{name}.py") for name in modules)
         for path in (SCRIPT, *others):
             with open(path) as handle:
                 tree = ast.parse(handle.read())

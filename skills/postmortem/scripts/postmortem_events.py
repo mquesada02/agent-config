@@ -67,6 +67,8 @@ DIFF_LISTS = ("changedFiles", "createdFiles", "deletedFiles")
 DISCARD_FLAGS = ("--closed-unmerged", "--abandon")
 CLEANUP = "worktree-cleanup/cleanup"
 NOT_CHECKED = ("tests-failed", "tests-repeated")
+SKILL_ROW = "Base directory for this skill:"  # spec 7.5: the row that a slash command adds
+SKILL_SOURCES = ("userSettings", "projectSettings")
 
 
 class Refusal(Exception):
@@ -253,22 +255,28 @@ def hidden(audit, prefix):
 def without_heredoc_bodies(audit, command, quoting=True):
     """The command without the text of each heredoc: it is data, also when a shell runs it (spec section 12, "heredoc of #1339"). A
     heredoc with no end line stays. With `quoting` False the quotes of the text are not known, so each `<<` counts."""
+    return "\n".join(line for _, line in lines_outside_heredocs(audit, command, quoting))
+
+
+def lines_outside_heredocs(audit, command, quoting=True, open_is_data=False):
+    """(index, line) of each line of `without_heredoc_bodies`. With `open_is_data`, a heredoc with no end line goes to the end."""
     lines = command.split("\n")
     kept, index = [], 0
     while index < len(lines):
         line = lines[index]
-        kept.append(line)
+        kept.append((index, line))
         index += 1
         for operator in audit.HEREDOC_OPERATOR.finditer(line):
-            if quoting and hidden(audit, "\n".join(kept[:-1] + [line[:operator.start()]])):
+            if quoting and hidden(audit, "\n".join([text for _, text in kept[:-1]] + [line[:operator.start()]])):
                 continue
             end_word = operator.group("word").strip("'\"\\")
             end = next((n for n in range(index, len(lines))
                         if (lines[n].lstrip("\t") if operator.group("dash") else lines[n]) == end_word), None)
             if end is None:
+                index = len(lines) if open_is_data else index
                 break
             index = end + 1
-    return "\n".join(kept)
+    return kept
 
 
 class Substituted(list):
@@ -846,6 +854,7 @@ class Session:
         self.id, self.files, self.until, self.facts = session_id, files, until, facts
         self.events, self.unknown, self.handovers = [], set(), []
         self.waiting, self.runs, self.changes = [], [], []
+        self.loads = set()  # the texts that a used row loaded: ("path", path) or (source of a skill, name)
 
     def transcripts(self, from_time):
         """The transcripts of the session, one at a time (a transcript can be large), each with its waits and counted time."""
@@ -876,6 +885,7 @@ class Session:
             self.test_runs(transcript)
             self.separators(transcript)
             self.discards(transcript)
+            self.loaded_texts(transcript)
             if transcript.main:
                 rounds = [item for item in rounds
                           if not (item["main"] in (None, transcript.path) and self.cap(transcript, item))]
@@ -938,6 +948,28 @@ class Session:
                         idle.append((transcript.time(call.row), transcript.time(end)))
         transcript.idle = merged(idle)
         return without(spans, transcript.waiting + transcript.idle)
+
+    # ---- texts ----
+
+    def loaded_texts(self, transcript):
+        """Spec 7.5: each used row that loads a text."""
+        for index, row in enumerate(transcript.rows):
+            if not transcript.used(index):
+                continue
+            attachment = row.data.get("attachment")
+            if row.type == "attachment" and isinstance(attachment, dict):
+                self.loads.update(attached_texts(attachment))
+            if row.is_input() and row.data.get("isMeta") is True and row.text.startswith(SKILL_ROW):
+                folder = row.text[len(SKILL_ROW):].split("\n")[0].strip()
+                self.loads.add(("path", os.path.join(folder, "SKILL.md")))
+            for block in row.results:
+                call = transcript.calls.get(block.get("tool_use_id"))
+                if call is None or block.get("is_error") is True or "toolDenialKind" in row.data:
+                    continue
+                if call.name == "Read" and isinstance(call.input.get("file_path"), str):
+                    self.loads.add(("path", call.input["file_path"]))
+                elif call.name == "Skill" and isinstance(call.input.get("skill"), str):
+                    self.loads.add(("Skill", call.input["skill"]))
 
     # ---- events ----
 
@@ -1223,6 +1255,22 @@ class Session:
             self.add("owner-input", transcript, index, text, spans)
 
 
+def attached_texts(attachment):
+    """("path", path) or (source, skill name) of each text of an attachment."""
+    kind = attachment.get("type")
+    entries = attachment.get("files" if kind == "instructions" else "skills")
+    entries = [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+    if kind == "file" and isinstance(attachment.get("filename"), str):
+        yield "path", attachment["filename"]
+    elif kind == "instructions":
+        yield from (("path", entry["path"]) for entry in entries if isinstance(entry.get("path"), str))
+    elif kind == "invoked_skills":
+        for entry in entries:  # `path` holds the source and the name, such as `userSettings:<name>`
+            source, _, name = str(entry.get("path")).partition(":")
+            if source in SKILL_SOURCES and name and ":" not in name:
+                yield source, name
+
+
 def sample_rows(rows, index):
     """The row of an event with the rows around it that hold something (spec 7.2)."""
     earlier = (rows[position] for position in range(index - 1, -1, -1) if holds_content(rows[position]))
@@ -1349,7 +1397,10 @@ def grouped(events, unverified):
     found = {}
     for number, event in enumerate(events):
         # a label that is no command and no message keeps its numbers (spec 7.1)
-        event["label"] = redact(event["label"])[:LABEL_CHARS] if event.get("fixed") else label_of(event["label"])
+        if event["event"] == "dead-link":  # the label is the path of the text, and two paths can start alike
+            event["label"] = redact(event["label"])
+        else:
+            event["label"] = redact(event["label"])[:LABEL_CHARS] if event.get("fixed") else label_of(event["label"])
         key = (event["event"], event["label"], number if event["event"] == "owner-input" else None)
         found.setdefault(key, []).append(event)
     groups, batches, size = [], [], 0
@@ -1405,6 +1456,15 @@ def pull_event(pull):
             "branch": None if pull["isCrossRepository"] else pull["headRefName"]}  # the branch of a fork is no branch of the repo
 
 
+def dead_link_event(path, targets):
+    """The event of one text with its dead targets (spec 6.6 and 7.2). `targets` holds (target, line number, line)."""
+    found = [{"target": redact(target), "line": number, "source": redact(line)[:ROW_CHARS]} for target, number, line in targets]
+    return {"event": "dead-link", "session": None, "transcript": None, "row": None, "time": None, "label": path, "spans": None,
+            "sample": [], "extra": [f"path: {redact(path)}"] + [f"line {item['line']}, dead: {item['target']}: {item['source']}"
+                                                                for item in found],
+            "text": redact(path), "targets": found}
+
+
 def within(path, folder):
     path, folder = os.path.realpath(path), os.path.realpath(folder)
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
@@ -1432,10 +1492,11 @@ def lost_time(events, others, until, facts):
         event["spans"] = spans or None
 
 
-def find_events(read, until, exported, rounds, records, pulls, others, locate, holders, files):
+def find_events(read, until, exported, rounds, records, pulls, others, locate, holders, files, dead_links):
     """The events of the read sessions and of the other sources: the keys of the run data, and {batch name: text}. `exported` is None
     with no export. `rounds`, `records` and `pulls` come from `postmortem_reviews`, `others` are all sessions of the repo that do not
-    run, and `files` are the transcripts of all sessions."""
+    run, `files` are the transcripts of all sessions, and `dead_links` come from the scan of the texts. The key `loads` is not a key of
+    the run data: it holds the texts that the used rows loaded."""
     declared = None if exported is None else exported["declared_test_command"]
     markers, prompts = ((), ()) if exported is None else (exported["worker_markers"], exported["successor_prompts"])
     facts = Facts(markers, prompts, declared, records, locate, holders)
@@ -1472,6 +1533,7 @@ def find_events(read, until, exported, rounds, records, pulls, others, locate, h
                             [change for session in sessions for change in session.changes])
     events += [pull_event(pull) for pull in pulls]
     lost_time(events, others, until, facts)
+    events += [dead_link_event(path, targets) for path, targets in dead_links]
     groups, batches = grouped(events, exported is None)
     for event in events:
         for key in ("sample", "label", "fixed", "extra", "items"):
@@ -1486,5 +1548,6 @@ def find_events(read, until, exported, rounds, records, pulls, others, locate, h
             "not_checked": [] if declared else [{"event": name, "reason": why} for name in NOT_CHECKED],
             "rounds_without_transcript": without_transcript,
             "waiting_minutes": round(sum(minutes_of(session.waiting) for session in sessions), 4),
-            "unknown_results": sum(len(session.unknown) for session in sessions)}
+            "unknown_results": sum(len(session.unknown) for session in sessions),
+            "loads": set().union(*(session.loads for session in sessions))}
     return data, batches

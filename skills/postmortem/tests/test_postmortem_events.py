@@ -60,7 +60,7 @@ class EventCase(PostmortemCase):
     def batches(self):
         texts = []
         for name in sorted(os.listdir(self.out)):
-            if name != "run.json":
+            if name not in ("run.json", "texts-in-scope.txt"):
                 with open(os.path.join(self.out, name), encoding="utf-8") as handle:
                     texts.append(handle.read())
         return "\n".join(texts)
@@ -921,7 +921,7 @@ class BatchTest(EventCase):
             with open(path, encoding="utf-8") as handle:
                 seen += [line.split()[1] for line in handle if line.startswith("## ")]
         self.assertEqual(seen, [group["id"] for group in data["groups"]])
-        self.assertEqual(sorted(os.listdir(self.out)), sorted(data["batches"] + ["run.json"]))
+        self.assertEqual(sorted(os.listdir(self.out)), sorted(data["batches"] + ["run.json", "texts-in-scope.txt"]))
         self.assertEqual(self.output["batches"], data["batches"])
 
     def test_one_large_group_stays_in_one_batch(self):

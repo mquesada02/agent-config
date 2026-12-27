@@ -1,0 +1,243 @@
+"""The dead-link scan (spec #1330, 6.6): the dead paths, links and commands of Markdown texts. `postmortem_texts.py` says which
+texts are scanned. A command inside a text is not a Bash call: the rules here are only those of 6.6. Heredocs and quotes of a
+fenced block are read with the Bash reader of this repo.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import urllib.parse
+
+from postmortem_events import lines_outside_heredocs, shell_reader
+
+# Keywords and builtins of bash: `compgen -k` and `compgen -b`.
+SHELL_WORDS = frozenset("""
+    if then else elif fi case esac for select while until do done in function time { } ! [[ ]] coproc
+    . : [ alias bg bind break builtin caller cd command compgen complete compopt continue declare dirs disown echo enable eval exec
+    exit export false fc fg getopts hash help history jobs kill let local logout mapfile popd printf pushd pwd read readarray readonly
+    return set shift shopt source suspend test times trap true type typeset ulimit umask unalias unset wait
+""".split())
+LANGUAGES = ("sh", "bash", "console")
+PLACEHOLDER = frozenset("<>*${")
+MANAGERS = ("npm", "pnpm", "yarn")
+MANAGER_VALUE_FLAGS = ("-w", "--workspace", "--prefix")
+FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
+ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
+SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
+PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:[-:]\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
+# One pass over the prose, so a link in a code span or in a comment is none. A code span does not cross an empty line.
+PROSE = re.compile(
+    r"(?P<escape>\\.)"
+    r"|(?P<comment><!--.*?-->)"
+    r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>(?:(?!\n[ \t]*\n).)+?)(?<!`)(?P=ticks)(?!`)"
+    r"|^ {0,3}\[(?!\^)[^\[\]\n]+\]:[ \t]+(?P<definition>\S+)"
+    r"|\[(?P<name>(?:[^\[\]]|\[[^\[\]]*\])*)\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)"
+    r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*\)",
+    re.DOTALL | re.MULTILINE)
+
+
+def missing(path):
+    """True when nothing is at `path`. A path that cannot be reached is not known to be missing."""
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def not_checked(target):
+    """A target with a placeholder character, or a URL (spec 6.6)."""
+    return bool(PLACEHOLDER & set(target)) or "://" in target
+
+
+def at(target, base):
+    """The path that `target` names from the folder `base`."""
+    return os.path.join(base, os.path.expanduser(target))
+
+
+def dead_path(word, bases):
+    """True when `word` has the form of a path (spec 6.6 and B16) and nothing is there."""
+    if not_checked(word):
+        return False
+    if word.startswith("~/"):
+        places = [os.path.expanduser(word)]
+    elif word.startswith("/"):
+        first = next((part for part in word.split("/") if part), None)
+        if first is None or not os.path.isdir("/" + first):
+            return False
+        places = [word]
+    elif "/" in word:
+        first = word.split("/", 1)[0]
+        places = [os.path.join(base, word) for base in bases if not missing(os.path.join(base, first))]
+    else:
+        return False
+    stripped = [PLACE_SUFFIX.sub("", place) for place in places]
+    return bool(places) and all(missing(place) for place in places + stripped)
+
+
+def dead_link(target, folder):
+    """True when a relative Markdown link names nothing."""
+    if not_checked(target) or target.startswith(("/", "#", "~")) or SCHEME.match(target):
+        return False
+    path = urllib.parse.unquote(target.split("#")[0].split("?")[0])
+    return bool(path) and missing(os.path.join(folder, path))
+
+
+def words_of(line):
+    """The words of a command line, without quotes and without its comment."""
+    try:
+        return shlex.split(line, comments=True)
+    except ValueError:
+        return line.split()
+
+
+def command_word(line):
+    """The command that the first word of a line names, or None when the word is no command name."""
+    words = words_of(line)
+    if not words or words[0].startswith(("|", "&", ";", ")")) or ASSIGNMENT.match(words[0]):
+        return None
+    word = words[0]
+    if not line.lstrip().startswith(("'", '"')):  # a quoted word keeps its operators
+        word = re.split(r"[;&|]", word)[0].lstrip("(")
+    if "(" in word or word.endswith(")"):  # a function definition or a case pattern
+        return None
+    return word or None
+
+
+def dead_command(word, bases):
+    """True when no keyword, builtin, program on the PATH or existing path has this name (spec 6.6)."""
+    if not_checked(word) or word in SHELL_WORDS:
+        return False
+    if "/" not in word and not word.startswith("~") and shutil.which(word):
+        return False
+    return all(missing(at(word, base)) for base in bases)
+
+
+def dead_scripts(line, scripts):
+    """Each `npm run <name>` (also pnpm and yarn) of a command line whose script no tracked package.json has."""
+    if scripts is None:  # a package.json cannot be read, so no script is known to be missing
+        return
+    words = words_of(line)
+    for index, word in enumerate(words[:-2]):
+        if word.lstrip("(") not in MANAGERS or words[index + 1] != "run":
+            continue
+        rest = iter(words[index + 2:])
+        for name in rest:
+            if name in MANAGER_VALUE_FLAGS:
+                next(rest, None)
+            elif not name.startswith("-"):
+                name = re.split(r"[;&|)]", name)[0]
+                if name and not not_checked(name) and name not in scripts:
+                    yield f"{word.lstrip('(')} run {name}"
+                break
+
+
+def command_lines(body):
+    """(index, line) of each line of a shell block that starts a command: no comment, continuation or heredoc line (spec 6.6). In a
+    block with `$ ` prompts, only the prompt lines are commands: the others are output."""
+    lines = body.split("\n")
+    prompts = [(index, line.lstrip()[2:]) for index, line in enumerate(lines) if line.lstrip().startswith("$ ")]
+    if prompts:
+        yield from prompts
+        return
+    audit = shell_reader()
+    kept = lines_outside_heredocs(audit, body, open_is_data=True)
+    text = "\n".join(line for _, line in kept)
+    inside = [(start, end) for kind, start, end, _ in audit._units(text, tolerant=True)
+              if kind in ("single", "double", "backtick", "paren")]
+    offset = 0
+    for index, line in kept:
+        start, offset = offset, offset + len(line) + 1
+        if any(low < start < high for low, high in inside):
+            continue
+        before = lines[index - 1] if index else ""
+        continued = not before.lstrip().startswith("#") and (len(before) - len(before.rstrip("\\"))) % 2 == 1
+        if not continued and line.strip() and not line.lstrip().startswith("#"):
+            yield index, line
+
+
+def parts(text):
+    """(the prose with an empty line for each line of a fence, [(number of the first line, body) of each shell block])."""
+    prose, blocks, fence = [], [], None
+    for number, line in enumerate(text.split("\n"), 1):
+        found = FENCE.fullmatch(line)
+        if fence is None:
+            if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
+                language = (found.group(2).split() or [""])[0].lower()
+                fence = (found.group(1), language, len(line) - len(line.lstrip()), number + 1, [])
+                line = ""
+            prose.append(line)
+            continue
+        marker, language, indent, first, body = fence
+        prose.append("")
+        if found and found.group(1).startswith(marker) and not found.group(2).strip():
+            if language in LANGUAGES:
+                blocks.append((first, "\n".join(body)))
+            fence = None
+        else:
+            body.append(line[min(indent, len(line) - len(line.lstrip())):])
+    if fence is not None and fence[1] in LANGUAGES:  # a fence with no end goes to the end of the text
+        blocks.append((fence[3], "\n".join(fence[4])))
+    return "\n".join(prose), blocks
+
+
+def span_targets(content, bases, scripts):
+    words = content.split()
+    if not words:
+        return
+    # a path with a space is the whole span; else the span is a command, and its first word is checked when it is a path
+    whole = content.strip()
+    if dead_path(words[0], bases) and all(missing(at(whole, base)) for base in bases):
+        yield words[0]
+    yield from dead_scripts(content, scripts)
+
+
+def prose_targets(prose, folder, bases, scripts, offset=0):
+    """(position, target) of each dead target of the prose."""
+    for found in PROSE.finditer(prose):
+        position = offset + found.start()
+        if found.group("span") is not None:
+            for target in span_targets(found.group("span").replace("\n", " "), bases, scripts):
+                yield position, target
+        elif found.group("definition") is not None or found.group("target") is not None:
+            target = found.group("definition") or found.group("target")
+            if dead_link(target, folder):
+                yield position, target
+            if found.group("name"):  # the text of a link can hold a code span
+                yield from prose_targets(found.group("name"), folder, bases, scripts, offset + found.start("name"))
+
+
+def dead_targets(text, folder, root, scripts):
+    """[(target, line number, line)] of one text, each target once. `folder` is the folder of the text, `root` the repo root and
+    `scripts` the script names of the tracked package.json files, or None when they are not known."""
+    bases = (root, folder)
+    prose, blocks = parts(text)
+    found = [(prose.count("\n", 0, position) + 1, target) for position, target in prose_targets(prose, folder, bases, scripts)]
+    for first, body in blocks:
+        for index, line in command_lines(body):
+            word = command_word(line)
+            if word and dead_command(word, bases):
+                found.append((first + index, word))
+            found.extend((first + index, target) for target in dead_scripts(line, scripts))
+    lines, seen = text.split("\n"), {}
+    for number, target in sorted(found, key=lambda item: item[0]):
+        seen.setdefault(target, (target, number, lines[number - 1].strip()))
+    return list(seen.values())
+
+
+def script_names(files):
+    """(the script names of these package.json files, or None when one cannot be read; the reasons)."""
+    names, reasons = set(), []
+    for path in files:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                data = json.load(handle)
+            names.update(dict(data.get("scripts") or {}))
+        except FileNotFoundError:
+            continue  # tracked and removed
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError) as problem:
+            reasons.append(f"cannot read {path}: {problem}")
+    return (None if reasons else names), reasons

@@ -3,6 +3,8 @@
 
     status  --repo <path>
     collect --repo <path> --out <folder> [--since <YYYY-MM-DD>] [--worktree-parent <folder>]...
+    texts   --repo <path> --out <folder> [--answer <file>]...
+    check   --repo <path> --out <folder> --batch <name> --answer <file>
 
 Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and nothing written.
 
@@ -30,8 +32,10 @@ import sys
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from postmortem_check import check_answer, read_answer  # noqa: E402
 from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
 from postmortem_reviews import closed_pulls, records_of, rounds_of  # noqa: E402
+from postmortem_texts import Texts, text_files, used_texts  # noqa: E402
 
 PROPOSAL_FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue",
                    "text", "answer", "answered", "note", "result", "link")
@@ -126,9 +130,29 @@ class Repo:
             return None
         return git(folder, "rev-parse", "--show-toplevel")
 
+    def project_folder(self):
+        return os.path.join(config_folder(), "projects", re.sub(r"[^A-Za-z0-9]", "-", self.main))
+
     def state_path(self):
-        project = re.sub(r"[^A-Za-z0-9]", "-", self.main)
-        return os.path.join(config_folder(), "projects", project, "postmortem", "state.json")
+        return os.path.join(self.project_folder(), "postmortem", "state.json")
+
+
+def config_repo():
+    """The config folder when it is the main checkout of a git repo with an origin on GitHub, else None (spec 1.6)."""
+    folder = config_folder()
+    if common_dir(folder) is None:
+        return None
+    try:
+        repo = Repo(folder)
+    except Refusal:  # a repo with no main checkout is none
+        return None
+    return folder if repo.pair and os.path.realpath(repo.main) == folder else None
+
+
+def tracked_files(repo):
+    """The files that git tracks in the checkout `repo`, or None when git fails."""
+    listing = git(repo, "ls-files", "-z")
+    return None if listing is None else [name for name in listing.split("\0") if name]
 
 
 # ---- the stored state ----
@@ -593,7 +617,12 @@ def command_collect(args):
             unavailable.append({"source": "pull requests", "reason": why})
             pulls = []
     locate, holders = worktree_locator(repo.worktrees, [scan.start for scan in scans])
-    events, batches = find_events(read, started, exported, rounds_of(exported), records_of(exported), pulls, others, locate, holders, files)
+    texts = Texts(repo.main, os.path.join(repo.project_folder(), "memory"), config_folder(), config_repo(), tracked_files)
+    scope = texts.in_scope()
+    events, batches = find_events(read, started, exported, rounds_of(exported), records_of(exported), pulls, others, locate, holders, files,
+                                  texts.dead_links())
+    used = used_texts(events.pop("loads"), scope, repo.main, repo.worktrees, parents, config_folder())
+    unavailable.extend({"source": "texts", "reason": reason} for reason in dict.fromkeys(texts.problems))
     run = {
         "range": {"from": iso(range_from), "to": iso(started)},
         "repo": repo.main,
@@ -604,12 +633,14 @@ def command_collect(args):
         "lost": {"from": iso(range_from), "to": iso(kept_from)} if range_from < kept_from else None,
         "lost_at_boot": iso(boot) if boot > range_from else None,  # the ledgers and the audit records before this time are lost
         "export": exported,
+        "texts_in_scope": scope,
+        "used_texts": used,
         "private_names": private_names(repo, parents, scans, session_ids, exported, pulls),
         **events,
     }
     run_data = os.path.join(os.path.abspath(args.out), "run.json")
     text = json.dumps(run)  # in one piece and before any write: json.dump recurses in Python and stops much sooner than the reader
-    write_out(args.out, {**batches, "run.json": text})
+    write_out(args.out, {**batches, "texts-in-scope.txt": "".join(path + "\n" for path in scope), "run.json": text})
     return {"run_data": run_data, "range": run["range"], "read": [entry["id"] for entry in read],
             "skipped": [entry["id"] for entry in skipped], "unattributed": unattributed, "invalid_rows": run["invalid_rows"],
             "unavailable": unavailable, "lost": run["lost"], "lost_at_boot": run["lost_at_boot"], "batches": run["batches"],
@@ -617,10 +648,68 @@ def command_collect(args):
             "rounds_without_transcript": run["rounds_without_transcript"]}
 
 
+# ---- texts and check ----
+
+def read_out(folder, name, keys):
+    """The JSON object of a file of the --out folder."""
+    path = os.path.join(folder, name)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        _need(isinstance(data, dict) and all(key in data for key in keys), "a key is missing")
+    except (OSError, ValueError, RecursionError) as problem:
+        raise Refusal(f"{name} of the --out folder cannot be read: {path}: {problem}")
+    return data
+
+
+def read_run(args):
+    repo = Repo(args.repo)
+    read_state(repo.state_path())  # a state that cannot be read makes every command refuse (spec 5.5)
+    return read_out(args.out, "run.json", ("groups", "batches", "texts_in_scope", "used_texts"))
+
+
+def command_texts(args):
+    run = read_run(args)
+    out = os.path.abspath(args.out)
+    if os.path.lexists(os.path.join(out, "texts.json")):
+        raise Refusal(f"the texts of this run are already written: {out}")
+    named = set()
+    for path in args.answer:
+        for problem in read_answer(path):
+            named.update((problem["target"], *problem["contradicts"]))
+    wanted = named.union(run["used_texts"])
+    files, data = text_files([path for path in run["texts_in_scope"] if path in wanted], out)
+    write_out(out, {**files, "texts.json": json.dumps(data)})
+    return {"index": os.path.join(out, "texts-index.md"), "batches": data["batches"], "texts": len(data["files"]),
+            "unreadable": data["unreadable"]}
+
+
+def command_check(args):
+    run = read_run(args)
+    texts = {"batches": [], "files": []}
+    if os.path.lexists(os.path.join(args.out, "texts.json")):
+        texts = read_out(args.out, "texts.json", texts)
+    if args.batch not in (*run["batches"], *texts["batches"]):
+        raise Refusal(f"the run has no batch with this name: {args.batch}")
+    problems = read_answer(args.answer)
+    # a first reader has no index: its quotes come from its batch only
+    names = [args.batch] + (texts["files"] if args.batch in texts["batches"] else [])
+    corpus = []
+    for name in names:
+        try:
+            with open(os.path.join(args.out, name), encoding="utf-8") as handle:
+                corpus.append(handle.read())
+        except (OSError, ValueError) as problem:
+            raise Refusal(f"a file of the --out folder cannot be read: {name}: {problem}")
+    check_answer(problems, {group["id"] for group in run["groups"]}, set(run["texts_in_scope"]), corpus)
+    return {"batch": args.batch, "problems": len(problems)}
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="postmortem.py", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, function in (("status", command_status), ("collect", command_collect)):
+    for name, function in (("status", command_status), ("collect", command_collect), ("texts", command_texts),
+                           ("check", command_check)):
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument("--repo", required=True, help="a path inside the repo")
         command.set_defaults(function=function)
@@ -628,6 +717,11 @@ def main(argv):
     collect.add_argument("--out", required=True, help="a new, empty folder")
     collect.add_argument("--since", help="the start date of a first run, YYYY-MM-DD")
     collect.add_argument("--worktree-parent", action="append", default=[], help="a folder that holds worktrees of this repo")
+    for name in ("texts", "check"):
+        commands.choices[name].add_argument("--out", required=True, help="the folder of `collect`")
+    commands.choices["texts"].add_argument("--answer", action="append", default=[], help="an answer of a first reader")
+    commands.choices["check"].add_argument("--batch", required=True, help="the name of the batch of the reader")
+    commands.choices["check"].add_argument("--answer", required=True, help="the answer of the reader")
     args = parser.parse_args(argv)
     try:
         output = args.function(args)

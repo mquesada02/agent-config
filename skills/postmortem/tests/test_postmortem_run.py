@@ -39,7 +39,7 @@ class RefusalTest(PostmortemCase):
         out = self.folder("empty")
         result = self.script("collect", "--repo", self.main, "--out", out, "--since", date_ago(2))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(os.listdir(out), ["run.json"])
+        self.assertEqual(sorted(os.listdir(out)), ["run.json", "texts-in-scope.txt"])
 
     def test_the_run_data_is_private(self):
         out = self.out_folder()
