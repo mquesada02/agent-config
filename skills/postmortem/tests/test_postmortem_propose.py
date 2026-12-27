@@ -400,6 +400,14 @@ class UnreadTextTest(ProposeCase):
         self.propose()
         self.assertIn(f"texts: a text was not read: {self.guide}", self.section("Sources not available"))
 
+    def test_a_texts_file_that_cannot_be_read_is_refused(self):
+        for content in ("not json", "{}"):
+            with self.subTest(content=content):
+                self.setUp()
+                self.run_of()
+                self.write(os.path.join(self.out, "texts.json"), content)
+                self.refuses("texts.json of the --out folder cannot be read")
+
 
 class LineTest(ProposeCase):
     """F31: the line of a quote that only the masked text holds."""
@@ -983,6 +991,15 @@ class StateTest(ProposeCase):
     def test_a_second_propose_of_one_run_is_refused(self):
         self.run_of()
         self.propose()
+        self.refuses("stored already")
+
+    def test_a_run_collected_before_the_last_finished_run_is_refused(self):
+        self.run_of()
+        first = self.out
+        self.run_of()
+        second, self.out = self.out, first
+        self.propose()
+        self.out = second  # its end is after the marker, its start is before it
         self.refuses("stored already")
 
     def test_a_pending_run_is_refused(self):

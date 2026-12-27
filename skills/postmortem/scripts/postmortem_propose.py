@@ -413,8 +413,8 @@ def report_date(run):
 
 
 def finished_before(state, run):
-    """True when the marker is at or after this run: the run is stored already, or a later one finished."""
-    return state["marker"] is not None and parse_time(state["marker"]) >= parse_time(run["range"]["to"])
+    """True when a run finished after this one was collected: its range starts before the marker, so its rows are read already."""
+    return state["marker"] is not None and parse_time(run["range"]["from"]) < parse_time(state["marker"])
 
 
 def marker_of(run):
