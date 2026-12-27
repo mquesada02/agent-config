@@ -869,17 +869,20 @@ class ReportTest(ProposeCase):
         self.rows(*self.stops(2))
         self.run_of()
         secret = "password: hunter2hunter2"
-        self.propose(self.problem(secret, cause="c\n" + secret, groups=[self.group("worker-stopped")], quotes=[secret],
-                                  target=secret, text=f"list\n{secret}"))
+        proposal = self.one(self.problem(secret, cause="c\n" + secret, groups=[self.group("worker-stopped")], quotes=[secret],
+                                         target=secret, text=f"list\n{secret}"))
         self.assertNotIn("hunter2", self.report)
         self.assertIn("password", self.report)
+        self.assertEqual(proposal["text"], f"list\n{secret}")  # CM39: the state keeps the text as given
 
     def test_a_secret_in_a_memory_edit_is_masked_in_the_report(self):
         self.run_of()
         secret = "password: hunter2hunter2"
-        self.one(self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."], target=self.note,
-                              text=[{"file": self.note, "old": secret, "new": secret}]))
+        edits = [{"file": self.note, "old": secret, "new": secret}]
+        proposal = self.one(self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."], target=self.note,
+                                         text=edits))
         self.assertNotIn("hunter2", self.report)
+        self.assertEqual(proposal["text"], edits)  # CM39: `apply` needs the old text as given
 
     def test_the_proposals_are_the_last_part_with_their_text(self):
         self.rows(*self.stops(2))
