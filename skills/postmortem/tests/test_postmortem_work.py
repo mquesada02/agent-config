@@ -396,6 +396,16 @@ class TestFailedTest(TestRunCase):
             with self.subTest(command):
                 self.assertEqual(self.failed_runs(command), [])
 
+    def test_a_shell_form_outside_the_list_does_not_stop_the_run(self):
+        # spec 12, "shell forms of #1340": such a call can be missed or read wrong, the other calls still give their events
+        forms = ("for f in a; do git -C $f reset --hard; done", f"if true; then {TEST}; fi", "cd <(ls) && git pull",
+                 "cat <<< 'git commit' && git reset --hard $((1+2))", "git commit -m 'not closed", "f() { cd ${1:-x}; } && git pull")
+        rows = [typed(0, "go")]
+        for number, form in enumerate(forms):
+            rows += self.run_of(10 + 40 * number, f"f{number}", form)
+        data = self.run_events(rows + self.run_of(400, "c1", ok=False))
+        self.assertEqual([event["row"] for event in self.events(data, "tests-failed")], [len(rows) + 1])  # the row of the last call
+
     def test_a_denied_run_is_no_run(self):
         data = self.run_events([typed(0, "go"), bash(10, "c1", TEST), denied(20, "c1", "permission-rule")])
         self.assertEqual(self.events(data, "tests-failed"), [])
