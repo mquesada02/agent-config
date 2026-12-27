@@ -686,6 +686,11 @@ class TestRepeatedTest(TestRunCase):
     def test_the_folder_of_a_git_step_follows_a_cd(self):
         self.assertEqual(self.repeated(self.git_call(f"cd {self.main} && git pull", cwd=self.linked)), [])
 
+    def test_the_folder_of_a_run_is_the_folder_of_its_last_cd(self):
+        two = f"cd {self.linked} && cd {self.main} && {TEST}"
+        self.assertEqual(len(self.repeated(first=two, second=f"cd {self.main} && {TEST}")), 1)
+        self.assertEqual(self.repeated(first=two, second=f"cd {self.linked} && {TEST}"), [])
+
     def test_a_cd_inside_a_subshell_or_a_script_ends_there(self):
         other = self.linked
         for command in (f"(cd {other} && make) && git pull", f"x=$(cd {other} && ls) && git pull",
@@ -993,6 +998,15 @@ class WorkDiscardedTest(WorkCase):
                 event, = self.events(self.collected(since=None), "work-discarded")
                 self.minutes(event, 90)  # 0 to 30 s and 40 to 100 s of w1, although all are before the from time
                 self.assertEqual(len(event["spans"]), 1)
+
+    def test_the_minutes_of_a_cleanup_hold_the_turns_of_the_subagents(self):
+        gone = os.path.join(self.trees, "gone")
+        self.work_session("w1", gone)  # 0 to 30 s and 40 to 100 s
+        self.subagent("w1", self.place([{"cwd": gone, **item} for item in (typed(200, "go"), say(250))]))
+        self.state(marker=at(500), sessions={})
+        self.session("s1", self.place([typed(600, "go"), bash(610, "c1", f"{self.CLEANUP} --abandon {gone}"), result(620, "c1")]))
+        event, = self.events(self.collected(since=None), "work-discarded")
+        self.minutes(event, 140)
 
     def test_a_closed_pull_request(self):
         self.gh([pull(title="Drop token ghp_" + "Ab3" * 12)])
