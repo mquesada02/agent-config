@@ -138,11 +138,12 @@ class ScopeTest(UsedCase):
         linked_skill = self.folder("elsewhere", "linked")
         self.write(os.path.join(linked_skill, "SKILL.md"), "linked\n")
         os.symlink(linked_skill, os.path.join(self.config, "skills", "linked"))
+        long_suffix = self.track("docs/long.MARKDOWN")
         self.write(os.path.join(self.main, "untracked.md"), "no\n")
         self.write(os.path.join(self.config, "other.md"), "no\n")
         self.write(os.path.join(self.config, "plugins", "cache", "p", "skills", "s", "SKILL.md"), "no\n")
         self.track("code.py")
-        self.assertEqual(sorted(self.scope()), sorted([memory, tracked, rules, self.user_skill, self.repo_skill,
+        self.assertEqual(sorted(self.scope()), sorted([memory, tracked, long_suffix, rules, self.user_skill, self.repo_skill,
                                                       os.path.join(self.config, "skills", "linked", "SKILL.md")]))
 
     def test_a_tracked_markdown_file_of_the_config_repo_in_a_run_on_another_repo(self):
@@ -287,6 +288,26 @@ class TextsTest(UsedCase):
         folder, output = self.texts(used=[path])
         for name in os.listdir(folder):
             self.assertNotIn(secret, self.content(folder, name), name)
+
+    def test_a_secret_across_a_batch_cut_is_masked_before_the_cut(self):
+        secret = "ghp_" + "a1B2c3D4e5F6" * 3
+        path = os.path.join(self.main, "docs", "cut.md")
+        room = LIMIT - len(f"## {path} (part 999999 of 999999)\n\n\n\n")
+        self.track("docs/cut.md", "x" * (room - 21) + " " + secret + " " + "y" * 200 + "\n")
+        folder, output = self.texts(used=[path])
+        self.assertGreater(len(output["batches"]), 1)
+        for name in os.listdir(folder):
+            for half in (secret[:16], secret[-16:]):
+                self.assertNotIn(half, self.content(folder, name), name)
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes every folder")
+    def test_a_folder_that_cannot_be_written_is_refused(self):
+        folder, _ = self.texts()
+        os.unlink(os.path.join(folder, "texts.json"))
+        os.unlink(os.path.join(folder, "texts-index.md"))
+        os.chmod(folder, 0o500)
+        self.addCleanup(os.chmod, folder, 0o700)
+        self.refused("cannot be written", folder)
 
     def test_a_text_is_written_in_its_current_version(self):
         path = self.track("docs/a.md", "old words\n")

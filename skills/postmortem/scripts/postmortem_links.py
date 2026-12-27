@@ -35,7 +35,6 @@ PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:-\d+)*|#[\w-]*)+$")  # `file.py
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
 # An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know.
 ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\.|[^'\\])*'""", re.DOTALL)
-DEFINITION_TARGET = re.compile(r"(?<!\\)\]:[\s>]*([^\s>])")  # `]:`, then spaces, new lines and quote marks
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
@@ -227,22 +226,23 @@ def span_targets(content, bases, scripts):
 
 
 def placed(rule):
-    """The inline rule of the parser, which also notes the source lines of its tokens, counted in their block: the first line, the
-    line of the target of a link, and the last line. The parser gives no position to an inline token."""
+    """The inline rule of the parser, which also notes on its tokens the source line, counted in their block, and whether a link is
+    a footnote use (`[^1]`). The parser gives neither."""
     def noted(state, silent):
         start, count = state.pos, len(state.tokens)
         found = rule(state, silent)
         if found and not silent:
-            target = start
+            footnote = False
             label = start + 1 if state.src[start] == "!" else start
             if state.src[label] == "[":
                 end = state.md.helpers.parseLinkLabel(state, label)
-                if state.src[end + 1:end + 2] == "(" and state.pos > end + 1:  # an inline link: the line of its target
-                    target = end + 2
-                    while state.src[target:target + 1] in (" ", "\n"):
-                        target += 1
+                if not (state.src[end + 1:end + 2] == "(" and state.pos > end + 1):  # a reference link, not an inline link
+                    second = state.src[end + 2:state.pos - 1] if state.src[end + 1:end + 2] == "[" else ""
+                    footnote = (second or state.src[label + 1:end]).startswith("^")
+            line = state.src.count("\n", 0, start)
             for token in state.tokens[count:]:
-                token.meta.setdefault("lines", tuple(state.src.count("\n", 0, place) for place in (start, target, state.pos)))
+                token.meta.setdefault("line", line)
+                token.meta.setdefault("footnote", footnote)
         return found
     return noted
 
@@ -259,20 +259,18 @@ def markdown_parser():
 
 
 def inline_targets(tokens, folder, bases, scripts):
-    """(first line, last line, target) of each dead target of the inline tokens of one block. A link has one line: that of its target.
-    A code span can cross lines."""
+    """(line in the block, target) of each dead target of the inline tokens of one block. The line is that where the link or the
+    code span starts (spec section 12, "line of #1341")."""
     for token in tokens:
         if token.type == "code_inline":
-            first, _, last = token.meta["lines"]
             for target in span_targets(token.content, bases, scripts):
-                yield first, last, target
+                yield token.meta["line"], target
         elif token.type in ("link_open", "image"):
-            start, line, _ = token.meta["lines"]
-            target = token.attrGet("href" if token.type == "link_open" else "src")
-            if dead_link(target, folder):
-                yield line, line, target
-            for first, last, found in inline_targets(token.children or [], folder, bases, scripts):  # the text of an image
-                yield start + first, start + last, found
+            line, target = token.meta["line"], token.attrGet("href" if token.type == "link_open" else "src")
+            if not token.meta["footnote"] and dead_link(target, folder):
+                yield line, target
+            for inner, found in inline_targets(token.children or [], folder, bases, scripts):  # the text of an image
+                yield line + inner, found
 
 
 def shell_targets(body, bases, scripts):
@@ -293,31 +291,14 @@ def block_start(token, lines):
     return next((n for n in range(*token.map) if first in lines[n]), token.map[0])
 
 
-def span_line(target, lines, first, last):
-    """The line of a target in the lines of its code span: the line that holds it; else the line that holds its first and last word
-    (other spacing, a flag); else the line that holds its script name or, for a path with a space, its first word."""
-    words = target.split()
-    needle = words[-1] if words[0] in MANAGERS else words[0]
-    holds = (lambda line: target in line, lambda line: words[0] in line and words[-1] in line, lambda line: needle in line)
-    return next((n for test in holds for n in range(first, last + 1) if test(lines[n])), first)
-
-
-def definition_line(definition, lines):
-    """The line of the target of a reference definition: the first text after `]:`."""
-    start, end = definition["map"]
-    block = "\n".join(lines[start:end])
-    target = DEFINITION_TARGET.search(block)
-    return start + block.count("\n", 0, target.start(1)) if target else start
-
-
 def markdown_targets(parser, text, folder, bases, scripts):
     """(line index, target) of each dead target of a text."""
     env, lines = {}, text.split("\n")
     for token in parser.parse(text, env):
         if token.type == "inline":
             start = block_start(token, lines)
-            for first, last, target in inline_targets(token.children, folder, bases, scripts):
-                yield span_line(target, lines, start + first, start + last) if first != last else start + first, target
+            for line, target in inline_targets(token.children, folder, bases, scripts):
+                yield start + line, target
         elif token.type == "fence" and (token.info.split() or [""])[0].lower() in LANGUAGES:
             for index, target in shell_targets(token.content, bases, scripts):
                 yield token.map[0] + 1 + index, target
@@ -325,7 +306,7 @@ def markdown_targets(parser, text, folder, bases, scripts):
     for reference in (*env.get("references", {}).items(), *((entry["label"], entry) for entry in env.get("duplicate_refs", ()))):
         label, definition = reference
         if not label.startswith("^") and dead_link(definition["href"], folder):  # `[^1]: text` is a footnote
-            yield definition_line(definition, lines), definition["href"]
+            yield definition["map"][0], definition["href"]
 
 
 def dead_targets(text, folder, root, scripts, parser):

@@ -161,42 +161,39 @@ class LinkTest(TextCase):
                    "[e](docs/amp&amp;.md) [f](docs/with%20space.md) [g](<docs/gone file.md>) [h](docs/g\u00f3ne.md)\n")
         self.assertEqual(self.scan(content), ["docs/gone file.md", "docs/g\u00f3ne.md"])
 
-    def test_the_line_of_a_dead_target_in_a_paragraph(self):
-        self.track("notes.md", "one\ntwo `a\nb` [x](\ngone-1.md) three\n`docs/gone.sh\n--all`\n\n[r]: gone-2.md\n[r]: gone-3.md\n")
-        lines = {item["target"]: item["line"] for event in self.collect()["events"] if event["event"] == "dead-link"
-                 for item in event["targets"]}
-        self.assertEqual(lines, {"gone-1.md": 4, "docs/gone.sh": 5, "gone-2.md": 8, "gone-3.md": 9})
-
-
-    def test_the_line_of_a_target_that_the_text_writes_in_another_form(self):
-        self.track("notes.md", "one `a\nb` two [x](docs/no\\_1.md)\nthree [long\ntext](docs/no&amp;2.md) `docs/My\nGone.md`\n\n"
-                               "# `c` [y](docs/no\\_3.md)\n\n![i `docs/gone\\.sh`\n](docs/no\\_4.png)\n")
-        lines = {item["target"]: item["line"] for event in self.collect()["events"] if event["event"] == "dead-link"
-                 for item in event["targets"]}
-        self.assertEqual(lines, {"docs/no_1.md": 2, "docs/no&2.md": 4, "docs/My Gone.md": 4, "docs/no_3.md": 7, "docs/gone\\.sh": 9,
-                                 "docs/no_4.png": 10})
-
-
     def lines_of(self, content):
         self.track("notes.md", content)
         return {item["target"]: item["line"] for event in self.collect()["events"] if event["event"] == "dead-link"
                 for item in event["targets"]}
 
-    def test_the_line_of_a_definition_with_its_target_on_the_next_line(self):
-        content = "[a]:\n  gone-1.md\n\n> [b\\]: c]:\n> <gone-2.md>\n\n- [d]:\n\n[e]: gone-3.md\n\n[e]:\n  gone\\_4.md\n"
-        self.assertEqual(self.lines_of(content), {"gone-1.md": 2, "gone-2.md": 5, "gone-3.md": 9, "gone_4.md": 12})
+    def test_the_line_of_a_plain_form_is_exact(self):
+        """Spec section 12, "line of #1341". An earlier line of the block holds the same words."""
+        self.track("package.json", json.dumps({"scripts": {}}))
+        content = ("about gone-1.md and docs/gone.sh\n[a](gone-1.md) then npm run zz of prose\n`docs/gone.sh` and\n`npm run zz`\n\n"
+                   "> quoted gone-2.md\n> [b](gone-2.md)\n\n- item gone-3.md\n  ![i](gone-3.md)\n\n"
+                   "[a\\\\]: gone-4.md\n[c]: gone-5.md\n\n```sh\n# ./gone-6\n./gone-6\n```\n")
+        self.assertEqual(self.lines_of(content), {"gone-1.md": 2, "docs/gone.sh": 3, "npm run zz": 4, "gone-2.md": 7, "gone-3.md": 10,
+                                                  "gone-4.md": 12, "gone-5.md": 13, "./gone-6": 17})
+
+    def test_the_line_of_a_form_over_two_lines_is_a_line_of_its_block(self):
+        self.track("package.json", json.dumps({"scripts": {}}))
+        content = ("one\n[x](\ngone-1.md) two `echo a\nnpm  run zz` and `docs/My\nGone.md`\nthree [y](docs/no&amp;2.md)\n\n"
+                   "[a]:\n  gone-3.md\n\n[b\\\\]:\n  gone-4.md\n")
+        blocks = {"gone-1.md": (1, 6), "npm run zz": (1, 6), "docs/My Gone.md": (1, 6), "docs/no&2.md": (1, 6), "gone-3.md": (8, 9),
+                  "gone-4.md": (11, 12)}
+        lines = self.lines_of(content)
+        self.assertEqual(sorted(lines), sorted(blocks))
+        for target, (first, last) in blocks.items():
+            self.assertTrue(first <= lines[target] <= last, (target, lines[target]))
 
     def test_the_line_of_a_target_after_a_line_that_the_parser_strips(self):
         content = "\u00a0\n[l](gone-1.md)\n\n> \u3000\n> [l](gone-2.md)\n"
         self.assertEqual(self.lines_of(content), {"gone-1.md": 2, "gone-2.md": 5})
 
-    def test_the_line_of_a_reference_link_before_a_parenthesis(self):
-        self.assertEqual(self.lines_of("see [a](\nfoo bar) end\n\n[a]: gone.md\n"), {"gone.md": 1})
-
-    def test_the_line_of_a_script_name_in_a_code_span_over_two_lines(self):
-        self.track("package.json", json.dumps({"scripts": {}}))
-        content = "see `echo a\nnpm  run gone-1` here\n\nand `echo gone-2\npnpm run -w pkg gone-2` too\n\n`\ndocs/My\nGone.md`\n"
-        self.assertEqual(self.lines_of(content), {"npm run gone-1": 2, "pnpm run gone-2": 5, "docs/My Gone.md": 8})
+    def test_a_footnote_use_is_no_link(self):
+        content = ("see this[^1] and [that][^2] and [^3][] ![i][^1]\n\n[^1]: Source.\n[^2]: Other.\n[^3]: More.\n\n"
+                   "[x](gone.md) [^4](inline.md)\n")
+        self.assertEqual(self.scan(content), ["gone.md", "inline.md"])
 
 
 class SpanTest(TextCase):
@@ -364,9 +361,10 @@ class FenceTest(TextCase):
 class ScriptTest(TextCase):
     def test_the_script_name_of_each_package_manager(self):
         self.track("web/package.json", json.dumps({"scripts": {"build": "x", "test": "y"}}))
-        content = ("`npm run build` `npm run gone-1` `npm run <name>`\n\n```sh\npnpm run gone-2 -- --all\n"
-                   "cd web && yarn run test\nnpm run --silent gone-3;\nnpm run -w web build\n# npm run gone-4\n```\n\nnpm run gone-5")
-        self.assertEqual(self.scan(content), ["npm run gone-1", "pnpm run gone-2", "npm run gone-3"])
+        content = ("`npm run build` `npm run gone-1` `npm run <name>`\n\n```sh\ncd . && pnpm run gone-2 -- --all\n"
+                   "cd web && yarn run test\nnpm run --silent gone-3;\nnpm run -w web build\ncd . && yarn run gone-6\nnpm run --workspace web build\n"
+                   "npm run --prefix web build\n# npm run gone-4\n```\n\nnpm run gone-5")
+        self.assertEqual(self.scan(content), ["npm run gone-1", "pnpm run gone-2", "npm run gone-3", "yarn run gone-6"])
 
     def test_an_untracked_package_json_does_not_count(self):
         self.write(os.path.join(self.main, "package.json"), json.dumps({"scripts": {"build": "x"}}))
@@ -448,6 +446,13 @@ class ScanScopeTest(TextCase):
             self.assertIn(wanted, batch)
         self.assertNotIn(secret, batch)
         self.assertNotIn(secret, json.dumps(data))
+
+    def test_the_sample_holds_the_text_of_each_dead_line(self):
+        self.track("notes.md", "one\n  run [a](gone.md) now  \n")
+        data = self.collect()
+        self.assertEqual(data["events"][0]["targets"], [{"target": "gone.md", "line": 2, "source": "run [a](gone.md) now"}])
+        with open(os.path.join(os.path.dirname(self.output["run_data"]), data["groups"][0]["batch"])) as handle:
+            self.assertIn("line 2, dead: gone.md: run [a](gone.md) now", handle.read())
 
     def test_no_line_of_a_private_key_reaches_a_file(self):
         body = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj", "Xy7secretBODYtwoQ9"]

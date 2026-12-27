@@ -66,9 +66,19 @@ class CheckTest(CheckCase):
         for answer in ({}, ["text"], [self.problem(kind="other")], [self.problem(title="")], [self.problem(cause=None)],
                        [self.problem(change=3)], [self.problem(quotes=[])], [self.problem(quotes="a text of it")],
                        [self.problem(groups="g1")], [self.problem(groups=None)], [self.problem(contradicts=None)],
-                       [self.problem(extra=1)]):
+                       [self.problem(extra=1)], [self.problem(texts="x")], [self.problem(groups=[1])],
+                       [self.problem(quotes=[None])]):
             with self.subTest(answer=answer):
                 self.refused("form", answer)
+
+    def test_each_kind_is_accepted(self):
+        for kind in ("failure", "correction", "waste", "stale"):
+            with self.subTest(kind=kind):
+                self.accepted([self.problem(kind=kind)])
+
+    def test_a_folder_with_no_run_data_is_refused(self):
+        os.remove(os.path.join(self.out, "run.json"))
+        self.refused_with("run.json of the --out folder cannot be read")
 
     def test_an_unknown_group_id(self):
         self.refused("unknown group", [self.problem(groups=["g999"])])
