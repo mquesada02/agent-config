@@ -1,7 +1,6 @@
 """Tests of the texts in scope, the used texts and the command `texts` (spec #1330, 1.6, 7.3, 7.5, 11.8)."""
 import json
 import os
-import shutil
 import unittest
 
 from helper_postmortem import PostmortemCase, message, result, typed, use
@@ -145,6 +144,14 @@ class ScopeTest(UsedCase):
         self.track("code.py")
         self.assertEqual(sorted(self.scope()), sorted([memory, tracked, long_suffix, rules, self.user_skill, self.repo_skill,
                                                       os.path.join(self.config, "skills", "linked", "SKILL.md")]))
+
+    def test_a_text_that_two_paths_name_is_in_scope_once(self):
+        tracked = self.track("docs/a.md")
+        os.makedirs(self.memory, exist_ok=True)
+        linked = os.path.join(self.memory, "linked.md")
+        os.symlink(tracked, linked)
+        found = self.scope()
+        self.assertEqual([path for path in found if os.path.realpath(path) == os.path.realpath(tracked)], [linked])
 
     def test_a_tracked_markdown_file_of_the_config_repo_in_a_run_on_another_repo(self):
         self.init_repo(self.config, "https://github.com/acme-org/agent-config.git")
@@ -361,7 +368,6 @@ class TextsTest(UsedCase):
         folder, _ = self.texts()
         self.refused("already", folder)
         self.refused("run.json", self.folder("empty"))
-        shutil.rmtree(folder)
         self.collect()
         folder = os.path.dirname(self.output["run_data"])
         self.refused("answer", folder, "--answer", os.path.join(self.root, "none.json"))

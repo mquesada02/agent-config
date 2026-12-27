@@ -51,7 +51,6 @@ class LinkTest(TextCase):
                    + "".join(f"[x]({target}) " for target in PLACEHOLDERS))
         self.assertEqual(self.scan(content), [])
 
-
     def test_a_link_in_angle_brackets(self):
         content = "[a](<docs/gone.md>) [b](<docs/gone file.md>) [c](<docs/real.md>)\n\n[ref]: <docs/gone two.md>\n"
         self.assertEqual(self.scan(content), ["docs/gone.md", "docs/gone file.md", "docs/gone two.md"])
@@ -65,7 +64,6 @@ class LinkTest(TextCase):
                    "- item\n\n    [in a list](gone-5.md)\n\nparagraph\n    [continued](gone-6.md)\n")
         self.assertEqual(self.scan(content), ["gone-5.md", "gone-6.md"])
 
-
     def test_a_link_with_a_markdown_escape(self):
         self.write(os.path.join(self.main, "docs", "a_b.md"), "x")
         self.assertEqual(self.scan("[a](docs/a\\_b.md) [b](docs/no\\_b.md)"), ["docs/no_b.md"])
@@ -73,7 +71,6 @@ class LinkTest(TextCase):
     def test_a_reference_definition_in_a_quote_or_a_list(self):
         content = "> [a]: gone-quoted.md\n\n- item\n\n    [b]: gone-listed.md\n\n- [c]: gone-item.md\n"
         self.assertEqual(self.scan(content), ["gone-quoted.md", "gone-listed.md", "gone-item.md"])
-
 
     def test_prose_after_a_label_is_no_reference_definition(self):
         content = ("[Note]: Always run tests first.\n\n- [TODO]: fix the thing\n\n- [ ]: nothing\n\n"
@@ -98,7 +95,6 @@ class LinkTest(TextCase):
         content = "<pre>\n[a](gone-pre.md)\n</pre>\n<pre>[b](gone-one.md)</pre>\n\n[c](gone.md)\n"
         self.assertEqual(self.scan(content), ["gone.md"])
 
-
     def test_a_stray_backtick_does_not_keep_a_comment(self):
         self.assertEqual(self.scan("- use the ` key\n- <!-- [a](gone-comment.md) --> and `x`\n"), [])
 
@@ -108,7 +104,6 @@ class LinkTest(TextCase):
 
     def test_an_indented_code_line_opens_no_raw_html_block(self):
         self.assertEqual(self.scan("text\n\n    <pre>\n\n[c](gone.md)\n"), ["gone.md"])
-
 
     def test_a_fence_in_an_html_comment_is_no_fence(self):
         content = "<!--\n```bash\nnosuch1\n-->\n\nsee `./nope/x.py`\n<!--\n```bash\nnosuch2\n```\n-->\n\n[a](gone.md)\n"
@@ -128,7 +123,6 @@ class LinkTest(TextCase):
     def test_indented_code_right_after_a_fence(self):
         content = "```\nx\n```\n    [x](nope-1.md)\n\n> ```\n> x\n> ```\n>     [x](nope-2.md)\n\n<pre>\n</pre>\n    [x](nope-3.md)\n"
         self.assertEqual(self.scan(content), [])
-
 
     def test_indented_code_after_a_list_has_ended(self):
         content = ("- item\n\n```sh\nls\n```\n\n    [x](gone-1.md)\n\n- item\n\n<!--\nc\n-->\n\n    [x](gone-2.md)\n\n"
@@ -224,7 +218,6 @@ class SpanTest(TextCase):
 
     def test_a_span_inside_the_text_of_a_link(self):
         self.assertEqual(self.scan("[see `docs/gone.md`](docs/real.md)"), ["docs/gone.md"])
-
 
     def test_a_path_with_a_space_is_one_target(self):
         self.write(os.path.join(self.main, "docs", "My Real.md"), "x")
@@ -341,7 +334,6 @@ class FenceTest(TextCase):
     def test_a_block_with_prompts_checks_only_the_prompt_lines(self):
         self.assertEqual(self.block("$ nosuchprogram\nsome output it's here\n$ git status", "console"), ["nosuchprogram"])
 
-
     def test_a_block_inside_a_quote(self):
         content = "> ```sh\n> nosuch1\n> cat <<EOF\n> nosuch2\n> EOF\n> ```\n> > ~~~bash\n> > nosuch3\n\n```sh\nnosuch4\n```\n"
         self.assertEqual(self.scan(content), ["nosuch1", "nosuch3", "nosuch4"])
@@ -355,7 +347,6 @@ class FenceTest(TextCase):
     def test_prompts_with_a_heredoc(self):
         body = "$ cat <<EOF\n> nosuch1\n> EOF\n$ nosuch2\n$ cat <<END\nnosuch3\nEND\n$ nosuch4"
         self.assertEqual(self.block(body, "console"), ["nosuch2", "nosuch4"])
-
 
     def test_a_block_that_opens_on_the_line_of_a_list_item(self):
         content = "- ```sh\n  nosuch-in-list\n  ```\n\n1. ```python\n   [x](gone-code.md)\n   ```\n\nsee [y](gone-after.md)\n"
@@ -382,7 +373,6 @@ class FenceTest(TextCase):
         body = "[[ -f x &&\n -d y ]]\ntrue ||\n  nosuch1\ntrue |  # why\n  nosuch2\n# a &&\nnosuch3"
         self.assertEqual(self.block(body), ["nosuch3"])
 
-
     def test_an_operator_in_a_comment_continues_no_line(self):
         self.assertEqual(self.block("ls # a ||\nnosuch1\nls # table |\nnosuch2\nls # a \\\nnosuch3"),
                          ["nosuch1", "nosuch2", "nosuch3"])
@@ -402,7 +392,6 @@ class FenceTest(TextCase):
         self.track("package.json", json.dumps({"scripts": {}}))
         self.assertEqual(self.block("scripts/run-<name>.sh\nnpm run build:<env>\nnpm run gone-<x>"), [])
 
-
     def test_a_heredoc_after_a_let_command_is_still_a_heredoc(self):
         self.assertEqual(self.block("let x=1; cat <<EOF\nnosuch1\nEOF\nnosuch2"), ["nosuch2"])
 
@@ -410,11 +399,9 @@ class FenceTest(TextCase):
         self.assertEqual(self.block("echo case\n(nosuch1)\nif true; then case $1 in\n(one) echo ;;\nesac; fi\n(nosuch2)"),
                          ["nosuch1", "nosuch2"])
 
-
     def test_an_ansi_c_string_with_an_escaped_quote_is_closed(self):
         self.assertEqual(self.block("echo $'it\\'s'\nnosuch1\necho \"a $' b\"\nnosuch2\n# don't $'\nnosuch3"),
                          ["nosuch1", "nosuch2", "nosuch3"])
-
 
     def test_a_command_word_with_a_nul_ends_no_run(self):
         self.assertEqual(len(self.block("~a\x00 x\nnosuch1")), 2)
@@ -437,7 +424,6 @@ class ScriptTest(TextCase):
         self.assertEqual(self.scan("`npm run build`"), [])
         self.assertIn("package.json", json.dumps(self.output["unavailable"]))
 
-
     def test_no_script_is_missing_when_git_cannot_list_the_files(self):
         self.track("package.json", json.dumps({"scripts": {"build": "x"}}))
         self.write(os.path.join(self.memory, "note.md"), "`npm run build`")
@@ -445,17 +431,14 @@ class ScriptTest(TextCase):
         self.assertEqual(self.dead(self.collect()), {})
         self.assertIn("git cannot list", json.dumps(self.output["unavailable"]))
 
-
     def test_a_script_name_before_a_redirection(self):
         self.track("package.json", json.dumps({"scripts": {"build": "x"}}))
         self.assertEqual(self.scan("```sh\nnpm run gone>log\nnpm run build>log\nnpm run gone2 2>&1\n```\n"),
                          ["npm run gone", "npm run gone2"])
 
-
     def test_a_package_json_with_a_byte_order_mark(self):
         self.track("package.json", "\ufeff" + json.dumps({"scripts": {"build": "x"}}))
         self.assertEqual(self.scan("```sh\nnpm run build\nnpm run gone\n```\n"), ["npm run gone"])
-
 
     def test_a_long_run_of_line_numbers_ends_in_time(self):
         target = "/tmp/nosuch-b" + ":1" * 40 + "x"
@@ -556,10 +539,6 @@ class ConfigRepoTest(TextCase):
         self.assertEqual(self.dead(self.collect()), {})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class NoParserTest(TextCase):
     """Spec section 12, "parser of #1341": the package `markdown_it` cannot be loaded."""
 
@@ -587,3 +566,7 @@ class NoParserTest(TextCase):
         self.assertEqual(check.returncode, 0, check.stderr)
         status = self.script("status", "--repo", self.main)
         self.assertEqual(status.returncode, 0, status.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

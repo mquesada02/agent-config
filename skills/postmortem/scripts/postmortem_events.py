@@ -1,11 +1,12 @@
 """The events of `collect` (spec #1330, sections 6 and 7): it reads the transcripts of the read sessions, finds the events, gives each
 one its minutes and writes the event batches. `postmortem.py` imports this module. The sources that are no transcript come in as
-arguments: `postmortem_reviews.py` reads the review rounds, audit records
-and closed pull requests, and `postmortem_texts.py` scans the texts for dead links.
+arguments: `postmortem_reviews.py` reads the review rounds, audit records and closed pull requests, and `postmortem_texts.py` scans
+the texts for dead links.
 
-An event is one case, but a `dead-link` event has one case per dead target. An event holds its kind (`call-denied`, ...), its place (session, transcript, row), the text of its label, its
-minutes as `spans` ({transcript: intervals}, so that one minute of one transcript can count once) and the rows of its sample. An
-event whose `spans` is None is not measured. A group is all events of one kind and label. Each `owner-input` event is its own group.
+An event is one case, but a `dead-link` event has one case per dead target. An event holds its kind (`call-denied`, ...), its place
+(session, transcript, row), the text of its label, its minutes as `spans` ({transcript: intervals}, so that one minute of one
+transcript can count once) and the rows of its sample. An event whose `spans` is None is not measured. A group is all events of one
+kind and label. Each `owner-input` event is its own group.
 """
 import collections
 import copy

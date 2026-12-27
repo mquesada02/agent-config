@@ -54,7 +54,7 @@ The `.gitignore` file ignores everything and then allows these files:
 | `skills/testing/*.md` | The `testing` skill: the router (`SKILL.md`) and its Markdown modules |
 | `skills/testing/scripts/*` | The `testing` skill scripts (Python 3.11 or newer, for `tomllib`) |
 | `skills/testing/tests/*` | The `testing` skill unit tests. The declared test command runs them |
-| `skills/postmortem/scripts/*` | The `postmortem` skill script: `status` prints the stored state of the postmortems of a repo, and `collect` finds the sessions of the repo since the last postmortem, finds their denied calls, repeated failed commands, stopped workers, inputs of the owner, failed audits, review caps, failed and repeated test runs and discarded work (closed pull requests included), scans the texts of the repo for dead paths, links and commands, and writes the run data, the list of the texts in scope and masked event batches; `texts` writes the batches of the used and contradicted texts, and `check` accepts or refuses the answer of a reader. It changes no stored state. The dead-link scan needs the Python package `markdown-it` (version 3) |
+| `skills/postmortem/scripts/*` | The `postmortem` skill script: `status` prints the stored state of the postmortems of a repo, and `collect` finds the sessions of the repo since the last postmortem, finds their denied calls, repeated failed commands, stopped workers, inputs of the owner, failed audits, review caps, failed and repeated test runs and discarded work (closed pull requests included), scans the texts of the repo for dead paths, links and commands, and writes the run data, the list of the texts in scope and masked event batches; `texts` writes the batches of the used and contradicted texts, and `check` accepts or refuses the answer of a reader. It changes no stored state. The dead-link scan needs the Python package `markdown-it-py` (version 3, imported as `markdown_it`) |
 | `skills/postmortem/tests/*` | The `postmortem` skill unit tests. The declared test command runs them |
 | `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` | This file and the license texts |
 
@@ -80,6 +80,8 @@ other hook scripts, and `skills/synced/` (skills that claude.ai syncs).
    - Python (`python3`). The runtime scripts in `hooks/` (the hooks and their
      commands, not the tests) need 3.11 or newer. The tests
      (`python3 scripts/run-tests.py`) need 3.11 or newer too.
+   - The Python package `markdown-it-py` (version 3), for the dead-link scan of
+     the `postmortem` skill and its tests.
    - bash 4.4 or newer, git 2.32 or newer, `tar`, `grep`, `awk` and GNU coreutils
      (for `sort -V`). The hooks and the update script use them.
 4. Start Claude Code and run `/plugin` to install any plugin from
