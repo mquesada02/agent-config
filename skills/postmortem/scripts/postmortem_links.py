@@ -3,6 +3,7 @@ texts are scanned. The CommonMark parser `markdown-it` reads the Markdown: its b
 inside a text is not a Bash call: it follows 6.6 and section 12. Heredocs and quotes of a fenced block are read with the Bash
 reader of this repo.
 """
+import errno
 import json
 import os
 import re
@@ -22,6 +23,7 @@ SHELL_WORDS = frozenset("""
 LANGUAGES = ("sh", "bash", "console")
 PLACEHOLDER = frozenset("<>*${")
 MASK = "***"
+NAME_BYTES = 255  # the longest name of a file, in bytes
 MANAGERS = ("npm", "pnpm", "yarn")
 MANAGER_VALUE_FLAGS = ("-w", "--workspace", "--prefix")
 TRAILING_OPERATOR = re.compile(r"(?:&&|\|\|?)\s*$")
@@ -48,7 +50,10 @@ def missing(path):
         os.stat(path)
     except (FileNotFoundError, NotADirectoryError):
         return True
-    except (OSError, ValueError):
+    except OSError as problem:
+        # a longer name is no file; a whole path over its own limit, with the same error, can be one
+        return problem.errno == errno.ENAMETOOLONG and any(len(os.fsencode(part)) > NAME_BYTES for part in path.split("/"))
+    except ValueError:
         return False
     return False
 

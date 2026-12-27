@@ -254,6 +254,16 @@ class SpanTest(TextCase):
         self.assertEqual(self.scan(content), ["docs/gone.sh", "docs/gone-tool", "docs/gone-run", "docs/gone-cmd"])
 
 
+class LongNameTest(TextCase):
+    def test_a_name_over_the_limit_of_the_file_system_is_missing(self):
+        name = "docs/" + "y" * 300
+        content = f"`{name}.md` [a]({name}-2.md)\n\n```sh\n./{name}.sh\n```\n"
+        self.assertEqual(self.scan(content), [f"{name}.md", f"{name}-2.md", f"./{name}.sh"])
+
+    def test_a_whole_path_over_the_limit_with_short_names_is_not_known_to_be_missing(self):
+        self.assertEqual(self.scan("`docs/" + "abcdefghi/" * 500 + "x.md`\n"), [])
+
+
 class FenceTest(TextCase):
     def block(self, body, language="sh"):
         return self.scan(f"```{language}\n{body}\n```\n")
