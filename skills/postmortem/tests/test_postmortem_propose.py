@@ -3,6 +3,7 @@ F30 and F31 of section 12)."""
 import glob
 import json
 import os
+import re
 import resource
 import stat
 import subprocess
@@ -928,6 +929,236 @@ class ReportTest(ProposeCase):
         self.assertIn("> in plain words", part[1])
 
 
+EMPTY_REPORT = """# Postmortem r1
+
+## Run
+
+- range: {start} to 2026-03-01T12:00:00.000Z
+- lost period: none
+- waiting time for the owner: 0 minutes
+- unreadable rows: 0
+- calls with an unknown result, counted as not failed: 0
+- review rounds not used, their reviewer has no transcript: 0
+
+## Sessions
+
+Read: 0
+Skipped, they run: 0
+Unattributed, not read:
+- none
+
+## Sources not available
+
+- none
+
+## Issues with an unknown state
+
+- none
+
+## Problems
+
+None.
+
+## Known problems
+
+None.
+
+## Rejected problems
+
+None.
+
+## Problems with a proposal to apply
+
+None.
+
+## Groups that no problem names
+
+- none
+
+## Proposals
+
+No proposal.
+"""
+
+FULL_REPORT = """# Postmortem r1
+
+## Run
+
+- range: {start} to 2026-03-01T12:00:00.000Z
+- lost period: L1 to L2
+- the ledgers and the audit records from before B are lost
+- waiting time for the owner: 1.5 minutes
+- unreadable rows: 2
+- calls with an unknown result, counted as not failed: 3
+- review rounds not used, their reviewer has no transcript: 4
+
+## Sessions
+
+Read: 1
+- s1: from A to 2026-02-01T00:00:00.000Z
+Skipped, they run: 1
+- s2: read from 2026-02-02T00:00:00.000Z in the next run
+Unattributed, not read:
+- /trees: 5 sessions
+
+## Sources not available
+
+- gh: not found
+- tests-failed not checked: no command
+- tracker: the search for an issue failed: a known one
+
+## Issues with an unknown state
+
+- {unknown}
+
+## Problems
+
+### events
+
+failure, new cases: 3, minutes: 2.5
+Cause: the cause
+Proposal: r1-p1
+Quote: said in the batch
+- call-denied, 2.5 minutes: session s1, transcript t.jsonl, row 9
+  - detail
+- dead link, not measured: gone.md (c.md, line 7: see gone)
+- statement, not measured: The build uses make. ({guide}, line 3)
+
+### no line
+
+correction, new cases: 1, minutes: 0
+Cause: the cause
+Proposal: r1-p2
+- statement, not measured: words of no line ({guide})
+
+## Known problems
+
+### a known one
+
+failure, new cases: 0, minutes: 0
+Cause: the cause
+Open issue: {unknown}
+No proposal
+Quote: no new case
+
+## Rejected problems
+
+### dated
+
+failure, new cases: 0, minutes: 0
+Cause: the cause
+Rejected on 2026-01-02T03:04:05.000Z (r0-p1)
+No proposal
+Quote: xxxxxxxx
+
+### undated
+
+failure, new cases: 0, minutes: 0
+Cause: the cause
+Rejected on an unknown date (r0-p2)
+No proposal
+Quote: xxxxxxxx
+
+## Problems with a proposal to apply
+
+### never tried
+
+failure, new cases: 0, minutes: 0
+Cause: the cause
+Proposal r0-p4 is to apply, result: none
+No proposal
+Quote: xxxxxxxx
+
+### waiting
+
+failure, new cases: 0, minutes: 0
+Cause: the cause
+Proposal r0-p3 is to apply, result: failed
+No proposal
+Quote: xxxxxxxx
+
+## Groups that no problem names
+
+- g3 worker-stopped: not named (count 2, 3 minutes)
+
+## Proposals
+
+### r1-p1: events
+
+action: new-issue, target: src/app.py
+answer: none, result: none
+- title: fix the gate
+  > The change.
+
+### r1-p2: no line
+
+action: edit-memory, target: {note}
+answer: none, result: none
+- file: {note}
+  old:
+  > before
+  new:
+  > after
+"""
+
+
+class ReportTextTest(ProposeCase):
+    """9.2: each part and each line of a report with every kind of entry, and of a report with nothing."""
+
+    END = "2026-03-01T12:00:00.000Z"
+
+    def report_of(self, problems, **run):
+        self.run_of()
+        start = self.run_data["range"]["from"]
+        data = {**self.run_data, "range": {"from": start, "to": self.END}, "lost": None, "lost_at_boot": None, "waiting_minutes": 0,
+                "invalid_rows": 0, "unknown_results": 0, "rounds_without_transcript": 0, "unavailable": [], "not_checked": [],
+                "sessions": {"read": [], "skipped": [], "unattributed": []}, "events": [], "groups": [], **run}
+        self.write(os.path.join(self.out, "run.json"), json.dumps(data))
+        self.propose(*problems)
+        return start
+
+    def test_a_report_with_nothing(self):
+        start = self.report_of([])
+        self.assertEqual(self.report, EMPTY_REPORT.format(start=start))
+
+    def test_a_report_with_every_part(self):
+        unknown = "https://github.com/acme-org/widget-app/issues/4"
+        self.state(proposals=[
+            self.earlier("r0-p1", answer="reject"), self.earlier("r0-p2", answer="reject", answered=None),
+            self.earlier("r0-p3", result="failed"), self.earlier("r0-p4", result=None), self.earlier("r0-p5", issue=unknown)])
+        groups = [{"id": "g1", "event": "call-denied", "label": "named", "count": 1, "minutes": 2.5},
+                  {"id": "g2", "event": "dead-link", "label": "named too", "count": 1, "minutes": None},
+                  {"id": "g3", "event": "worker-stopped", "label": "not named", "count": 2, "minutes": 3},
+                  {"id": "g4", "event": "owner-input", "label": "an input", "count": 1, "minutes": 0}]
+        events = [{"event": "call-denied", "group": "g1", "session": "s1", "transcript": "t.jsonl", "row": 9, "time": at(1),
+                   "minutes": 2.5, "spans": {"t.jsonl": [["2026-02-01T00:00:00.000Z", "2026-02-01T00:02:30.000Z"]]},
+                   "evidence": ["detail"]},
+                  {"event": "dead-link", "group": "g2", "text": "c.md", "spans": None,
+                   "targets": [{"target": "gone.md", "line": 7, "source": "see gone"}]}]
+        problems = [
+            self.problem("events", groups=["g1", "g2"], texts=[self.guide], quotes=["The build uses make.", "said in the batch"],
+                         target="src/app.py", text=self.issue_text()),
+            self.problem("no line", kind="correction", texts=[self.guide], quotes=["words of no line"], target=self.note,
+                         text=[{"file": self.note, "old": "before", "new": "after"}]),
+            self.problem("a known one", texts=[self.guide], earlier=["r0-p5"], issue="unknown", issue_states={"r0-p5": "unknown"},
+                         quotes=["no new case"]),
+            *(self.problem(title, texts=[self.guide], earlier=[identifier], quotes=["x" * 8])
+              for title, identifier in (("dated", "r0-p1"), ("undated", "r0-p2"), ("waiting", "r0-p3"), ("never tried", "r0-p4")))]
+        # the problems with an earlier proposal name a group only, so they have no new case
+        for problem in problems[2:]:
+            problem.update(texts=[], groups=[f"g{len(groups) + problems.index(problem)}"])
+        groups += [{"id": problem["groups"][0], "event": "owner-input", "label": "of a known one", "count": 1, "minutes": 0}
+                   for problem in problems[2:]]
+        start = self.report_of(
+            problems, lost={"from": "L1", "to": "L2"}, lost_at_boot="B", waiting_minutes=1.5, invalid_rows=2, unknown_results=3,
+            rounds_without_transcript=4, unavailable=[{"source": "gh", "reason": "not found"}],
+            not_checked=[{"event": "tests-failed", "reason": "no command"}], events=events, groups=groups,
+            sessions={"read": [{"id": "s1", "from": "A", "last": "2026-02-01T00:00:00.000Z"}],
+                      "skipped": [{"id": "s2", "from": "2026-02-02T00:00:00.000Z"}],
+                      "unattributed": [{"parent": "/trees", "sessions": 5}]})
+        self.assertEqual(self.report, FULL_REPORT.format(start=start, unknown=unknown, guide=self.guide, note=self.note))
+
+
 class StateTest(ProposeCase):
     """5.1 to 5.6."""
 
@@ -1074,6 +1305,250 @@ class StateTest(ProposeCase):
             resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
         return subprocess.run([sys.executable, "-I", SCRIPT, "propose", "--repo", self.main, "--out", self.out, "--problems",
                                self.file_of([])], env=self.env, capture_output=True, text=True, preexec_fn=limit, timeout=120)
+
+
+class BoundaryTest(ProposeCase):
+    """The limits of each rule: a case for each change that the other tests let pass."""
+
+    def setUp(self):
+        super().setUp()
+        self.rows(*self.stops(2))
+
+    def stop(self, **keys):
+        return self.problem(groups=[self.group("worker-stopped")], **keys)
+
+    def fresh(self):
+        self.setUp()
+        self.run_of()
+
+    def with_run(self, **keys):
+        self.run_of()
+        self.write(os.path.join(self.out, "run.json"), json.dumps({**self.run_data, **keys}))
+
+    def code(self, target, **keys):
+        return self.stop(target=target, text=self.issue_text(), **keys)
+
+    def statement(self, *quotes, texts=None, **keys):
+        return self.problem(kind="correction", texts=texts or [self.guide], quotes=list(quotes), **keys)
+
+    def test_a_session_entry_of_an_earlier_run_stays_when_the_marker_moves(self):  # 5.4
+        self.run_of()
+        self.session("later", [typed(0, "go", origin="peer", cwd=self.main)])
+        self.state(sessions={"later": {"from": at(0)}})
+        self.propose()
+        self.assertEqual(self.stored()["sessions"]["later"], {"from": at(0)})
+
+    def test_a_folder_of_a_file_remote_is_no_private_name(self):  # 10.5: a local path gives the repo name only
+        self.git(self.main, "remote", "set-url", "origin", f"file://{self.root}/some-folder/the-repo.git")
+        names = self.run_of()["private_names"]
+        self.assertIn("the-repo", names)
+        self.assertNotIn("some-folder", names)
+
+    def test_a_run_file_that_lacks_a_key_is_refused(self):
+        self.run_of()
+        for key in ("range", "repo", "worktrees", "worktree_parents", "sessions", "events", "groups", "texts_in_scope",
+                    "private_names", "invalid_rows", "unavailable", "lost", "lost_at_boot", "waiting_minutes", "unknown_results",
+                    "not_checked", "rounds_without_transcript"):
+            with self.subTest(key=key):
+                data = {name: value for name, value in self.run_data.items() if name != key}
+                self.write(os.path.join(self.out, "run.json"), json.dumps(data))
+                self.refuses("a key is missing")
+
+    def test_only_an_unknown_issue_is_listed_as_unknown(self):  # 9.2
+        self.state(proposals=[self.earlier(issue=ISSUE), self.earlier("r0-p2")])
+        self.run_of()
+        self.propose(self.stop(earlier=["r0-p1", "r0-p2"], issue_states={"r0-p1": "open", "r0-p2": "unknown"}))
+        self.assertEqual(self.section("Issues with an unknown state").strip(), "- none")
+
+    def test_a_problem_or_a_part_of_it_of_a_wrong_type_is_refused(self):
+        self.run_of()
+        for problem in ("", ["target"]):
+            with self.subTest(problem=problem):
+                self.refuses("problem 2 is no object with the keys", content=json.dumps([self.stop(), problem]))
+        self.refuses("earlier is no list of ids", self.stop(earlier=[{}]))
+        for issue in (["link", "state"], {"link": 1, "state": "open"}, {"link": " ", "state": "open"}):
+            with self.subTest(issue=issue):
+                self.refuses("issue is not", self.stop(issue=issue))
+
+    def test_a_text_of_a_wrong_type_is_refused(self):  # 5.8
+        self.run_of()
+        for text in ({"title": " ", "body": "b"}, ["title", "body"]):
+            with self.subTest(text=text):
+                self.refuses("the text of a new issue", self.stop(target="src/app.py", text=text))
+        edit = {"file": self.note, "old": "", "new": "x"}
+        for text in (5, [["file", "old", "new"]], [{**edit, "file": 5}], [{**edit, "file": " "}], [{**edit, "new": None}]):
+            with self.subTest(text=text):
+                self.refuses("the text of a memory change", self.stop(target=self.note, text=text))
+
+    def test_a_refusal_names_the_number_of_its_problem(self):
+        self.run_of()
+        self.refuses("problem 2 names an unknown group id", self.stop(), self.problem(title="two", groups=["g99"]))
+        self.refuses("problem 2: the text of a new issue", self.statement("some words", title="b"),
+                     self.stop(target="src/app.py", text="plain"))
+
+    def test_only_an_accepted_proposal_is_to_apply(self):  # 10.6
+        self.state(proposals=[self.earlier(answer="change", result=None)])
+        self.run_of()
+        self.propose(self.stop(earlier=["r0-p1"]))
+        self.assertIn("None.", self.section("Problems with a proposal to apply"))
+
+    def test_a_quote_at_the_start_of_a_text_is_a_statement(self):
+        self.run_of()
+        proposal = self.one(self.statement("# Guide The build"))
+        self.assertIn(f"({self.guide}, line 1)", self.report)
+        self.assertEqual(len(proposal["statements"]), 1)
+
+    def test_a_mask_alone_quotes_nothing_and_a_mask_after_a_star_does_not_stop_the_command(self):
+        token = "ghp_" + "a1B2" * 9
+        path = self.track("keys.md", f"*{token} end of the line\n")
+        self.run_of()
+        for quote in ("***", "**** end of the line"):
+            with self.subTest(quote=quote):
+                self.fresh_state()
+                self.assertEqual(self.one(self.stop(texts=[path], quotes=[quote]))["statements"], [])
+
+    def fresh_state(self):
+        path = os.path.join(self.state_folder, "state.json")
+        if os.path.exists(path):
+            os.remove(path)
+
+    def test_the_shortest_place_of_a_masked_quote_gives_the_line(self):
+        first, second = "ghp_" + "a1B2" * 9, "ghp_" + "c3D4" * 9
+        path = self.track("keys.md", f"token {first} and more words end\ntoken {second} end\n")
+        self.run_of()
+        self.one(self.statement("token *** end", texts=[path]))
+        self.assertIn(f"({path}, line 2)", self.report)
+
+    def test_a_quote_that_no_text_holds_goes_to_the_unread_text_else_to_the_first_one(self):
+        other = self.track("docs/other.md", "other words\n")
+        gone = self.track("docs/gone.md", "gone words\n")
+        self.run_of()
+        os.remove(gone)
+        for texts, expected in (([self.guide, gone], gone), ([self.guide, other], self.guide)):
+            with self.subTest(texts=texts):
+                self.fresh_state()
+                statements = self.one(self.statement("words of no text", texts=texts))["statements"]
+                self.assertEqual(statements, [{"text": expected, "quote": "words of no text"}])
+
+    def test_a_quote_that_two_texts_hold_is_one_case(self):  # 7.8: one quote per wrong statement
+        other = self.track("docs/other.md", "The build uses make.\n")
+        self.run_of()
+        proposal = self.one(self.statement("The build uses make.", texts=[self.guide, other]))
+        self.assertEqual(len(proposal["cases"]), 1)
+
+    def test_an_earlier_proposal_with_no_statements_or_dead_targets_holds_none(self):
+        old = self.earlier(answer="reject")
+        del old["statements"], old["dead_targets"]
+        self.state(proposals=[old])
+        self.track("notes.md", "[a](gone-a.md)\n")
+        self.run_of()
+        self.propose(self.problem(groups=[self.group("dead-link")], texts=[self.guide], quotes=["The build uses make."],
+                                  earlier=["r0-p1"]))
+        stored = self.stored()["proposals"][0]
+        self.assertEqual((len(stored["cases"]), len(stored["statements"]), len(stored["dead_targets"])), (2, 1, 1))
+
+    def test_an_event_is_new_beside_the_statements_of_an_earlier_proposal(self):
+        self.state(proposals=[self.earlier(statements=[{"text": self.guide, "quote": "The build uses make."}])])
+        self.run_of()
+        self.propose(self.stop(earlier=["r0-p1"]))
+        self.assertIn("new cases: 2", self.report)
+
+    def test_a_new_file_needs_a_top_folder_that_holds_tracked_files_and_is_new(self):
+        self.track("gone/a.md")
+        self.write(os.path.join(self.main, "src", "untracked.py"), "x")
+        os.rename(os.path.join(self.main, "gone"), os.path.join(self.root, "moved"))
+        for target, action in (("src/new.py", "new-issue"), ("src/untracked.py", "list"), ("gone", "list")):
+            with self.subTest(target=target):
+                self.fresh_state()
+                self.run_of()
+                problem = self.code(target) if action == "new-issue" else self.stop(target=target)
+                self.assertEqual(self.one(problem)["action"], action)
+
+    def test_a_path_in_a_nested_or_removed_worktree_stands_for_the_main_checkout(self):  # 10.3
+        nested = os.path.join(self.linked, "nested")
+        self.git(self.main, "worktree", "add", "-q", "-b", "feat/nested", nested)
+        sub, inside = os.path.join(self.trees, "sub"), os.path.join(self.main, "wt")
+        parents = [self.trees, sub, inside, os.path.join(self.root, "no", "such")]
+        for target in (os.path.join(nested, "src", "app.py"), os.path.join(sub, "old", "src", "app.py"),
+                       os.path.join(inside, "old", "src", "app.py"), "src/app.py"):
+            with self.subTest(target=target):
+                self.fresh_state()
+                self.with_run(worktree_parents=parents)
+                self.assertEqual(self.one(self.code(target))["action"], "new-issue")
+
+    def test_a_repo_inside_the_config_folder_is_a_product_repo(self):  # the deepest folder that holds the target
+        repo = os.path.join(self.config, "work", "app")
+        self.init_repo(repo, ORIGIN_URL)
+        self.track("src/app.py", repo=repo)
+        self.session("s2", [typed(0, "go", origin="peer", cwd=repo)] + self.stops(2))
+        self.run_of(repo=repo)
+        made = self.propose(self.code(os.path.join(repo, "src", "app.py")), repo=repo)
+        self.assertEqual([item["action"] for item in made.values()], ["new-issue"])
+
+    def test_a_tracked_file_in_a_run_on_the_config_repo_is_a_config_target(self):
+        self.init_repo(self.config, CONFIG_ORIGIN)
+        self.track("hooks/gate.py", repo=self.config)
+        self.track("docs/a.md", "The docs use sphinx.\n", repo=self.config)
+        self.session("s9", [typed(0, "go", origin="peer", cwd=self.config)])
+        self.run_of(repo=self.config)
+        note = os.path.join(self.config, "projects", re.sub("[^A-Za-z0-9]", "-", self.config), "memory", "n.md")
+        docs = [os.path.join(self.config, "docs", "a.md")]
+        problems = (self.statement("The docs use sphinx.", texts=docs, target="hooks/gate.py", tracker=False, text=self.issue_text()),
+                    self.statement("use sphinx docs", texts=docs, title="b", target=note,
+                                   text=[{"file": note, "old": "", "new": "by fakeuser"}]))
+        made = self.propose(*problems, repo=self.config)
+        self.assertEqual(sorted(item["action"] for item in made.values()), ["edit-memory", "new-issue"])
+
+    def test_a_product_issue_with_no_config_repo_and_no_github_remote_is_not_checked(self):
+        self.git(self.main, "remote", "set-url", "origin", os.path.join(self.root, "bare"))
+        self.run_of()
+        self.assertEqual(self.one(self.stop(target="src/app.py", text=self.issue_text("by fakeuser")))["action"], "new-issue")
+
+    def closed_link(self, link, body, target="src/app.py"):
+        return self.stop(target=target, text=self.issue_text(body), issue={"link": link, "state": "closed"})
+
+    def test_a_closed_issue_that_is_not_on_github_is_linked_by_its_link(self):
+        link = "https://tracker.example/T-1"
+        self.run_of()
+        self.refuses("does not link", self.closed_link(link, "no link"))
+        self.assertEqual(self.one(self.closed_link(link, f"after {link}"))["action"], "new-issue")
+
+    def test_a_repo_with_no_github_remote_links_a_closed_issue_by_its_link(self):
+        self.git(self.main, "remote", "set-url", "origin", os.path.join(self.root, "bare"))
+        self.run_of()
+        self.refuses("does not link", self.closed_link(ISSUE, "#9"))
+        self.assertEqual(self.one(self.closed_link(ISSUE, ISSUE))["action"], "new-issue")
+
+    def test_only_a_config_issue_may_leave_out_a_closed_issue_with_a_private_name(self):  # 10.5
+        self.run_of()
+        self.refuses("does not link", self.closed_link("https://github.com/fakeuser/lib/issues/9", "no link"))
+        self.fresh()
+        self.init_repo(self.config, CONFIG_ORIGIN)
+        self.track("hooks/gate.py", repo=self.config)
+        gate = os.path.join(self.config, "hooks", "gate.py")
+        self.run_of()
+        proposal = self.one(self.closed_link("https://tracker.example/fakeuser-1", "no link", target=gate))
+        self.assertEqual(proposal["action"], "new-issue")
+
+    def test_a_closed_issue_of_the_config_repo_is_linked_also_when_its_link_holds_a_private_name(self):
+        self.init_repo(self.config, CONFIG_ORIGIN)
+        self.track("hooks/gate.py", repo=self.config)
+        self.session("cfg-tools", [typed(0, "go", origin="peer", cwd=self.main)])
+        self.run_of()
+        gate = os.path.join(self.config, "hooks", "gate.py")
+        self.assertEqual(self.one(self.closed_link(CONFIG_ISSUE, "See #5.", target=gate))["action"], "new-issue")
+
+    def test_a_private_name_passes_only_inside_an_allowed_name(self):  # 10.5: at its start, at its end, not beside it
+        self.init_repo(self.config, CONFIG_ORIGIN)
+        self.track("hooks/gate.py", repo=self.config)
+        for name in ("mai", "ain"):
+            self.session(name, [typed(0, "go", origin="peer", cwd=self.main)])
+        self.run_of()
+        gate = os.path.join(self.config, "hooks", "gate.py")
+        for body in ("ain before main", "main before mai"):
+            with self.subTest(body=body):
+                self.refuses("holds a private name", self.code(gate) | {"text": self.issue_text(body)})
+        self.assertEqual(self.one(self.code(gate) | {"text": self.issue_text("on main")})["action"], "new-issue")
 
 
 if __name__ == "__main__":
