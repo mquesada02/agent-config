@@ -289,6 +289,14 @@ class LimitTest(ProposeCase):
         self.assertIn("new cases: 2", self.section("Rejected problems"))
         self.assertEqual([len(item["cases"]) for item in self.stored()["proposals"]], [2, 0])
 
+    def test_a_problem_with_a_proposal_to_apply_and_no_new_case_is_in_the_report_with_0(self):
+        self.state(proposals=[self.earlier(result=None, statements=[{"text": self.guide, "quote": "The build uses make."}])])
+        self.run_of()
+        self.assertEqual(self.propose(self.problem(texts=[self.guide], quotes=["The build uses make."], earlier=["r0-p1"])), {})
+        section = self.section("Problems with a proposal to apply")
+        self.assertIn("new cases: 0", section)
+        self.assertIn("Proposal r0-p1 is to apply", section)
+
     def test_rules_1_and_2_store_the_new_statements_and_dead_targets(self):
         for keys in ({"answer": "reject", "result": None}, {"result": None}):
             with self.subTest(keys=keys):
@@ -656,11 +664,12 @@ class PrivateNameTest(ProposeCase):
         self.write(os.path.join(self.root, "bin", "gh"), f"#!/bin/sh\ncat {self.root}/pulls.json\n")
         self.session("Secret-Session", [typed(0, "go", origin="peer", cwd=self.main, gitBranch="feat/used-branch")])
         self.run_of()
-        names = ("widget-app", "acme-org", "feat/used-branch", "feat/linked", "feat-linked", "widget-main", "secret-session", self.home,
-                 "fakeuser", ORIGIN_URL, "feat/closed-branch")
-        for name in names:
+        names = {name: name for name in ("widget-app", "acme-org", "feat/used-branch", "feat/linked", "feat-linked", "widget-main",
+                                         self.home, "fakeuser", "feat/closed-branch")}
+        names.update({"secret-session": "Secret-Session", ORIGIN_URL: "acme-org"})  # the first private name that the text holds
+        for name, printed in names.items():
             with self.subTest(name=name):
-                self.refuses("holds a private name", self.config_problem(f"see {name.upper()} here"))
+                self.refuses(f"holds a private name: {printed}\n", self.config_problem(f"see {name.upper()} here"))
         self.refuses("holds a private name", self.config_problem("fine", text={"title": "in Acme-Org", "body": "b"}))
 
     def test_a_name_inside_a_word_is_refused(self):  # CM38
@@ -668,7 +677,8 @@ class PrivateNameTest(ProposeCase):
         self.refuses("holds a private name", self.config_problem("the fakeusers file"))
 
     def test_the_allowed_names_pass(self):
-        self.session("s2", [typed(0, "go", origin="peer", cwd=self.main, gitBranch="HEAD")])
+        for number, branch in enumerate(("main", "master", "develop", "HEAD", "config")):
+            self.session(f"s{number}-branch", [typed(0, "go", origin="peer", cwd=self.main, gitBranch=branch)])
         self.run_of()
         body = "main, master, develop, HEAD and config"
         self.assertEqual(self.one(self.config_problem(body))["action"], "new-issue")
@@ -733,6 +743,8 @@ class ReportTest(ProposeCase):
         self.run_of()
         self.propose(self.problem(groups=[self.group("call-denied")], quotes=["words of the batch"]))
         run = self.run_data
+        self.group("owner-input")  # the run has such a group, and no problem names it
+        self.assertNotIn("owner-input", self.section("Groups that no problem names"))
         for part in (f"range: {run['range']['from']} to {run['range']['to']}", f"lost period: {run['lost']['from']}",
                      "unreadable rows: 1", f"waiting time for the owner: {run['waiting_minutes']:g} minutes",
                      "calls with an unknown result, counted as not failed: 0",
@@ -768,6 +780,14 @@ class ReportTest(ProposeCase):
         self.assertEqual(proposal["cases"][0]["details"], ["S2: the run is missing", "finding F1 a.py:3: wrong"])
         self.assertIn("  - S2: the run is missing", self.report)
         self.assertIn("  - finding F1 a.py:3: wrong", self.report)
+
+    def test_an_event_with_no_row_says_so(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        events = [{**event, "transcript": None, "row": None} for event in self.run_data["events"]]
+        self.write(os.path.join(self.out, "run.json"), json.dumps({**self.run_data, "events": events}))
+        self.propose(self.problem(groups=[self.group("worker-stopped")]))
+        self.assertIn("- worker-stopped, not measured: session s1, no row", self.report)
 
     def test_the_evidence_of_a_dead_link_and_of_a_closed_pull_request(self):
         path = self.track("notes.md", "see [a](gone-a.md)\n")
@@ -834,6 +854,13 @@ class StateTest(ProposeCase):
         self.run_of()
         proposal = self.one(self.problem(groups=[self.group("worker-stopped")]))
         self.assertEqual(sorted(proposal), sorted(FIELDS))
+        self.assertEqual({key: proposal[key] for key in ("id", "run", "kind", "title", "cause", "minutes", "statements", "dead_targets",
+                                                         "target", "action", "issue", "text")},
+                         {"id": "r1-p1", "run": "r1", "kind": "failure", "title": "a problem", "cause": "the cause", "minutes": 0,
+                          "statements": [], "dead_targets": [], "target": "Orca", "action": "list", "issue": None, "text": "do this"})
+        self.assertEqual(proposal["cases"][0], {"type": "event", "event": "worker-stopped", "session": "s1", "time": at(100),
+                                                "transcript": os.path.join(self.config, "projects", "p", "s1.jsonl"), "row": 2,
+                                                "minutes": None, "quotes": ["some quoted words"]})
         done = self.script("status", "--repo", self.main)
         pending = json.loads(done.stdout)["pending"]
         self.assertEqual((pending["open"], pending["to-rewrite"], pending["answered"]), ([proposal], [], []))

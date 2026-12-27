@@ -36,6 +36,8 @@ def case_lines(case):
                 f"{line(case['source'])})"]
     if case.get("link"):
         place = line(case["link"])
+    elif case["transcript"] is None:  # a review round with no row before it: its findings are the evidence
+        place = f"session {line(case['session'])}, no row"
     else:
         place = f"session {line(case['session'])}, transcript {line(case['transcript'])}, row {case['row']}"
     return [f"- {case['event']}, {measured(case['minutes'])}: {place}"] + [f"  - {line(item)}" for item in case.get("details", ())]
