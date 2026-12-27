@@ -258,13 +258,46 @@ def closed_issue(problem, earlier, states):
     return next((item["issue"] for item in reversed(earlier) if item.get("issue") and states.get(item["id"]) == "closed"), None)
 
 
-def links(body, link):
-    """True when `body` holds the link, or for an issue on GitHub `#<number>` or `<owner>/<repo>#<number>` of its repo."""
+def github_issue(link):
+    """(`<owner>/<repo>`, number) of an issue link on GitHub, else None."""
+    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", link.rstrip("/"))
+    return found and found.groups()
+
+
+def same_repo(link, pair):
+    found = github_issue(link)
+    return bool(found and pair and found[0].casefold() == pair.casefold())
+
+
+def bare_number(body, number):
+    return bool(re.search(rf"(?<![\w./-])#{number}(?!\w)", body))
+
+
+def links(body, link, pair):
+    """True when `body`, sent to the GitHub repo `pair`, holds the link, or for an issue on GitHub `<owner>/<repo>#<number>`
+    of its repo, or `#<number>` when its repo is `pair`."""
     link = link.rstrip("/")
     if re.search(rf"{re.escape(link)}(?![\w-])", body):
         return True
-    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", link)
-    return bool(found and re.search(rf"(?<![\w./-])(?:{re.escape(found.group(1))})?#{found.group(2)}(?!\w)", body, re.IGNORECASE))
+    found = github_issue(link)
+    if not found:
+        return False
+    group, number = found
+    long = re.search(rf"(?<![\w./-]){re.escape(group)}#{number}(?!\w)", body, re.IGNORECASE)
+    return bool(long) or (same_repo(link, pair) and bare_number(body, number))
+
+
+def check_closed_link(body, closed, to_config, pairs, names, allowed, place):
+    """Refuses the text of a new issue that does not link the closed issue (spec 8.2). A config issue cannot link an issue
+    whose link holds a private name (spec 10.5), so it needs no link, but it must not name another issue by the same number."""
+    config_pair, repo_pair = pairs
+    pair = config_pair if to_config else repo_pair
+    if to_config and not same_repo(closed, pair) and held_name(closed, names, allowed):
+        found = github_issue(closed)
+        if found and bare_number(body, found[1]):
+            raise Refusal(f"{place}: the text of the new issue names #{found[1]}, which is another issue in the config repo")
+    elif not links(body, closed, pair):
+        raise Refusal(f"{place}: the text of the new issue does not link the closed issue: {closed}")
 
 
 def check_problems(problems, run, proposals):
@@ -329,9 +362,10 @@ def judge(problems, run, proposals, targets, pairs, allowed, run_id):
         action = action_of(kind, entry["link"], problem["tracker"])
         text = checked_text(action, problem["text"], targets, place)
         closed = closed_issue(problem, earlier, states)
-        if action == "new-issue" and closed and not links(text["body"], closed):
-            raise Refusal(f"{place}: the text of the new issue does not link the closed issue: {closed}")
-        if goes_to_config(action, kind, entry["link"], *pairs):
+        to_config = goes_to_config(action, kind, entry["link"], *pairs)
+        if action == "new-issue" and closed:
+            check_closed_link(text["body"], closed, to_config, pairs, run["private_names"], allowed, place)
+        if to_config:
             sent = "\n".join(text.values()) if isinstance(text, dict) else text
             name = held_name(sent, run["private_names"], allowed)
             if name:

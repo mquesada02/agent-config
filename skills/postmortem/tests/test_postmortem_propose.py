@@ -657,6 +657,40 @@ class PrivateNameTest(ProposeCase):
         return self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."],
                             target=os.path.join(self.config, "hooks", "gate.py"), **keys)
 
+    def closed(self, link):
+        return {"link": link, "state": "closed"}
+
+    def refused_after_collect(self, reason, problem):
+        self.setUp()
+        self.run_of()
+        self.refuses(reason, problem())
+
+    def accepted_after_collect(self, problem):
+        self.setUp()
+        self.run_of()
+        self.assertEqual(self.one(problem())["action"], "new-issue")
+
+    def test_a_config_issue_cannot_link_a_closed_issue_with_a_private_name_and_needs_no_link(self):
+        self.accepted_after_collect(lambda: self.config_problem("The change.", issue=self.closed(ISSUE)))
+        self.refused_after_collect("names #9, which is another issue in the config repo",
+                                   lambda: self.config_problem("See #9.", issue=self.closed(ISSUE)))
+        self.refused_after_collect("holds a private name", lambda: self.config_problem(ISSUE, issue=self.closed(ISSUE)))
+
+    def test_a_bare_number_links_only_a_closed_issue_of_the_repo_that_gets_the_new_issue(self):
+        other = "https://github.com/other-org/lib/issues/9"
+        self.accepted_after_collect(lambda: self.config_problem("See #5.", issue=self.closed(CONFIG_ISSUE)))
+        self.refused_after_collect("does not link", lambda: self.config_problem("no link", issue=self.closed(CONFIG_ISSUE)))
+        self.refused_after_collect("does not link", lambda: self.config_problem("See #9.", issue=self.closed(other)))
+        self.accepted_after_collect(lambda: self.config_problem(other, issue=self.closed(other)))
+
+        def product(body):
+            return {**self.config_problem(body, issue=self.closed(CONFIG_ISSUE)), "target": "src/app.py"}
+
+        self.refused_after_collect("does not link", lambda: product("See #5."))
+        for body in ("cfg-owner/cfg-tools#5", CONFIG_ISSUE):
+            with self.subTest(body=body):
+                self.accepted_after_collect(lambda: product(body))
+
     def test_each_kind_of_private_name_is_refused_in_another_letter_case(self):
         pull = {"number": 3, "title": "t", "headRefName": "feat/closed-branch", "closedAt": ago(1), "mergedAt": None,
                 "url": "https://github.com/acme-org/widget-app/pull/3", "isCrossRepository": False}
