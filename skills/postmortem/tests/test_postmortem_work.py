@@ -620,6 +620,28 @@ class TestRepeatedTest(TestRunCase):
         self.assertEqual(len(self.repeated(first=f"cd >/dev/null {self.main} && {TEST}")), 1)
         self.assertEqual(self.repeated(first=f"cd 2>/dev/null && {TEST}"), [])  # a bare cd
 
+    def test_home_in_a_path_is_the_home_folder(self):
+        linked = os.path.relpath(self.linked, self.home)
+        for folder in (f'"$HOME/{linked}"', f"${{HOME}}/{linked}"):
+            with self.subTest(folder):
+                self.assertEqual(self.repeated(first=f"cd {folder} && {TEST}"), [])  # the first run is in the linked worktree
+                into = f"cd {folder} && {TEST}"
+                self.assertEqual(len(self.repeated(first=into, second=into)), 1)
+
+    def test_a_folder_of_digits_before_a_redirection_is_a_folder(self):
+        os.makedirs(os.path.join(self.main, "2026"))
+        for redirection in (">/dev/null", "> /dev/null", "2>&1"):
+            with self.subTest(redirection):
+                run = f"cd 2026 {redirection} && {TEST}"  # inside the worktree of the row, the home folder is not
+                self.assertEqual(len(self.repeated(first=run, second=run)), 1)
+
+    def test_a_commit_behind_a_cd_with_no_known_folder_separates_the_runs(self):
+        operation = {"commit": {"sha": "abc", "kind": "committed"}}
+        for folder in ('"$WT"', '"$(git rev-parse --show-toplevel)"', "-"):
+            for command, more in ((f"cd {folder} && git commit -m x", {"operation": operation}), (f"cd {folder} && git pull", {})):
+                with self.subTest(command):
+                    self.assertEqual(self.repeated(self.git_call(command, **more)), [])
+
     def test_a_change_outside_the_time_of_the_two_runs_separates_nothing(self):
         path = os.path.join(self.main, "a.py")
         for seconds in (1, 500):  # before the first run, after the second run
@@ -888,6 +910,15 @@ class WorkDiscardedTest(WorkCase):
                 self.session("s1", self.place([typed(600, "go"), bash(610, f"c{number}", command), result(620, f"c{number}")]))
                 event, = self.events(self.collected(since=None), "work-discarded")
                 self.minutes(event, 90)
+
+    def test_home_in_the_cleanup_path_is_the_home_folder(self):
+        gone = os.path.join(self.trees, "gone")
+        self.work_session("w1", gone)
+        self.state(marker=at(500), sessions={})
+        command = f'{self.CLEANUP} --abandon "$HOME/{os.path.relpath(gone, self.home)}"'
+        self.session("s1", self.place([typed(600, "go"), bash(610, "c1", command), result(620, "c1")]))
+        event, = self.events(self.collected(since=None), "work-discarded")
+        self.minutes(event, 90)
 
     def test_a_relative_cleanup_path_follows_the_cd_before_it(self):
         self.work_session("w1", os.path.join(self.trees, "gone"))

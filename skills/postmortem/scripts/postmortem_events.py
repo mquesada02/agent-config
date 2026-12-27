@@ -53,6 +53,8 @@ TAIL_BYTES = 64 * 1024
 TOLERANCE = datetime.timedelta(seconds=5)  # spec 3.6, between an audit record and its call
 EARLIEST = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)  # a from time with which all rows count
 PWD = re.compile(r"\$(?:PWD\b|\{PWD\})")
+DESCRIPTOR = re.compile(r"(?<![^\s;&|()<>])[0-9]+(?=[<>])")  # in `2>x`, not in `2 >x` or `a2>x`
+HOME = re.compile(r"\$(?:HOME\b|\{HOME\})")
 ANY_WORKTREE = "*"  # an edit that names no file separates two test runs in every worktree (spec 6.4, B25)
 GIT_MOVES = ("pull", "merge", "rebase", "reset", "checkout", "switch", "restore", "cherry-pick", "revert", "am", "apply", "stash")
 GIT_SEPARATORS = GIT_MOVES + ("commit",)  # spec 6.4 and B24
@@ -443,11 +445,11 @@ def stops(command):
 
 def folder_after(current, word, shell=None):
     """The folder that `word` of a `cd` or `git -C` names, from `current`. `$PWD` is the folder of the shell, which is `shell` when
-    `current` is another one. None when the text alone does not say it."""
+    `current` is another one, and `$HOME` is the home folder. None when the text alone does not say it."""
     shell = shell or current
     if shell is not None:
         word = PWD.sub(lambda _: shell, word)
-    word = os.path.expanduser(word)
+    word = os.path.expanduser(HOME.sub(lambda _: os.path.expanduser("~"), word))
     if "$" in word or "`" in word or word == "-" or (current is None and not os.path.isabs(word)):
         return None
     return os.path.normpath(os.path.join(current or os.sep, word))
@@ -467,9 +469,7 @@ def unwrapped(words):
 
 
 def significant_words(words):
-    """The words without the redirections. `shell_tokens` cuts a file descriptor from its operator (`2`, `>`); the splitter keeps
-    them in one word."""
-    words = [word for word, after in zip(words, words[1:] + [""]) if not (word.isdigit() and after[:1] in ("<", ">"))]
+    """The words without the redirections."""
     return [word for _, word in shell_reader()._significant(words)]
 
 
@@ -496,10 +496,12 @@ def git_step(words, current):
 
 
 def git_steps(command, cwd):
-    """`git_step` of each `git` command of a Bash call. The shell folder follows each `cd` before the step."""
+    """`git_step` of each `git` command of a Bash call. The shell folder follows each `cd` before the step. A step with no folder
+    that the text gives has `cwd` (spec 6.4)."""
     if "git" not in command:
         return []
-    return [step for step in (git_step(words, current) for words, current in placed_segments(command, cwd)) if step]
+    steps = (git_step(words, current) for words, current in placed_segments(command, cwd))
+    return [(name, arguments, folders or [cwd]) for name, arguments, folders in filter(None, steps)]
 
 
 def discard_steps(command, cwd, failed):
@@ -580,7 +582,8 @@ def audit_results(text):
 
 
 def shell_tokens(text):
-    """The words and operators of a command text, quotes kept, with each new line as an operator. None when the text cannot be read."""
+    """The words and operators of a command text, quotes kept, with each new line as an operator. A file descriptor that touches
+    its redirection is left out. None when the text cannot be read."""
     audit = shell_reader()
     # shlex cuts a quote that starts inside a word, so each quoted or escaped text is one plain character while it splits
     marker = next(chr(code) for code in range(0xE000, 0xF900) if chr(code) not in text)
@@ -594,7 +597,7 @@ def shell_tokens(text):
                 parts.append(text[start:end])
     except (ValueError, RecursionError):  # a unit that is not closed for this scan: shlex gives its own result
         quoted, parts = [], [text]
-    lexer = shlex.shlex("".join(parts), posix=False, punctuation_chars=";&|<>()\n")
+    lexer = shlex.shlex(DESCRIPTOR.sub("", "".join(parts)), posix=False, punctuation_chars=";&|<>()\n")
     lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
     try:
         tokens = list(lexer)
