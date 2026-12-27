@@ -35,8 +35,9 @@ def line_of(content, quote):
     found = text.find(wanted)
     if found >= 0:
         return lines[found]
+    # a mask stands only for what `redact` hides: the masked text is what a reader saw
     pieces = [re.escape(piece) for piece in wanted.split(MASK) if piece]
-    if MASK not in wanted or not pieces:
+    if MASK not in wanted or not pieces or wanted not in no_space(redact(content)):
         return None
     places = [match.span(1) for match in re.finditer(f"(?=({'.+?'.join(pieces)}))", text)]
     return lines[min(places, key=lambda place: place[1] - place[0])[0]] if places else None
@@ -71,7 +72,8 @@ def statements_of(problem, contents):
         if not holders and problem["groups"]:
             evidence.append(quote)
             continue
-        for path, line in holders or [(problem["texts"][0], None)]:
+        unread = [path for path in problem["texts"] if contents.get(path) is None]
+        for path, line in holders or [((unread or problem["texts"])[0], None)]:
             case = {"type": "statement", "text": redact(path), "quote": quote, "line": line, "minutes": None}
             if not any(same_statement(case, other) for other in cases):
                 cases.append(case)
@@ -288,7 +290,8 @@ def check_problems(problems, run, proposals):
 
 
 def judge(problems, run, proposals, targets, pairs, allowed, run_id):
-    """(one entry per problem in the order of spec 8.3, the new proposals in that order, the cases to add per earlier proposal id). `pairs` are the GitHub names of the config repo and of the repo of the run, each or None."""
+    """(one entry per problem in the order of spec 8.3, the new proposals in that order, the cases to add per earlier proposal id,
+    why each text that cannot be read cannot be read). `pairs` are the GitHub names of the config repo and of the repo of the run, each or None."""
     check_problems(problems, run, proposals)
     states = {key: value for problem in problems for key, value in problem["issue_states"].items()}
     contents, unreadable = {}, []
@@ -339,7 +342,7 @@ def judge(problems, run, proposals, targets, pairs, allowed, run_id):
             "dead_targets": held_by(cases, "dead-link", "target"), "target": problem["target"], "action": action,
             "issue": entry["link"], "text": text, "answer": None, "answered": None, "note": None, "result": None, "link": None}
         made.append(entry["proposal"])
-    return entries, made, added
+    return entries, made, added, unreadable
 
 
 def held_by(cases, kind, key):

@@ -769,11 +769,12 @@ def command_propose(args):
     config = config_repo()
     targets = Targets(repo.main, repo.worktrees, run["worktree_parents"], os.path.join(repo.project_folder(), "memory"), config_folder(), config, tracked_files)
     identifier = run_id(state)
-    entries, proposals, added = judge(problems, run, state["proposals"], targets,
+    entries, proposals, added, unreadable = judge(problems, run, state["proposals"], targets,
                                       (Repo(config).pair if config else None, repo.pair), allowed_names(repo), identifier)
     unknown = list(dict.fromkeys(
         item["issue"] for problem in problems for item in state["proposals"]
         if item.get("issue") and problem["issue_states"].get(item["id"]) == "unknown"))
+    run["unavailable"] += [{"source": "texts", "reason": reason} for reason in unreadable]
     text = report(identifier, run, problems, entries, proposals, unknown)
 
     add_cases(state["proposals"], added)

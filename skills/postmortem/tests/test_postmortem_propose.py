@@ -289,6 +289,20 @@ class LimitTest(ProposeCase):
         self.assertIn("new cases: 2", self.section("Rejected problems"))
         self.assertEqual([len(item["cases"]) for item in self.stored()["proposals"]], [2, 0])
 
+    def test_rules_1_and_2_store_the_new_statements_and_dead_targets(self):
+        for keys in ({"answer": "reject", "result": None}, {"result": None}):
+            with self.subTest(keys=keys):
+                self.setUp()
+                self.state(proposals=[self.earlier(**keys)])
+                path = self.track("notes.md", "[a](gone-a.md)\n")
+                self.run_of()
+                problem = self.problem(groups=[self.group("dead-link")], texts=[self.guide], quotes=["The build uses make."],
+                                       earlier=["r0-p1"])
+                self.assertEqual(self.propose(problem), {})
+                stored = self.stored()["proposals"][0]
+                self.assertEqual((stored["statements"], stored["dead_targets"]),
+                                 ([{"text": self.guide, "quote": "The build uses make."}], [{"text": path, "target": "gone-a.md"}]))
+
     def test_a_rejected_problem_with_no_new_case_is_in_the_report_with_0(self):
         self.state(proposals=[self.earlier(answer="reject", statements=[{"text": self.guide, "quote": "The build uses make."}])])
         self.run_of()
@@ -386,6 +400,25 @@ class LineTest(ProposeCase):
                                      ("a " + secret + "\n" + self.KEY + "b " + secret + " end\n", "b password=*** end", 7)):
             with self.subTest(quote=quote, line=line):
                 self.assertEqual(self.line_of(content, quote), line)
+
+
+    def test_a_masked_quote_that_no_text_holds_is_no_statement(self):
+        path = self.track("docs/u.md", "Use curl -u admin: with your own key.\n\n\nRun the tests now.\n")
+        self.rows(*self.stops(1))
+        for quote in ("curl -u admin:*** now", "curl -u admin:***", "***Run the tests now.", "with your *** tests now"):
+            with self.subTest(quote=quote):
+                self.setUp()
+                path = self.track("docs/u.md", "Use curl -u admin: with your own key.\n\n\nRun the tests now.\n")
+                self.rows(*self.stops(1))
+                self.run_of()
+                self.assertEqual(self.propose(self.problem(groups=[self.group("worker-stopped")], texts=[path], quotes=[quote])), {})
+                self.assertIn("new cases: 1", self.section("Problems"))
+
+    def test_a_text_that_cannot_be_read_is_named_as_a_source_that_was_not_available(self):
+        self.run_of()
+        os.unlink(self.guide)
+        self.propose(self.problem(kind="correction", texts=[self.guide], quotes=["The build uses make."]))
+        self.assertIn(f"texts: cannot read {self.guide}", self.section("Sources not available"))
 
 
 class OrderTest(ProposeCase):
