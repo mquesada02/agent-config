@@ -50,6 +50,20 @@ class LinkTest(TextCase):
         self.assertEqual(self.scan(content), [])
 
 
+    def test_a_link_in_angle_brackets(self):
+        content = "[a](<docs/gone.md>) [b](<docs/gone file.md>) [c](<docs/real.md>)\n\n[ref]: <docs/gone two.md>\n"
+        self.assertEqual(self.scan(content), ["docs/gone.md", "docs/gone file.md", "docs/gone two.md"])
+
+    def test_a_link_with_a_line_number(self):
+        content = "[a](gone.md:12) [b](docs/real.md:12) [c](docs/real.md:3-9) [t](tel:5551234)"
+        self.assertEqual(self.scan(content), ["gone.md:12"])
+
+    def test_an_indented_code_block_holds_no_link_and_no_span(self):
+        content = ("text\n\n    [x](gone-1.md)\n    `docs/gone-2.md`\n\n    [y](gone-3.md)\n# head\n    [z](gone-4.md)\n\n"
+                   "- item\n\n    [in a list](gone-5.md)\n\nparagraph\n    [continued](gone-6.md)\n")
+        self.assertEqual(self.scan(content), ["gone-5.md", "gone-6.md"])
+
+
 class SpanTest(TextCase):
     def test_an_absolute_path_and_a_home_path(self):
         content = f"`{self.root}/gone.txt` `~/gone.txt` `{self.main}/docs/real.md` `~/here.txt`"
@@ -78,6 +92,16 @@ class SpanTest(TextCase):
 
     def test_a_span_inside_the_text_of_a_link(self):
         self.assertEqual(self.scan("[see `docs/gone.md`](docs/real.md)"), ["docs/gone.md"])
+
+
+    def test_a_path_with_a_space_is_one_target(self):
+        self.write(os.path.join(self.main, "docs", "My Real.md"), "x")
+        content = "`docs/My Gone.md` `docs/My Other.md` `docs/My Dir/gone.md` `docs/My Real.md` `docs/My Real.md:4`"
+        self.assertEqual(self.scan(content), ["docs/My Gone.md", "docs/My Other.md", "docs/My Dir/gone.md"])
+
+    def test_a_command_with_arguments_names_only_its_path(self):
+        content = "`docs/gone.sh notes.md` `docs/gone-tool --out notes.md` `docs/gone-run <file.md>` `docs/gone-cmd now`"
+        self.assertEqual(self.scan(content), ["docs/gone.sh", "docs/gone-tool", "docs/gone-run", "docs/gone-cmd"])
 
 
 class FenceTest(TextCase):
@@ -124,6 +148,21 @@ class FenceTest(TextCase):
         self.assertEqual(self.block("$ nosuchprogram\nsome output it's here\n$ git status", "console"), ["nosuchprogram"])
 
 
+    def test_a_block_inside_a_quote(self):
+        content = "> ```sh\n> nosuch1\n> cat <<EOF\n> nosuch2\n> EOF\n> ```\n> > ~~~bash\n> > nosuch3\n\n```sh\nnosuch4\n```\n"
+        self.assertEqual(self.scan(content), ["nosuch1", "nosuch3", "nosuch4"])
+
+    def test_a_block_with_no_end(self):
+        self.assertEqual(self.scan("```sh\nnosuch1\nnosuch2"), ["nosuch1", "nosuch2"])
+
+    def test_a_prompt_line_of_a_heredoc_is_no_command(self):
+        self.assertEqual(self.block("cat > x <<EOF\n$ gone-in-heredoc\nEOF\ngone-real-command"), ["gone-real-command"])
+
+    def test_prompts_with_a_heredoc(self):
+        body = "$ cat <<EOF\n> nosuch1\n> EOF\n$ nosuch2\n$ cat <<END\nnosuch3\nEND\n$ nosuch4"
+        self.assertEqual(self.block(body, "console"), ["nosuch2", "nosuch4"])
+
+
 class ScriptTest(TextCase):
     def test_the_script_name_of_each_package_manager(self):
         self.track("web/package.json", json.dumps({"scripts": {"build": "x", "test": "y"}}))
@@ -141,6 +180,14 @@ class ScriptTest(TextCase):
         self.assertIn("package.json", json.dumps(self.output["unavailable"]))
 
 
+    def test_no_script_is_missing_when_git_cannot_list_the_files(self):
+        self.track("package.json", json.dumps({"scripts": {"build": "x"}}))
+        self.write(os.path.join(self.memory, "note.md"), "`npm run build`")
+        self.write(os.path.join(self.main, ".git", "index"), "broken")
+        self.assertEqual(self.dead(self.collect()), {})
+        self.assertIn("git cannot list", json.dumps(self.output["unavailable"]))
+
+
 class ScanScopeTest(TextCase):
     def test_the_texts_of_the_repo_that_are_scanned(self):
         memory = self.write(os.path.join(self.memory, "note.md"), "`docs/gone.md`")
@@ -156,6 +203,8 @@ class ScanScopeTest(TextCase):
             self.track(f"a/{folder}/x.md", "[a](gone.md)")
             self.write(os.path.join(self.main, ".claude", "skills", "x", folder, "y.md"), "[a](gone.md)")
             self.write(os.path.join(self.memory, folder, "z.md"), "[a](gone.md)")
+        for folder in ("tests", "evals", "fixtures"):
+            self.track(f"b/{folder}/sub/deep.md", "[a](gone.md)")
         named = self.track("a/tests.md", "[a](gone.md)")
         self.assertEqual(list(self.dead(self.collect())), [named])
 
@@ -185,6 +234,23 @@ class ScanScopeTest(TextCase):
             self.assertIn(wanted, batch)
         self.assertNotIn(secret, batch)
         self.assertNotIn(secret, json.dumps(data))
+
+    def test_no_line_of_a_private_key_reaches_a_file(self):
+        body = ["MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSj", "Xy7secretBODYtwoQ9"]
+        block = "\n".join(["-----BEGIN PRIVATE KEY-----", *body, "-----END PRIVATE KEY-----"])
+        self.track("notes.md", f"```sh\n{block}\ngone-cmd\n```\n")
+        data = self.collect()
+        folder = os.path.dirname(self.output["run_data"])
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name)) as handle:
+                content = handle.read()
+            for line in body:
+                self.assertNotIn(line, content, name)
+        self.assertIn("gone-cmd", json.dumps(data["events"]))
+
+    def test_no_line_of_a_secret_block_value_reaches_a_file(self):
+        self.track("notes.md", "```sh\npassword: |\n  Xy7secretBODYtwoQ9\n```\n")
+        self.assertNotIn("Xy7secretBODY", json.dumps(self.collect()))
 
     @unittest.skipIf(os.geteuid() == 0, "root reads every file")
     def test_a_text_that_cannot_be_read_is_named(self):

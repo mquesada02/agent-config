@@ -5,7 +5,7 @@ import os
 import stat
 
 from postmortem_events import BATCH_BYTES, redact, within
-from postmortem_links import dead_targets, script_names
+from postmortem_links import dead_targets, missing, script_names
 
 MARKDOWN = (".md", ".markdown")
 SYNTHETIC_FOLDERS = frozenset(("tests", "evals", "fixtures"))  # spec 11.7
@@ -48,13 +48,14 @@ class Texts:
 
     def __init__(self, main, memory, config, config_repo, tracked):
         self.main, self.memory, self.config, self.config_repo, self.tracked = main, memory, config, config_repo, tracked
-        self.problems = []
+        self.problems, self.unlisted = [], set()
         self.files = {repo: self.tracked_files(repo) for repo in {main, config_repo} if repo}
 
     def tracked_files(self, repo):
         names = self.tracked(repo)
         if names is None:
             self.problems.append(f"git cannot list the files of {repo}")
+            self.unlisted.add(repo)
         return [os.path.join(repo, name) for name in names or ()]
 
     def tracked_markdown(self, repo):
@@ -93,6 +94,8 @@ class Texts:
         """[(path of a text, its dead targets)]."""
         scripts, reasons = script_names([path for path in self.files.get(self.main, ()) if os.path.basename(path) == "package.json"])
         self.problems.extend(reasons)
+        if self.main in self.unlisted:  # the package.json files are not known
+            scripts = None
         found = []
         for path in self.scanned():
             text = read_text(path, self.problems)
@@ -127,7 +130,7 @@ def used_texts(loads, paths, main, worktrees, parents, config):
         for parent in parents:
             if within(real, parent) and real != parent:
                 first, _, rest = os.path.relpath(real, parent).partition(os.sep)
-                if rest and not os.path.exists(os.path.join(parent, first)):
+                if rest and missing(os.path.join(parent, first)):
                     return os.path.join(main, rest)
         return real
 

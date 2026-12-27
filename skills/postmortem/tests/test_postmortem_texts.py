@@ -113,6 +113,17 @@ class LoadingRowTest(UsedCase):
         self.assertEqual(self.used(*self.read(os.path.join(removed, "docs", "a.md"))), [path])
 
 
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_a_folder_that_cannot_be_reached_is_no_removed_worktree(self):
+        self.track("docs/a.md")
+        parent = self.folder("locked")
+        other = self.write(os.path.join(parent, "other", "docs", "a.md"), "x")
+        self.rows(*self.read(other))
+        os.chmod(parent, 0o600)
+        self.addCleanup(os.chmod, parent, 0o700)
+        self.assertEqual(self.collect("--worktree-parent", parent)["used_texts"], [])
+
+
 class ScopeTest(UsedCase):
     def scope(self, repo=None):
         data = self.collect(repo=repo)

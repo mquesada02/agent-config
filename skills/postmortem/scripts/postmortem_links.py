@@ -9,7 +9,7 @@ import shlex
 import shutil
 import urllib.parse
 
-from postmortem_events import lines_outside_heredocs, shell_reader
+from postmortem_events import lines_outside_heredocs, redact, shell_reader
 
 # Keywords and builtins of bash: `compgen -k` and `compgen -b`.
 SHELL_WORDS = frozenset("""
@@ -20,18 +20,22 @@ SHELL_WORDS = frozenset("""
 """.split())
 LANGUAGES = ("sh", "bash", "console")
 PLACEHOLDER = frozenset("<>*${")
+MASK = "***"
 MANAGERS = ("npm", "pnpm", "yarn")
 MANAGER_VALUE_FLAGS = ("-w", "--workspace", "--prefix")
 FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
+QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ \t]?")
+LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?:\s|$)")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:[-:]\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
+LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
 # One pass over the prose, so a link in a code span or in a comment is none. A code span does not cross an empty line.
 PROSE = re.compile(
     r"(?P<escape>\\.)"
     r"|(?P<comment><!--.*?-->)"
     r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>(?:(?!\n[ \t]*\n).)+?)(?<!`)(?P=ticks)(?!`)"
-    r"|^ {0,3}\[(?!\^)[^\[\]\n]+\]:[ \t]+(?P<definition>\S+)"
+    r"|^ {0,3}\[(?!\^)[^\[\]\n]+\]:[ \t]+(?P<definition><[^<>\n]*>|\S+)"
     r"|\[(?P<name>(?:[^\[\]]|\[[^\[\]]*\])*)\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)"
     r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*\)",
     re.DOTALL | re.MULTILINE)
@@ -80,6 +84,9 @@ def dead_path(word, bases):
 
 def dead_link(target, folder):
     """True when a relative Markdown link names nothing."""
+    place = LINE_SUFFIX.search(target.split("#")[0])
+    if place and {".", "/"} & set(target[:place.start()]):  # `file.md:12`, not `tel:123`
+        target = target[:place.start()]
     if not_checked(target) or target.startswith(("/", "#", "~")) or SCHEME.match(target):
         return False
     path = urllib.parse.unquote(target.split("#")[0].split("?")[0])
@@ -139,12 +146,15 @@ def command_lines(body):
     """(index, line) of each line of a shell block that starts a command: no comment, continuation or heredoc line (spec 6.6). In a
     block with `$ ` prompts, only the prompt lines are commands: the others are output."""
     lines = body.split("\n")
-    prompts = [(index, line.lstrip()[2:]) for index, line in enumerate(lines) if line.lstrip().startswith("$ ")]
-    if prompts:
-        yield from prompts
-        return
     audit = shell_reader()
     kept = lines_outside_heredocs(audit, body, open_is_data=True)
+    if any(line.lstrip().startswith("$ ") for _, line in kept):
+        # without the prompts, a heredoc of a prompt line ends at its end word
+        stripped = [line.lstrip()[2:] if line.lstrip().startswith(("$ ", "> ")) else line for line in lines]
+        for index, line in lines_outside_heredocs(audit, "\n".join(stripped), open_is_data=True):
+            if lines[index].lstrip().startswith("$ "):
+                yield index, line
+        return
     text = "\n".join(line for _, line in kept)
     inside = [(start, end) for kind, start, end, _ in audit._units(text, tolerant=True)
               if kind in ("single", "double", "backtick", "paren")]
@@ -159,29 +169,79 @@ def command_lines(body):
             yield index, line
 
 
+def unquote_block(line, depth):
+    """The line without `depth` quote markers, or None when it has fewer: then its quote ended."""
+    for _ in range(depth):
+        found = QUOTE_MARK.match(line)
+        if found is None:
+            return None
+        line = line[found.end():]
+    return line
+
+
 def parts(text):
-    """(the prose with an empty line for each line of a fence, [(number of the first line, body) of each shell block])."""
+    """(the prose with an empty line for each line of code, [(number of the first line, body) of each shell block])."""
     prose, blocks, fence = [], [], None
+    blank, code, in_list = True, False, False  # for indented code blocks, outside a fence
+
+    def close():
+        marker, language, indent, depth, first, body = fence
+        if language in LANGUAGES:
+            blocks.append((first, "\n".join(body)))
+
     for number, line in enumerate(text.split("\n"), 1):
-        found = FENCE.fullmatch(line)
-        if fence is None:
-            if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
-                language = (found.group(2).split() or [""])[0].lower()
-                fence = (found.group(1), language, len(line) - len(line.lstrip()), number + 1, [])
-                line = ""
-            prose.append(line)
-            continue
-        marker, language, indent, first, body = fence
-        prose.append("")
-        if found and found.group(1).startswith(marker) and not found.group(2).strip():
-            if language in LANGUAGES:
-                blocks.append((first, "\n".join(body)))
+        if fence is not None:
+            marker, language, indent, depth, first, body = fence
+            inner = unquote_block(line, depth)
+            if inner is not None:
+                prose.append("")
+                found = FENCE.fullmatch(inner)
+                if found and found.group(1).startswith(marker) and not found.group(2).strip():
+                    close()
+                    fence = None
+                else:
+                    body.append(inner[min(indent, len(inner) - len(inner.lstrip())):])
+                continue
+            close()  # the quote ended, so its block ended
             fence = None
-        else:
-            body.append(line[min(indent, len(line) - len(line.lstrip())):])
-    if fence is not None and fence[1] in LANGUAGES:  # a fence with no end goes to the end of the text
-        blocks.append((fence[3], "\n".join(fence[4])))
+        depth, inner = 0, line
+        while found := QUOTE_MARK.match(inner):
+            depth, inner = depth + 1, inner[found.end():]
+        if not inner.strip():
+            blank = True
+            prose.append("")
+            continue
+        width = len(inner.expandtabs(4)) - len(inner.expandtabs(4).lstrip())
+        code = width >= 4 and not in_list and (blank or code)
+        blank = False
+        if code:
+            prose.append("")
+            continue
+        found = FENCE.fullmatch(inner)
+        if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
+            language = (found.group(2).split() or [""])[0].lower()
+            fence = (found.group(1), language, len(inner) - len(inner.lstrip()), depth, number + 1, [])
+            prose.append("")
+            continue
+        prose.append(line)
+        if LIST_ITEM.match(inner):
+            in_list = True
+        elif inner.startswith("#"):
+            in_list, blank = False, True  # code can follow a heading with no empty line
+        elif width == 0 and (number == 1 or not prose[-2].strip()):
+            in_list = False
+    if fence is not None:  # a fence with no end goes to the end of the text
+        close()
     return "\n".join(prose), blocks
+
+
+def path_with_spaces(words, whole):
+    """True when a span with spaces is one path: its first word has no file extension, it ends like a file or a folder, and it holds
+    no option and no placeholder."""
+    if len(words) == 1 or words[1].startswith("-") or not_checked(whole):
+        return False
+    first, end = words[0], PLACE_SUFFIX.sub("", whole)
+    return not first.endswith("/") and "." not in os.path.basename(first) and bool(re.search(r"(\.\w+|/)$", end))
 
 
 def span_targets(content, bases, scripts):
@@ -190,8 +250,9 @@ def span_targets(content, bases, scripts):
         return
     # a path with a space is the whole span; else the span is a command, and its first word is checked when it is a path
     whole = content.strip()
-    if dead_path(words[0], bases) and all(missing(at(whole, base)) for base in bases):
-        yield words[0]
+    if dead_path(words[0], bases) and all(missing(at(name, base)) for name in (whole, PLACE_SUFFIX.sub("", whole))
+                                          for base in bases):
+        yield whole if path_with_spaces(words, whole) else words[0]
     yield from dead_scripts(content, scripts)
 
 
@@ -204,6 +265,8 @@ def prose_targets(prose, folder, bases, scripts, offset=0):
                 yield position, target
         elif found.group("definition") is not None or found.group("target") is not None:
             target = found.group("definition") or found.group("target")
+            if target.startswith("<") and target.endswith(">"):  # the delimiters are no part of the target
+                target = target[1:-1]
             if dead_link(target, folder):
                 yield position, target
             if found.group("name"):  # the text of a link can hold a code span
@@ -225,7 +288,19 @@ def dead_targets(text, folder, root, scripts):
     lines, seen = text.split("\n"), {}
     for number, target in sorted(found, key=lambda item: item[0]):
         seen.setdefault(target, (target, number, lines[number - 1].strip()))
-    return list(seen.values())
+    return masked_targets(text, list(seen.values()))
+
+
+def masked_targets(text, found):
+    """The findings with what `redact` hides in the whole text hidden too: a rule can need more than one line (spec 7.3)."""
+    kept = {line.strip() for line in redact(text).split("\n")}
+    result = []
+    for target, number, line in found:
+        if line not in kept:
+            line = redact(line) if redact(line) in kept else MASK
+            target = redact(target) if redact(target) in line else MASK
+        result.append((target, number, line))
+    return result
 
 
 def script_names(files):
