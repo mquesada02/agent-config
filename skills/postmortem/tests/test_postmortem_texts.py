@@ -341,6 +341,25 @@ class TextsTest(UsedCase):
         found = self.script("texts", "--repo", self.main, "--out", folder)
         self.assertEqual(self.listed(folder, json.loads(found.stdout)), {path: "new words\n"})
 
+    def test_a_file_of_a_skill_that_is_no_markdown_file_is_no_text(self):
+        """Spec section 12, "skill files of #1341"."""
+        dead = "[a](gone.md)\n"
+        skills = [self.user_skill, self.repo_skill]
+        others = [self.write(os.path.join(os.path.dirname(skill), "notes.txt"), dead) for skill in skills]
+        for skill in skills:
+            self.write(skill, dead)
+        folder, output = self.texts(used=[*skills, *others])
+        self.assertEqual([path for path in others if path in self.data["texts_in_scope"]], [])
+        self.assertEqual(sorted(self.listed(folder, output)), sorted(skills))
+        batches = "".join(self.content(folder, name) for name in output["batches"])
+        self.assertNotIn("notes.txt", batches)
+        scanned = [event["text"] for event in self.data["events"] if event["event"] == "dead-link"]
+        self.assertEqual(scanned, [self.repo_skill])
+        # the skills of the config folder are scanned only in a run on the config repo (6.6)
+        self.init_repo(self.config, "https://github.com/acme-org/agent-config.git")
+        data = self.collect(repo=self.config)
+        self.assertEqual([event["text"] for event in data["events"] if event["event"] == "dead-link"], [self.user_skill])
+
     def test_a_text_that_is_gone_is_named(self):
         path = self.track("docs/a.md")
         self.rows(*self.read(path))
