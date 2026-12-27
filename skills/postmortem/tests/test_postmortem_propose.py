@@ -388,6 +388,19 @@ class LimitTest(ProposeCase):
             text=self.issue_text()))
 
 
+class UnreadTextTest(ProposeCase):
+    """9.2: a text that only `texts` could not read is a source that was not available."""
+
+    def test_the_report_names_it(self):
+        self.rows(use(10, "r1", "Read", {"file_path": self.guide}), result(10, "r1"))
+        self.run_of()
+        os.unlink(self.guide)
+        done = self.script("texts", "--repo", self.main, "--out", self.out)
+        self.assertEqual(json.loads(done.stdout)["unreadable"], [self.guide], done.stderr)
+        self.propose()
+        self.assertIn(f"texts: a text was not read: {self.guide}", self.section("Sources not available"))
+
+
 class LineTest(ProposeCase):
     """F31: the line of a quote that only the masked text holds."""
 
@@ -735,6 +748,24 @@ class PrivateNameTest(ProposeCase):
         self.run_of()
         problem = self.config_problem("x", issue={"link": CONFIG_ISSUE, "state": "open"})
         self.refuses("holds a private name", {**problem, "text": "seen by fakeuser"})
+
+    def test_every_spelling_of_a_config_issue_link_is_checked(self):
+        self.run_of()
+        for link in (CONFIG_ISSUE.replace("https:", "http:"), CONFIG_ISSUE.replace("github.com", "www.github.com"),
+                     CONFIG_ISSUE.upper(), f"{CONFIG_ISSUE}#issuecomment-1"):
+            with self.subTest(link=link):
+                problem = self.config_problem("x", issue={"link": link, "state": "open"})
+                self.refuses("holds a private name", {**problem, "text": "seen by fakeuser"})
+
+    def test_a_name_that_only_an_exported_ledger_holds_is_refused(self):
+        folder = os.path.join(self.tmp, "claude-workflow-audit")
+        os.makedirs(folder, mode=0o700)
+        record = {"remote_url": ORIGIN_URL, "branch": "feat/a", "base": "release/secret-base", "time": ago(1)}
+        path = self.write(os.path.join(folder, "a" * 40 + ".json"), json.dumps(record))
+        os.chmod(path, 0o600)
+        self.session("one", [typed(0, "go", origin="peer", cwd=self.main, gitBranch="feat/a")])
+        self.run_of()
+        self.refuses("holds a private name: release/secret-base\n", self.config_problem("see RELEASE/SECRET-BASE here"))
 
     def test_a_comment_on_a_product_issue_and_a_product_issue_are_not_checked(self):
         self.run_of()

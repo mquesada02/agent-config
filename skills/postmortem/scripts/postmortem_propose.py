@@ -236,7 +236,7 @@ def held_name(text, names, allowed):
 def goes_to_config(action, kind, issue, config_pair, repo_pair):
     """True when the text of the proposal is sent to the config repo. The repo of the run can be another clone of it."""
     if action == "comment":
-        return config_pair is not None and issue.casefold().startswith(f"https://github.com/{config_pair}/".casefold())
+        return config_pair is not None and f"github.com/{config_pair}/".casefold() in issue.casefold()
     return action == "new-issue" and (kind == "config" or (config_pair is not None and repo_pair == config_pair))
 
 

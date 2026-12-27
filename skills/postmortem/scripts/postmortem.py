@@ -774,6 +774,8 @@ def command_propose(args):
     unknown = list(dict.fromkeys(
         item["issue"] for problem in problems for item in state["proposals"]
         if item.get("issue") and problem["issue_states"].get(item["id"]) == "unknown"))
+    if os.path.lexists(os.path.join(args.out, "texts.json")):  # what only the command `texts` could not read (spec 9.2)
+        unreadable += [f"a text was not read: {name}" for name in read_out(args.out, "texts.json", ("unreadable",))["unreadable"]]
     run["unavailable"] += [{"source": "texts", "reason": reason} for reason in unreadable]
     text = report(identifier, run, problems, entries, proposals, unknown)
 
