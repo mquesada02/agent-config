@@ -30,7 +30,8 @@ import sys
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time  # noqa: E402
+from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
+from postmortem_reviews import closed_pulls, records_of, rounds_of  # noqa: E402
 
 PROPOSAL_FIELDS = ("id", "run", "kind", "title", "cause", "cases", "minutes", "statements", "dead_targets", "target", "action", "issue",
                    "text", "answer", "answered", "note", "result", "link")
@@ -46,11 +47,6 @@ TIMEOUT_SECONDS = 120
 
 def config_folder():
     return os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
-
-
-def within(path, folder):
-    path, folder = os.path.realpath(path), os.path.realpath(folder)
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
 # ---- the repo ----
@@ -269,6 +265,7 @@ class Scan:
         self.start = None
         self.pr_repos = set()
         self.last = None
+        self.branch = None  # the branch of the session: the one of its first row that has one (spec 6.7)
         self.branches, self.cwds = set(), set()
         self.invalid = 0
         for path in files:  # the main transcripts first, so their first cwd is the start folder
@@ -293,14 +290,16 @@ class Scan:
         cwd = row.get("cwd") if isinstance(row.get("cwd"), str) and row.get("cwd") else None
         if self.start is None:
             self.start = cwd
+        branch = row.get("gitBranch") if isinstance(row.get("gitBranch"), str) else None
+        self.branch = self.branch or branch or None
         if row.get("type") == "pr-link":
             self.pr_repos.add(str(row.get("prRepository") or "").lower())
         moment = parse_time(row.get("timestamp"))
         if moment is None or not from_time < moment <= until:
             return
         self.last = moment if self.last is None else max(self.last, moment)
-        if isinstance(row.get("gitBranch"), str) and row["gitBranch"]:
-            self.branches.add(row["gitBranch"])
+        if branch:
+            self.branches.add(branch)
         if cwd:
             self.cwds.add(cwd)
 
@@ -356,17 +355,19 @@ def attribute(scan, repo, parents):
     return None
 
 
-def find_sessions(repo, state, parents, range_from, until):
-    """(read, skipped, unattributed by parent, the scans of the read sessions)."""
+def find_sessions(repo, state, parents, range_from, until, files_of):
+    """(read, skipped, unattributed by parent, the scans of the read sessions, all sessions of the repo that do not run)."""
     running = running_sessions()
-    read, skipped, unattributed, scans = [], [], {}, []
-    for session_id, files in transcripts().items():
+    read, skipped, unattributed, scans, others = [], [], {}, [], []
+    for session_id, files in files_of.items():
         stored = state["sessions"].get(session_id)
         from_time = parse_time(stored["from"]) if stored else range_from
         scan = Scan(files, from_time, until)
+        kind = attribute(scan, repo, parents)
+        if kind == "ours" and session_id not in running:  # also one with no used row: discarded work can be older than the range
+            others.append({"id": session_id, "files": files, "start": scan.start, "branch": scan.branch})
         if scan.last is None:
             continue
-        kind = attribute(scan, repo, parents)
         if kind == "unattributed":
             parent = os.path.realpath(os.path.dirname(scan.start))
             entry = unattributed.setdefault(parent, {"parent": parent, "sessions": 0, "question": False, "ids": []})
@@ -378,7 +379,27 @@ def find_sessions(repo, state, parents, range_from, until):
         elif kind == "ours":
             read.append({"id": session_id, "from": iso(from_time), "last": iso(scan.last), "files": files})
             scans.append(scan)
-    return read, skipped, [unattributed[parent] for parent in sorted(unattributed)], scans
+    return read, skipped, [unattributed[parent] for parent in sorted(unattributed)], scans, others
+
+
+def worktree_locator(listed, starts):
+    """Two functions of a path, over the listed worktrees and the start folders of the sessions. `locate` gives the worktree of a run:
+    the longest folder that holds the path, else None (spec 6.3). `holders` gives each worktree that a change of the path is inside
+    (spec 6.4): each folder that holds it, but none outside the longest listed worktree that holds it. A start folder can be a plain
+    subfolder of a worktree, so it hides no change from that worktree."""
+    inner = sorted({os.path.realpath(folder) for folder in listed}, key=len, reverse=True)
+    trees = sorted({os.path.realpath(folder) for folder in [*listed, *starts]}, key=len, reverse=True)
+
+    @functools.lru_cache(maxsize=None)
+    def locate(path):
+        return next((tree for tree in trees if within(path, tree)), None)
+
+    @functools.lru_cache(maxsize=None)
+    def holders(path):
+        own = next((tree for tree in inner if within(path, tree)), None)
+        return frozenset(tree for tree in trees if within(path, tree) and (own is None or within(tree, own)))
+
+    return locate, holders
 
 
 # ---- the ledgers and the lost periods ----
@@ -460,9 +481,10 @@ def worktree_folders(path, parents, checkouts):
     return names
 
 
-def private_names(repo, parents, scans, session_ids, exported):
-    """The names that no text for the config repo may hold (spec 10.5). The closed pull requests are not read here."""
+def private_names(repo, parents, scans, session_ids, exported, pulls):
+    """The names that no text for the config repo may hold (spec 10.5)."""
     names = set(session_ids)
+    names.update(pull["headRefName"] for pull in pulls)
     names.update(repo.branches)
     names.update(os.path.basename(worktree) for worktree in repo.worktrees)
     owners_and_repos = set()
@@ -555,14 +577,23 @@ def command_collect(args):
     parents = {os.path.realpath(os.path.dirname(worktree)) for worktree in repo.worktrees[1:]}
     parents.update(os.path.realpath(folder) for folder in (*state["worktree_parents"], *args.worktree_parent))
     range_from = parse_time(state["marker"]) if state["marker"] else since
-    read, skipped, unattributed, scans = find_sessions(repo, state, parents, range_from, started)
+    files = transcripts()
+    read, skipped, unattributed, scans, others = find_sessions(repo, state, parents, range_from, started, files)
 
     unavailable = []
     exported = export(repo, sorted({branch for scan in scans for branch in scan.branches}), unavailable)
     session_ids = [entry["id"] for entry in (*read, *skipped)] + [session for entry in unattributed for session in entry.pop("ids")]
     kept_from = started - datetime.timedelta(days=days)
     boot = boot_time()
-    events, batches = find_events(read, started, exported)
+    pulls = []
+    if repo.has_remote:  # with no remote, `export` already names the source
+        pulls, why = (None, "the repo is not on GitHub") if repo.pair is None else \
+            closed_pulls(repo.pair, range_from, started, repo.main, repo_env())
+        if pulls is None:
+            unavailable.append({"source": "pull requests", "reason": why})
+            pulls = []
+    locate, holders = worktree_locator(repo.worktrees, [scan.start for scan in scans])
+    events, batches = find_events(read, started, exported, rounds_of(exported), records_of(exported), pulls, others, locate, holders, files)
     run = {
         "range": {"from": iso(range_from), "to": iso(started)},
         "repo": repo.main,
@@ -573,7 +604,7 @@ def command_collect(args):
         "lost": {"from": iso(range_from), "to": iso(kept_from)} if range_from < kept_from else None,
         "lost_at_boot": iso(boot) if boot > range_from else None,  # the ledgers and the audit records before this time are lost
         "export": exported,
-        "private_names": private_names(repo, parents, scans, session_ids, exported),
+        "private_names": private_names(repo, parents, scans, session_ids, exported, pulls),
         **events,
     }
     run_data = os.path.join(os.path.abspath(args.out), "run.json")
@@ -582,7 +613,8 @@ def command_collect(args):
     return {"run_data": run_data, "range": run["range"], "read": [entry["id"] for entry in read],
             "skipped": [entry["id"] for entry in skipped], "unattributed": unattributed, "invalid_rows": run["invalid_rows"],
             "unavailable": unavailable, "lost": run["lost"], "lost_at_boot": run["lost_at_boot"], "batches": run["batches"],
-            "waiting_minutes": run["waiting_minutes"], "unknown_results": run["unknown_results"]}
+            "waiting_minutes": run["waiting_minutes"], "unknown_results": run["unknown_results"], "not_checked": run["not_checked"],
+            "rounds_without_transcript": run["rounds_without_transcript"]}
 
 
 def main(argv):

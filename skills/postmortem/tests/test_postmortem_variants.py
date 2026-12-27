@@ -178,10 +178,11 @@ class CommandVariantTest(VariantCase):
         self.assertEqual(data["worktrees"], [self.main, self.linked])
 
     def test_the_script_imports_the_standard_library_only(self):
-        # The second file of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
-        own = {"postmortem_events", "redact_rules", "bash_reader"}
+        # The other files of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
+        own = {"postmortem_events", "postmortem_reviews", "redact_rules", "bash_reader"}
         names = []
-        for path in (SCRIPT, os.path.join(os.path.dirname(SCRIPT), "postmortem_events.py")):
+        others = (os.path.join(os.path.dirname(SCRIPT), name + ".py") for name in ("postmortem_events", "postmortem_reviews"))
+        for path in (SCRIPT, *others):
             with open(path) as handle:
                 tree = ast.parse(handle.read())
             names += [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
@@ -229,7 +230,8 @@ class PrivateNameVariantTest(VariantCase):
     def test_a_repo_with_only_a_remote_of_another_name_has_a_remote(self):
         self.git(self.main, "remote", "rename", "origin", "upstream")
         self.session("one", [row(self.main, branch="feat/a")])
-        self.assertNotIn("pull requests", [entry["source"] for entry in self.collect()["unavailable"]])
+        reasons = [entry["reason"] for entry in self.collect()["unavailable"] if entry["source"] == "pull requests"]
+        self.assertNotIn("the repo has no remote", reasons)
 
     def test_a_file_url_gives_the_repo_name_and_no_folder_of_its_path(self):
         for url in ("file:///srv-hosted/group-folder/repo-name.git", "file://localhost/srv-hosted/group-folder/repo-name"):

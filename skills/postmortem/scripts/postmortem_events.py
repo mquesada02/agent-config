@@ -1,17 +1,20 @@
 """The events of `collect` (spec #1330, sections 6 and 7): it reads the transcripts of the read sessions, finds the events, gives each
-one its minutes and writes the event batches. `postmortem.py` imports this module.
+one its minutes and writes the event batches. `postmortem.py` imports this module. The sources that are no transcript (review rounds,
+audit records, closed pull requests) come in as arguments: `postmortem_reviews.py` reads them.
 
 An event is one case. It holds its kind (`call-denied`, ...), its place (session, transcript, row), the text of its label, its
-minutes as `spans` (the intervals of its transcript, so that one minute can count once) and the rows of its sample. An event whose
-`spans` is None is not measured. A group is all events of one kind and label. Each `owner-input` event is its own group.
+minutes as `spans` ({transcript: intervals}, so that one minute of one transcript can count once) and the rows of its sample. An
+event whose `spans` is None is not measured. A group is all events of one kind and label. Each `owner-input` event is its own group.
 """
 import collections
+import copy
 import datetime
 import functools
 import itertools
 import json
 import os
 import re
+import shlex
 import sys
 
 HOOKS = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks")
@@ -20,6 +23,13 @@ sys.path[:0] = [os.path.join(HOOKS, "redact-secrets"), os.path.join(HOOKS, "bash
 import bash_reader  # noqa: E402  (the one reader of Bash commands of this repo)
 from redact_rules import redact  # noqa: E402  (spec 7.3: the one set of rules)
 
+CLOSING_WORDS = frozenset(("}", "fi", "done", "esac"))
+REDIRECTION_PAIRS = re.compile(r"&&|\|\||\|&|&>>?|[<>]&|>\|")  # the separators `&&`, `||` and `|&` are read, so that they stay
+QUOTED_SIGNS = str.maketrans("<>", "\ue000\ue001")  # a quoted `<` or `>` is no redirection
+PLAIN_SIGNS = str.maketrans("\ue000\ue001", "<>")
+QUOTED_PARTS = re.compile(r"\\.|\$\(|`", re.DOTALL)  # an escape, or the start of a substitution
+BACKTICK_END = re.compile(r"(?:\\.|[^`\\])*`", re.DOTALL)
+FALLBACK_CUTS = re.compile(r"&&|\|\||\|&|[;()]|(?<!>)\||(?<![<>])&(?!>)")  # not the `&` or `|` of a redirection
 FAILED_LINE = "command-failed"  # the last line that hooks/redact-secrets/redact_pre.py gives a failed Bash call
 FAILED_SUFFIX = " || echo " + FAILED_LINE
 NO_CALL_DENIED = ("user-rejected", "interrupted", "cancelled")  # spec 6, the row `call-denied`
@@ -40,6 +50,23 @@ CONTEXT_ROWS = 3
 ROW_CHARS = 600
 BATCH_BYTES = 60 * 1024
 TAIL_BYTES = 64 * 1024
+TOLERANCE = datetime.timedelta(seconds=5)  # spec 3.6, between an audit record and its call
+EARLIEST = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)  # a from time with which all rows count
+PWD = re.compile(r"\$(?:PWD\b|\{PWD\})")
+DESCRIPTOR = re.compile(r"(?<![^\s;&|()<>])[0-9]+(?=[<>])")  # in `2>x`, not in `2 >x` or `a2>x`
+HOME = re.compile(r"\$(?:HOME\b|\{HOME\})")
+ANY_WORKTREE = "*"  # an edit that names no file separates two test runs in every worktree (spec 6.4, B25)
+GIT_MOVES = ("pull", "merge", "rebase", "reset", "checkout", "switch", "restore", "cherry-pick", "revert", "am", "apply", "stash")
+GIT_SEPARATORS = GIT_MOVES + ("commit",)  # spec 6.4 and B24
+# A program that runs the command after its own options, so a `git` step can stand behind it.
+WRAPPERS = ("sudo", "timeout", "nice", "nohup", "stdbuf", "ionice", "setsid")
+DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+AUDIT_ITEM = re.compile(r"(S\d+|L\d+|XC) (pass|fail)")  # an item line is not indented; an evidence line is
+AUDIT_DIGEST = "--- digest ---"  # after it, `audit check` prints free text
+DIFF_LISTS = ("changedFiles", "createdFiles", "deletedFiles")
+DISCARD_FLAGS = ("--closed-unmerged", "--abandon")
+CLEANUP = "worktree-cleanup/cleanup"
+NOT_CHECKED = ("tests-failed", "tests-repeated")
 
 
 class Refusal(Exception):
@@ -244,30 +271,139 @@ def without_heredoc_bodies(audit, command, quoting=True):
     return "\n".join(kept)
 
 
-def calls_in(audit, command):
-    """Each `orca orchestration` call of a command text, in order. Raises ValueError for a text that the splitter cannot split."""
+class Substituted(list):
+    """The words of a command that runs in a substitution of another command, so it is not the command that fails a call."""
+
+
+def one_word_redirections(audit, text):
+    """The text with no unquoted `&` or `|` of a redirection (`>&`, `<&`, `&>`, `&>>`, `>|`), which the splitter reads as a separator.
+    Comment text stays. A quoted or escaped `<` or `>` becomes its mark of `QUOTED_SIGNS`, which `commands_in` turns back. Also each
+    `$(` and backtick body outside double quotes is read so: the splitter gives those inside double quotes to `quoted_body`."""
+    def plain(match):
+        token = match.group()
+        if token[0] in "<>":
+            return token[0]
+        return " " + token[1:] if token.startswith("&>") else token
+
+    found, unquoted = [], []
+    for kind, start, end, closed in audit._units(text, in_body=True, tolerant=True):
+        piece = text[start:end]
+        if kind == "char":
+            unquoted.append(piece)
+            continue
+        found.append(REDIRECTION_PAIRS.sub(plain, "".join(unquoted)))
+        unquoted = []
+        if kind in ("paren", "backtick"):
+            size = 2 if kind == "paren" else 1
+            closer = piece[-1] if closed else ""
+            piece = piece[:size] + one_word_redirections(audit, piece[size:len(piece) - len(closer)]) + closer
+        elif kind == "double":
+            piece = quoted_signs(audit, piece)
+        elif kind in ("single", "escape"):
+            piece = piece.translate(QUOTED_SIGNS)
+        found.append(piece)
+    found.append(REDIRECTION_PAIRS.sub(plain, "".join(unquoted)))
+    return "".join(found)
+
+
+def quoted_signs(audit, piece):
+    """A double-quoted text with its signs marked as quoted. The substitutions stay: `quoted_body` reads them."""
+    kept, done, position = [], 0, 0
+    while found := QUOTED_PARTS.search(piece, position):
+        position = found.end()
+        try:
+            if found.group() == "$(":
+                position = audit._paren_end(piece, position)
+            elif found.group() == "`":
+                position = BACKTICK_END.match(piece, position).end()
+            else:
+                continue
+        except (ValueError, AttributeError):  # not closed: the rest is quoted text
+            break
+        kept += [piece[done:found.start()].translate(QUOTED_SIGNS), piece[found.start():position]]
+        done = position
+    return "".join(kept) + piece[done:].translate(QUOTED_SIGNS)
+
+
+def segments_in(audit, command, naming=False):
+    """The words of each command of a text in the order in which they run, also of the script of a `bash -c`, with "(" and ")" around each
+    subshell, substitution and script. With `naming`, also the commands that only name other commands (`echo`, `grep`). Raises
+    ValueError for a text that cannot be split."""
     # `quoted_body` opens a substitution inside double quotes too. Single-quoted text stays text.
-    for segment in audit.split_command(audit._join_as_bash(without_heredoc_bodies(audit, command)), quoted_body=str):
+    read = functools.partial(one_word_redirections, audit)
+    items = audit.split_command(read(audit._join_as_bash(without_heredoc_bodies(audit, command))), quoted_body=read)
+    yield from commands_in(audit, items, naming)
+
+
+def commands_in(audit, items, naming):
+    """`segments_in` of the items of the splitter."""
+    index = 0
+    while index < len(items):
+        segment = items[index]
         if not isinstance(segment, list):
+            yield from (char for char in segment if char in "()")
+            index += 1
             continue
+        start, index = index + 1, audit._next_separator(items, index)
         words = audit._command_words(segment)
-        if not words or os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
+        operands = audit._command_words([word for _, word in audit._significant(segment)])  # without the redirections
+        # a redirection or a closing word alone is no command
+        real = bool(operands) and words[0] not in CLOSING_WORDS
+        # a substitution of a command, of a closing word, or of the redirection after a subshell's ")" runs before the command that fails
+        closing = bool(words) and words[0] in CLOSING_WORDS
+        owned = real or closing or (
+            start > 1 and str(items[start - 2]).endswith(")") and not operands)
+        for item in commands_in(audit, items[start:index], naming):  # its substitutions run before it
+            yield Substituted(item) if owned and isinstance(item, list) else item
+        if not real:
             continue
-        for index, word in enumerate(words):
-            name, rest = os.path.basename(word), words[index + 1:]
+        operands = [word.translate(PLAIN_SIGNS) for word in operands]
+        if os.path.basename(operands[0]) in audit.NAMING_ONLY_COMMANDS:  # its words name a script, they run none
+            if naming:
+                yield operands
+            continue
+        for position, word in enumerate(operands):
+            name, rest = os.path.basename(word), operands[position + 1:]
             script = bash_reader.command_script(audit, rest) if name in audit.SHELLS else None
             if script:
-                yield from calls_in(audit, script)
+                yield "("
+                yield from segments_in(audit, script, naming)
+                yield ")"
                 break
         else:
-            yield from orca_call(audit, words)
+            yield operands
+
+
+def command_segments(command, naming=False):
+    """The words of each command of a Bash call, with the bounds of `segments_in`."""
+    audit = shell_reader()
+    try:
+        return list(segments_in(audit, command, naming))
+    except ValueError:  # the splitter cannot split the text: cut each line at its operators, so that no call is lost
+        lines = (audit._command_words([word for _, word in audit._significant(part.split())])
+                 for line in without_heredoc_bodies(audit, command, quoting=False).split("\n") for part in FALLBACK_CUTS.split(line))
+        return [words for words in lines if words and (naming or os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS)]
+
+
+def placed_segments(command, cwd, naming=False):
+    """(the words of each command, the folder of the shell there). The folder follows each `cd`, and a `cd` of a subshell ends with it."""
+    current, outer = cwd, []
+    for words in command_segments(command, naming):
+        if words == "(":
+            outer.append(current)
+        elif words == ")":
+            current = outer.pop() if outer else current
+        else:
+            if words[0] == "cd":
+                current = cd_target(current, words)
+            yield words, current
 
 
 def orca_call(audit, words):
     """(subcommand, the words after it) of the first `orca orchestration` call of one segment, if it has one."""
     for index, word in enumerate(words):
         if os.path.basename(word) in audit.ORCA_COMMANDS and words[index + 1:index + 2] == ["orchestration"] and len(words) > index + 2:
-            yield words[index + 2], [str(item) for item in words[index + 3:]]
+            yield words[index + 2], words[index + 3:]
             return
 
 
@@ -276,15 +412,7 @@ def orchestration_calls(command):
     if "orchestration" not in command:
         return []
     audit = shell_reader()
-    try:
-        return list(calls_in(audit, command))
-    except ValueError:  # the splitter cannot split the text: read each line at white space, so that no call is lost
-        found = []
-        for line in without_heredoc_bodies(audit, command, quoting=False).split("\n"):
-            words = line.split()
-            if words and os.path.basename(words[0]) not in audit.NAMING_ONLY_COMMANDS:
-                found += orca_call(audit, words)
-        return found
+    return [call for words in command_segments(command) if isinstance(words, list) for call in orca_call(audit, words)]
 
 
 def option(words, name):
@@ -313,6 +441,247 @@ def stops(command):
             kind = option(words, "--type")
             if kind == "escalation" or (kind == "worker_done" and option(words, "--outcome") == "failed"):
                 yield None
+
+
+def folder_after(current, word, shell=None):
+    """The folder that `word` of a `cd` or `git -C` names, from `current`. `$PWD` is the folder of the shell, which is `shell` when
+    `current` is another one, and `$HOME` is the home folder. None when the text alone does not say it."""
+    shell = shell or current
+    if shell is not None:
+        word = PWD.sub(lambda _: shell, word)
+    word = os.path.expanduser(HOME.sub(lambda _: os.path.expanduser("~"), word))
+    if "$" in word or "`" in word or word == "-" or (current is None and not os.path.isabs(word)):
+        return None
+    return os.path.normpath(os.path.join(current or os.sep, word))
+
+
+def unwrapped(words):
+    """The words from the `git` word on, when only wrappers, their options and their values stand before it (spec 6.4)."""
+    if os.path.basename(words[0]) not in WRAPPERS:
+        return words
+    for index in range(1, len(words)):
+        word = words[index]
+        if os.path.basename(word) == "git":
+            return words[index:]
+        if not (word.startswith("-") or word in WRAPPERS or DURATION.fullmatch(word) or words[index - 1].startswith("-")):
+            break
+    return words
+
+
+def significant_words(words):
+    """The words without the redirections."""
+    return [word for _, word in shell_reader()._significant(words)]
+
+
+def cd_target(current, words):
+    """The folder after a `cd` of these words, which hold no redirection. A bare `cd` goes to the home folder."""
+    operands = words[1:]
+    return folder_after(current, next((word for word in operands if word == "-" or not word.startswith("-")), "~"))
+
+
+def git_step(words, current):
+    """(subcommand, its arguments, the folders that stand for it) when the command is a `git` step, else None (spec 6.4). The folders
+    are the one of the shell and the one that the `git -C` options lead to, each from the one before it."""
+    words = unwrapped(words)
+    if os.path.basename(words[0]) != "git":
+        return None
+    index, target = 1, None
+    while index < len(words) and words[index].startswith("-"):
+        if words[index] == "-C" and index + 1 < len(words):
+            target = folder_after(target or current, words[index + 1], current)
+        index += 2 if words[index] in shell_reader().GIT_VALUE_OPTIONS else 1
+    if index == len(words):
+        return None
+    return words[index], words[index + 1:], [folder for folder in (current, target) if folder]
+
+
+def git_steps(command, cwd):
+    """`git_step` of each `git` command of a Bash call. The shell folder follows each `cd` before the step. A step with no folder
+    that the text gives has `cwd` (spec 6.4)."""
+    if "git" not in command:
+        return []
+    steps = (git_step(words, current) for words, current in placed_segments(command, cwd))
+    return [(name, arguments, folders or [cwd]) for name, arguments, folders in filter(None, steps)]
+
+
+def discard_steps(command, cwd, failed):
+    """The worktree path of each cleanup call that throws work away, ("reset" or "revert", the folders) of each such `git` step
+    (spec 6, the row `work-discarded`) and ("commit", the folders) of each `git commit` step, in the order of the text. In a failed
+    call, its last command is the one that failed or did not run, so it threw nothing away; a command that others follow can have run.
+    A last `echo` or `printf` is not the command that failed."""
+    if "cleanup" not in command and "git" not in command:
+        return
+    audit = shell_reader()
+    segments = list(placed_segments(command, cwd, naming=True))
+    if failed:
+        last = next((index for index in reversed(range(len(segments))) if not isinstance(segments[index][0], Substituted)
+                     and os.path.basename(segments[index][0][0]) not in ("echo", "printf")), None)
+        if last is not None:
+            del segments[last]
+    for words, current in segments:
+        if os.path.basename(words[0]) in audit.NAMING_ONLY_COMMANDS:
+            continue
+        for index, word in enumerate(words):
+            rest = words[index + 1:]
+            if word.endswith(CLEANUP) and any(flag in rest for flag in DISCARD_FLAGS):
+                paths = [item for before, item in zip([""] + rest, rest) if before != "--base" and not item.startswith("-")]
+                if paths:
+                    yield "cleanup", folder_after(current, paths[0])
+                break
+        step = git_step(words, current)
+        if step is None:
+            continue
+        name, arguments, folders = step
+        if name == "revert" and not {"--abort", "--quit"} & set(arguments):
+            yield "revert", folders
+        elif name == "reset" and "--hard" in arguments:
+            yield "reset", folders
+        elif name == "commit":
+            yield "commit", folders
+
+
+def audit_calls(command, cwd):
+    """(subcommand, the words after it, the folder of the shell) of each `audit check` and `audit record` call of a command."""
+    if "audit" not in command:
+        return
+    for words, current in placed_segments(command, cwd):
+        for index, word in enumerate(words):
+            rest = words[index + 2:]
+            if (os.path.basename(word) == "audit" and words[index + 1:index + 2] in (["check"], ["record"])
+                    and any(item.split("=")[0] == "--worktree" for item in rest)):
+                yield words[index + 1], rest, current
+                break
+
+
+def only_and_joins(command):
+    """True when only `&&` joins the commands of a Bash call. A new line that follows `&&` joins nothing."""
+    audit = shell_reader()
+    tokens = shell_tokens(audit._join_as_bash(without_heredoc_bodies(audit, written_command(command))))
+    if tokens is None:
+        return False
+    return all(token == "&&" or (before == "&&" and set(token) == {"\n"})
+               for before, token in zip([""] + tokens, tokens) if is_operator(token))
+
+
+def audit_results(text):
+    """(the failed items, "result pass" or "result fail") of each audit call whose output `text` holds (spec 6)."""
+    found, items, digest = [], [], False
+    for line in text.splitlines():
+        line = line.rstrip()
+        item = AUDIT_ITEM.fullmatch(line)
+        if line == AUDIT_DIGEST:
+            digest = True
+        elif item:
+            digest = False
+            if item.group(2) == "fail":
+                items.append(item.group(1))
+        elif not digest and line in ("result pass", "result fail"):
+            found.append((items, line))
+            items = []
+    return found
+
+
+def shell_tokens(text):
+    """The words and operators of a command text, quotes kept, with each new line as an operator. A file descriptor that touches
+    its redirection is left out. None when the text cannot be read."""
+    audit = shell_reader()
+    # shlex cuts a quote that starts inside a word, so each quoted or escaped text is one plain character while it splits
+    marker = next(chr(code) for code in range(0xE000, 0xF900) if chr(code) not in text)
+    quoted, parts = [], []
+    try:
+        for kind, start, end, _ in audit._units(text, in_body=True):
+            if kind in ("single", "double", "escape"):
+                parts.append(f"{marker}{len(quoted)}{marker}")
+                quoted.append(text[start:end])
+            else:
+                parts.append(text[start:end])
+    except (ValueError, RecursionError):  # a unit that is not closed for this scan: shlex gives its own result
+        quoted, parts = [], [text]
+    lexer = shlex.shlex(DESCRIPTOR.sub("", "".join(parts)), posix=False, punctuation_chars=";&|<>()\n")
+    lexer.whitespace, lexer.whitespace_split, lexer.commenters = " \t\r", True, ""
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return None
+    tokens = [re.sub(f"{marker}([0-9]+){marker}", lambda found: quoted[int(found.group(1))], token) for token in tokens]
+    # shlex joins adjacent operators, so `&&` at the end of a line comes with its new line
+    return [part for token in tokens for part in (re.findall(r"\n|[^\n]+", token) if set(token) <= set(";&|<>()\n") else [token])]
+
+
+def unquoted(word):
+    """The word as bash reads it, with no quotes and escapes."""
+    try:
+        return shell_reader()._tokens(word)[0]
+    except ValueError:
+        return word
+
+
+def written_command(command):
+    """The command as the model wrote it: with no suffix of the redaction hook."""
+    return command.strip().removesuffix(FAILED_SUFFIX)
+
+
+def is_operator(token):
+    """A token that ends a command. A redirection belongs to its command."""
+    return bool(token) and set(token) <= shell_reader().SEPARATOR_CHARS
+
+
+def test_run(command, cwd, declared):
+    """(the folder of the run, or None when the text does not say it; the git steps before the run) when the Bash call is a run of the
+    declared test command, else None (spec 6.3)."""
+    if "run-declared" not in command and not all(word in command for word in declared.split()):
+        return None
+    audit = shell_reader()
+    tokens = shell_tokens(audit._join_as_bash(without_heredoc_bodies(audit, command)))
+    wanted = [token for token in shell_tokens(declared) or () if set(token) != {"\n"}]
+    if tokens is None or not wanted:
+        return None
+    while tokens and set(tokens[-1]) == {"\n"}:
+        tokens.pop()
+    if tokens[-3:] == ["||", "echo", FAILED_LINE]:
+        del tokens[-3:]
+    helper = None
+    start = max((index + 1 for index, token in enumerate(tokens) if token == "&&"), default=0)
+    last = [token for token in tokens[start:] if set(token) != {"\n"}]
+    words = significant_words(last)
+    if words[-3:-1] == ["run-declared", "--worktree"] and words[-1] == last[-1]:  # nothing may follow the folder
+        helper, tokens = unquoted(words[-1]), tokens[:start]
+        words = words[:-3]
+        if not words or os.path.basename(unquoted(words[-1])) != "audit":
+            return None
+        if words[:-1] and not (os.path.basename(words[0]).startswith("python") and all(word.startswith("-") for word in words[1:-1])):
+            return None
+    else:
+        index = len(tokens)
+        for token in reversed(wanted):
+            index -= 1
+            while index >= 0 and set(tokens[index]) == {"\n"}:
+                index -= 1
+            if index < 0 or tokens[index] != token:
+                return None
+        tokens = tokens[:index]
+    while tokens and set(tokens[-1]) == {"\n"}:
+        tokens.pop()
+    if tokens and tokens[-1] != "&&":
+        return None
+    current, step = cwd, []
+    for token in tokens:
+        if token == "&&":
+            words = significant_words(step)
+            if not words or words[0] not in ("cd", "git") or any(is_operator(word) for word in step):
+                return None
+            if words[0] == "cd":
+                current = cd_target(current, [unquoted(word) for word in words])
+            step = []
+        elif step or set(token) != {"\n"}:
+            step.append(token)
+    if step:
+        return None
+    if helper is not None:
+        current = folder_after(current, helper)
+    found = git_steps(command, cwd)
+    own = 0 if helper is not None else len(git_steps(declared, cwd))  # the git steps of the run itself
+    return current, found[:len(found) - own]
 
 
 def tag(text, name):
@@ -345,6 +714,7 @@ class Transcript:
                     call_id = tag(chunk, "tool-use-id")
                     if call_id:
                         self.notices.setdefault(call_id, (index, tag(chunk, "status"), tag(chunk, "output-file")))
+        self.order = {call_id: place for place, call_id in enumerate(self.calls)}  # the calls run in this order
         for index, row in enumerate(self.rows):
             if row.is_command():
                 row.answered = self.has_reply(index)
@@ -413,6 +783,45 @@ class Transcript:
             line = last_line(stdout if isinstance(stdout, str) else block_text(block.get("content")))
         return (index, None) if line == FAILED_LINE else (None, None)
 
+    def output(self, call_id):
+        """(the row that holds the result of a Bash call, its whole output). The output is None when its file is gone, and the row is
+        None when the call did not run or has no result yet."""
+        if not self.ran(call_id):
+            return None, None
+        index, block = self.results[call_id]
+        data = self.data(index)
+        if "backgroundTaskId" in data:
+            if call_id not in self.notices:
+                return None, None
+            index, _, path = self.notices[call_id]
+            path = data.get("backgroundOutputPath") or path
+        else:
+            path = data.get("persistedOutputPath")
+        if isinstance(path, str) and path:
+            try:
+                with open(path, "rb") as handle:
+                    return index, handle.read().decode("utf-8", "replace")
+            except (FileNotFoundError, NotADirectoryError):
+                return index, None
+            except (OSError, ValueError) as problem:
+                raise Refusal(f"an output file cannot be read: {path}: {problem}")
+        stdout = data.get("stdout")
+        return index, stdout if isinstance(stdout, str) and stdout else block_text(block.get("content"))
+
+    def ran(self, call_id):
+        """True when a Bash call has a result and was not denied."""
+        found = self.results.get(call_id)
+        return found is not None and "toolDenialKind" not in self.rows[found[0]].data
+
+    def bash_calls(self):
+        for call_id, call in self.calls.items():
+            if call.name == "Bash" and isinstance(call.input.get("command"), str):
+                yield call_id, call, call.input["command"]
+
+    def cwd(self, index):
+        value = self.rows[index].data.get("cwd")
+        return value if isinstance(value, str) else None
+
 
 def holds_worker_input(rows, markers):
     """A worker session has an input that holds all markers (spec 6.10). Only a real input counts: a report or a notice that quotes
@@ -421,36 +830,63 @@ def holds_worker_input(rows, markers):
                                  and all(marker in row.text for marker in markers) for row in rows)
 
 
-Facts = collections.namedtuple("Facts", "markers prompts")
+# locate(folder): the worktree of a run there, or None. holders(path): the worktrees that a change there is inside.
+Facts = collections.namedtuple("Facts", "markers prompts declared records locate holders")
+# `call` is (transcript path, call id) and `order` is the place of the call in its transcript.
+# moves: the worktrees that the git steps of a run change. begin, end: the times of the call and of the result of a change.
+Run = collections.namedtuple("Run", "time worktree call order moves event")
+Change = collections.namedtuple("Change", "begin end worktree call order")
 
 
 class Session:
-    """What the transcripts of one session give: its events, the waiting time for the owner and the unknown results."""
+    """What the transcripts of one session give: its events, the waiting time for the owner and the unknown results, and for the events
+    that need all sessions: its test runs and the changes that separate them."""
 
-    def __init__(self, entry, until, facts):
-        self.id, self.facts = entry["id"], facts
-        from_time = parse_time(entry["from"])
-        self.events, self.unknown, self.handovers = [], 0, []
-        waiting = []
+    def __init__(self, session_id, files, until, facts):
+        self.id, self.files, self.until, self.facts = session_id, files, until, facts
+        self.events, self.unknown, self.handovers = [], set(), []
+        self.waiting, self.runs, self.changes = [], [], []
+
+    def transcripts(self, from_time):
+        """The transcripts of the session, one at a time (a transcript can be large), each with its waits and counted time."""
         # A session can have a main transcript in more than one project folder. A subagent transcript has another name.
-        mains = [path for path in entry["files"] if os.path.basename(path) == f"{self.id}.jsonl"]
-        worker = bool(facts.markers) and any(holds_worker_input(load(path), facts.markers) for path in mains)
-        for path in entry["files"]:  # one at a time: a transcript can be large
-            transcript = Transcript(path, from_time, until, path in mains)
+        mains = [path for path in self.files if os.path.basename(path) == f"{self.id}.jsonl"]
+        worker = bool(self.facts.markers) and any(holds_worker_input(load(path), self.facts.markers) for path in mains)
+        for path in self.files:
+            transcript = Transcript(path, from_time, self.until, path in mains)
             transcript.worker = worker
-            transcript.waiting = self.waits_for_owner(transcript)
+            self.measure(transcript)
+            yield transcript
+
+    def measure(self, transcript):
+        transcript.waiting = self.waits_for_owner(transcript)
+        transcript.counted = self.counted(transcript)
+
+    def scan(self, from_time, rounds):
+        """Finds the events of the used rows. `rounds` are the review rounds with a cap event whose reviewers this session holds."""
+        waiting, rounds = [], list(rounds)
+        for transcript in self.transcripts(from_time):
             waiting += transcript.waiting
-            transcript.counted = self.counted(transcript)
             self.handovers += [(row.time, row.handover) for row in transcript.rows if row.time and row.handover]
             self.denied_calls(transcript)
             self.repeated_commands(transcript)
             self.stopped_workers(transcript)
             self.owner_inputs(transcript)
+            self.failed_audits(transcript)
+            self.test_runs(transcript)
+            self.separators(transcript)
+            self.discards(transcript)
+            if transcript.main:
+                rounds = [item for item in rounds
+                          if not (item["main"] in (None, transcript.path) and self.cap(transcript, item))]
+        for item in rounds:  # no main transcript has a row before the round: the sample holds only the findings
+            self.events.append(cap_event(item, self.id, None, None, None, []))
         self.waiting = merged(waiting)
-        for event in self.events:  # the wait for the owner can be in another transcript of the session
+        for event in [*self.events, *(run.event for run in self.runs)]:  # the wait for the owner can be in another transcript
             own = event.pop("background", None)
             if own:
-                event["spans"] = merged(event["spans"] + without(own, self.waiting))
+                for path, spans in event["spans"].items():
+                    event["spans"][path] = merged(spans + without(own, self.waiting))
 
     # ---- time ----
 
@@ -505,14 +941,15 @@ class Session:
 
     # ---- events ----
 
-    def add(self, kind, transcript, index, label, spans):
+    def event(self, kind, transcript, index, label, spans, **more):
         rows = transcript.rows
-        earlier = (rows[position] for position in range(index - 1, -1, -1) if holds_content(rows[position]))
-        later = (rows[position] for position in range(index + 1, len(rows)) if holds_content(rows[position]))
-        before = list(itertools.islice(earlier, CONTEXT_ROWS))[::-1]
-        after = list(itertools.islice(later, CONTEXT_ROWS))
-        event = {"event": kind, "session": self.id, "transcript": transcript.path, "row": rows[index].number,
-                 "time": iso(rows[index].time), "label": label, "spans": spans, "sample": before + [rows[index]] + after}
+        time = rows[index].time
+        return {"event": kind, "session": self.id, "transcript": transcript.path, "row": rows[index].number,
+                "time": None if time is None else iso(time), "label": label,
+                "spans": None if spans is None else {transcript.path: spans}, "sample": sample_rows(rows, index), **more}
+
+    def add(self, kind, transcript, index, label, spans, **more):
+        event = self.event(kind, transcript, index, label, spans, **more)
         self.events.append(event)
         return event
 
@@ -538,7 +975,7 @@ class Session:
                 continue
             failed, unknown = transcript.failure(call_id)
             if unknown is not None and transcript.used(unknown):
-                self.unknown += 1
+                self.unknown.add((transcript.path, call_id))
             if failed is not None and transcript.used(failed):
                 failures[normal_command(call.input["command"])].append((failed, call_id))
         for command, found in failures.items():
@@ -555,7 +992,7 @@ class Session:
                     own.append((transcript.time(transcript.calls[call_id].row), transcript.time(end)))
             if is_wait(written):
                 own = without(own, transcript.idle)
-            label = written.strip().removesuffix(FAILED_SUFFIX)
+            label = written_command(written)
             self.add("command-repeated", transcript, last, label, spans)["background"] = own
 
     def stopped_workers(self, transcript):
@@ -589,6 +1026,185 @@ class Session:
             if used and self.in_timeline(row):
                 turn = (row.time, row.time) if starts or turn is None else (turn[0], row.time)
 
+    def cap(self, transcript, found):
+        """The cap event of a round, at the last row of a main transcript before the round. False when it has no such row."""
+        before = [index for index, row in enumerate(transcript.rows) if row.time and row.time < found["time"]]
+        if not before:
+            return False
+        spans = {transcript.path: clipped(transcript.counted, found["time"], found["end"])}
+        number = transcript.rows[before[-1]].number
+        self.events.append(cap_event(found, self.id, transcript.path, number, spans, sample_rows(transcript.rows, before[-1])))
+        return True
+
+    def failed_audits(self, transcript):
+        """The failed `audit check` and `audit record` calls, one event per `--worktree` path (spec 6 and B17)."""
+        calls = []  # (row of the call, place in its command, call id, is a record, is a pre-dispatch record, worktree)
+        for call_id, call, command in transcript.bash_calls():
+            for place, (name, words, folder) in enumerate(audit_calls(command, transcript.cwd(call.row))):
+                worktree = option(words, "--worktree") or ""
+                # a path that the text does not give is equal to no other path
+                calls.append((call.row, place, call_id, name == "record", "--pre-dispatch" in words,
+                              folder_after(folder, worktree) or f"{call_id}#{place}"))
+        calls.sort()
+        chains = {call_id: command for call_id, _, command in transcript.bash_calls()}
+        events = {}
+        for number, (row, place, call_id, record, _, worktree) in enumerate(calls):
+            index, text = transcript.output(call_id)
+            if index is None or not transcript.used(index):
+                continue
+            if text is None:
+                self.unknown.add((transcript.path, call_id))
+                continue
+            results = audit_results(text)
+            count = sum(other[2] == call_id for other in calls)
+            if count > 1:  # one output for several calls: each result ends the one of a call
+                if len(results) == count or only_and_joins(chains[call_id]):  # `&&` stops at a call that prints no result
+                    results = results[place:place + 1]
+                else:  # a call printed no result and the output does not say which: no worktree can be named
+                    results, worktree = results if place == 0 else [], call_id
+            failed = [items for items, result in results if result == "result fail"]
+            if not failed or (not record and any(later[4] and later[5] == worktree for later in calls[number + 1:])):
+                continue
+            end = next((later[0] for later in calls[number + 1:] if later[0] > index), None)
+            if end is None:
+                end = max(position for position, item in enumerate(transcript.rows) if item.time)
+            event = events.get(worktree)
+            if event is None:
+                event = events[worktree] = self.add("audit-failed", transcript, index, "", [], fixed=True, items=[], evidence=[])
+            event["spans"][transcript.path] += clipped(transcript.counted, transcript.time(index), transcript.time(end))
+            event["items"] += [item for items in failed for item in items if item not in event["items"]]
+            event["label"] = " ".join(event["items"]) or "result fail"
+            if record and transcript.rows[row].time:
+                for line in self.evidence(transcript.rows[row].time, transcript.rows[index].time):
+                    if line not in event["evidence"]:
+                        event["evidence"].append(line)
+        for event in events.values():
+            event["extra"] = [f"evidence {line}" for line in event["evidence"]]
+
+    def evidence(self, start, end):
+        """The evidence of the failed items of each audit record between a call and its result (spec 3.6)."""
+        for record in self.facts.records:
+            time = parse_time(record.get("time"))
+            if time is None or not start - TOLERANCE <= time <= end + TOLERANCE:
+                continue
+            for item in record.get("items") or ():
+                if isinstance(item, dict) and item.get("result") == "fail":
+                    yield redact(f"{item.get('id')}: {redact(str(item.get('evidence', '')))}")  # alone, then with its id
+
+    def test_runs(self, transcript):
+        """The runs of the declared test command (spec 6.3): each failed one is an event, each one can be a repeated one."""
+        if not self.facts.declared:
+            return
+        for call_id, call, command in transcript.bash_calls():
+            found = test_run(command, transcript.cwd(call.row), self.facts.declared) if transcript.ran(call_id) else None
+            if found is None:
+                continue
+            folder, before = found
+            failed, unknown = transcript.failure(call_id)
+            if unknown is not None and transcript.used(unknown):
+                self.unknown.add((transcript.path, call_id))
+            end = transcript.background_end(call_id)
+            result = transcript.results[call_id][0]
+            own = None if end is None else [(transcript.time(call.row), transcript.time(end))]
+            if end is None and "backgroundTaskId" in transcript.data(result):
+                spans = None  # a background run with no notice has no known duration
+            else:
+                spans = clipped(transcript.counted, transcript.time(call.row), transcript.time(result))
+            worktree = None if folder is None else self.facts.locate(folder)
+            label = written_command(command)
+            if failed is not None and transcript.used(failed):
+                self.add("tests-failed", transcript, call.row, label, spans, background=own)
+            if worktree is not None and transcript.used(call.row):
+                moved = [item for sub, _, folders in before if sub in GIT_SEPARATORS
+                         for item in folders]
+                moves = self.holding(moved)
+                event = self.event("tests-repeated", transcript, call.row, label, spans, background=own)
+                self.runs.append(Run(transcript.rows[call.row].time, worktree, (transcript.path, call_id), transcript.order[call_id],
+                                     moves, event))
+
+    def holding(self, paths):
+        """The worktrees that a change at one of the paths is inside."""
+        return {tree for path in paths if path for tree in self.facts.holders(path)}
+
+    def commits(self, transcript):
+        """(row of the result, call id, the worktrees) of each commit of a transcript (spec 6.4 and B24)."""
+        for call_id, call, command in transcript.bash_calls():
+            if not transcript.ran(call_id):
+                continue
+            index = transcript.results[call_id][0]
+            steps = [folders for sub, _, folders in git_steps(command, transcript.cwd(call.row)) if sub == "commit"]
+            operation = transcript.data(index).get("gitOperation")
+            committed = isinstance(operation, dict) and "commit" in operation
+            if not committed and not (steps and transcript.failure(call_id)[0] is None):
+                continue
+            # the folder of a commit step says where it ran; with no step (a script made the commit) only the row does
+            folders = [folder for found in steps for folder in found] if steps else [transcript.cwd(index)]
+            yield index, call_id, self.holding(folders)
+
+    def separators(self, transcript):
+        """Each edit and commit that separates two test runs (spec 6.4)."""
+        def change(index, call_id, worktrees):
+            begin, end = transcript.rows[transcript.calls[call_id].row].time, transcript.rows[index].time
+            if begin is not None and end is not None:
+                self.changes.extend(Change(begin, end, worktree, (transcript.path, call_id), transcript.order[call_id])
+                                    for worktree in worktrees if worktree)
+
+        for index, call_id, worktrees in self.commits(transcript):
+            change(index, call_id, worktrees)
+        for call_id, call in transcript.calls.items():
+            if not transcript.ran(call_id):
+                continue
+            index, block = transcript.results[call_id]
+            if call.name in shell_reader().EDIT_TOOLS and block.get("is_error") is not True:
+                path = call.input.get("file_path") or call.input.get("notebook_path")
+                if isinstance(path, str):
+                    change(index, call_id, self.holding([path]))
+            diff = transcript.data(index).get("bashEditDiff")
+            if isinstance(diff, dict):
+                named = [path for key in DIFF_LISTS for path in diff.get(key) or ()]
+                named += [item.get("filePath") for item in diff.get("files") or () if isinstance(item, dict)]
+                if diff.get("unavailable") or (diff.get("shared") and not named):
+                    change(index, call_id, [ANY_WORKTREE])
+                change(index, call_id, self.holding(path for path in named if isinstance(path, str)))
+            if call.name == "Bash" and transcript.failure(call_id)[0] is None:
+                for sub, _, folders in git_steps(str(call.input.get("command")), transcript.cwd(call.row)):
+                    if sub in GIT_MOVES:
+                        change(index, call_id, self.holding(folders))
+
+    def discards(self, transcript):
+        """The calls that throw work away: a cleanup, `git reset --hard` and `git revert` (spec 6)."""
+        whole = commits = None
+        for call_id, call, command in transcript.bash_calls():
+            if not (transcript.used(call.row) and transcript.ran(call_id)):
+                continue
+            label = written_command(command)
+            failed = transcript.failure(call_id)[0] is not None
+            made = []  # the worktrees of each commit step before the discard, in this call
+            for kind, place in discard_steps(label, transcript.cwd(call.row), failed):
+                if kind == "commit":
+                    made.append(self.holding(place))
+                    continue
+                if kind == "cleanup":
+                    self.add("work-discarded", transcript, call.row, label, None, cleanup=place)
+                    continue
+                if kind == "revert":
+                    self.add("work-discarded", transcript, call.row, label, None)
+                    continue
+                if whole is None:  # here all rows count: the lost work can be older than the range (spec 6.7)
+                    whole = copy.copy(transcript)
+                    whole.from_time = EARLIEST
+                    self.measure(whole)
+                    commits = list(self.commits(whole))
+                time = transcript.rows[call.row].time
+                trees = self.holding(place)
+                last = max((transcript.rows[index].time for index, commit, found in commits
+                            if transcript.rows[index].time and transcript.order[commit] < transcript.order[call_id]
+                            and (not trees or trees & found)), default=None)
+                if any(commit == call_id for _, commit, _ in commits) and any(not trees or trees & found for found in made):
+                    last = time  # a commit step of this call, before the reset (B24 says whether it is a commit)
+                spans = None if last is None else clipped(whole.counted, last, time)
+                self.add("work-discarded", transcript, call.row, label, spans)
+
     def owner_results(self, transcript, index, block, turn):
         """A rejected or interrupted call, and each answer that is not the recommended option."""
         call = transcript.calls.get(block.get("tool_use_id"))
@@ -605,6 +1221,22 @@ class Session:
         for text in texts:
             spans = None if turn is None else clipped(transcript.counted, turn[0], end)
             self.add("owner-input", transcript, index, text, spans)
+
+
+def sample_rows(rows, index):
+    """The row of an event with the rows around it that hold something (spec 7.2)."""
+    earlier = (rows[position] for position in range(index - 1, -1, -1) if holds_content(rows[position]))
+    later = (rows[position] for position in range(index + 1, len(rows)) if holds_content(rows[position]))
+    before = list(itertools.islice(earlier, CONTEXT_ROWS))[::-1]
+    return before + [rows[index]] + list(itertools.islice(later, CONTEXT_ROWS))
+
+
+def cap_event(found, session, transcript, number, spans, sample):
+    """The event of a review round at or after its base cap. Its sample also has the Blocking findings of the round."""
+    lines = [redact(line) for line in found["findings"]]
+    return {"event": found["event"], "session": session, "transcript": transcript, "row": number, "time": iso(found["time"]),
+            "label": f"{found['loop']} {found['phase']}", "fixed": True, "spans": spans, "sample": sample,
+            "extra": lines, "findings": list(lines)}
 
 
 def not_recommended(questions, answers):
@@ -680,9 +1312,15 @@ def label_of(text):
     return text[:LABEL_CHARS]
 
 
-def sample_text(event):
-    head = f"### sample: session {event['session']}, transcript {os.path.basename(event['transcript'])}, row {event['row']}"
-    return "\n".join([head] + [row_line(row) for row in event["sample"]])
+def sample_text(event, left_out=0):
+    place = "no row" if event["session"] is None else f"session {event['session']}"
+    if event["transcript"] is not None:
+        place += f", transcript {os.path.basename(event['transcript'])}, row {event['row']}"
+    extra = [line[:ROW_CHARS] for line in event.get("extra", ())]
+    if left_out:
+        extra = extra[:-left_out] + [f"{left_out} more lines are left out"]
+    lines = [row_line(row) for row in event["sample"]] + extra
+    return "\n".join([f"### sample: {place}"] + lines)
 
 
 def group_block(group, events, unverified):
@@ -691,26 +1329,35 @@ def group_block(group, events, unverified):
     if unverified and group["event"] == "owner-input":
         head.append("note: worker sessions and successor prompts were not told apart, so this can be a dispatch or successor prompt")
     samples = [sample_text(event) for event in events[:SAMPLES]]
+    left_out = 0
     while True:
         block = "\n".join(head + samples) + "\n\n"
-        if len(block.encode("utf-8", "replace")) <= BATCH_BYTES or len(samples) == 1:
+        if len(block.encode("utf-8", "replace")) <= BATCH_BYTES:
             return block
-        samples.pop()  # a batch holds whole groups, so a large group gives fewer samples
+        # a batch holds whole groups, so a large group gives fewer samples, and then fewer lines of its one sample
+        if len(samples) > 1:
+            samples.pop()
+        elif left_out < len(events[0].get("extra", ())):
+            left_out += 1
+            samples = [sample_text(events[0], left_out)]
+        else:
+            return block
 
 
 def grouped(events, unverified):
     """(the groups, {batch name: text}). Sets the group of each event."""
     found = {}
     for number, event in enumerate(events):
-        event["label"] = label_of(event["label"])
+        # a label that is no command and no message keeps its numbers (spec 7.1)
+        event["label"] = redact(event["label"])[:LABEL_CHARS] if event.get("fixed") else label_of(event["label"])
         key = (event["event"], event["label"], number if event["event"] == "owner-input" else None)
         found.setdefault(key, []).append(event)
     groups, batches, size = [], [], 0
     for number, members in enumerate(found.values(), 1):
         spans = collections.defaultdict(list)  # one minute of one transcript counts once (spec 6.8)
         for event in members:
-            if event["spans"] is not None:
-                spans[event["transcript"]] += event["spans"]
+            for path, found in (event["spans"] or {}).items():
+                spans[path] += found
         group = {"id": f"g{number}", "event": members[0]["event"], "label": members[0]["label"], "count": len(members),
                  "minutes": round(sum(minutes_of(merged(value)) for value in spans.values()), 4) if spans else None}
         for event in members:
@@ -727,26 +1374,117 @@ def grouped(events, unverified):
     return groups, {f"events-{number}.md": "".join(blocks) for number, blocks in enumerate(batches, 1)}
 
 
-def find_events(read, until, exported):
-    """The events of the read sessions: the keys of the run data, and {batch name: text}. `exported` is None with no export."""
-    facts = Facts((), ()) if exported is None else Facts(exported["worker_markers"], exported["successor_prompts"])
-    sessions = [Session(entry, until, facts) for entry in read]
+def repeated_runs(runs, changes):
+    """The events of the runs that follow another run in the same worktree with no change between the two (spec 6, 6.4)."""
+    ordered = sorted(runs, key=lambda run: (run.worktree, run.time))
+    for first, second in zip(ordered, ordered[1:]):
+        if first.worktree != second.worktree or second.worktree in second.moves:
+            continue
+        if not any(item.worktree in (second.worktree, ANY_WORKTREE) and item.call not in (first.call, second.call)
+                   and between(item, first, second) for item in changes):
+            yield second.event
+
+
+def between(change, first, second):
+    """True when a change is between two runs. In the transcript of a run, the order of the calls says it, because the rows of one
+    reply do not end in that order. In another transcript, the change can be at any time from its call to its result."""
+    after = change.order > first.order if change.call[0] == first.call[0] else change.end > first.time
+    before = change.order < second.order if change.call[0] == second.call[0] else change.begin <= second.time
+    return after and before
+
+
+def pull_event(pull):
+    closed = parse_time(pull["closedAt"])
+    title, branch = redact(pull["title"]), redact(pull["headRefName"])
+    return {"event": "work-discarded", "session": None, "transcript": None, "row": None, "time": iso(closed),
+            "label": "closed pull request", "fixed": True, "spans": None, "sample": [],
+            "extra": [f"number: {pull['number']}", f"title: {title}", f"branch: {branch}", f"closed: {pull['closedAt']}",
+                      f"link: {pull['url']}"],
+            "pull_request": {"number": pull["number"], "title": title, "branch": branch, "closed": pull["closedAt"],
+                             "url": pull["url"]},
+            "branch": None if pull["isCrossRepository"] else pull["headRefName"]}  # the branch of a fork is no branch of the repo
+
+
+def within(path, folder):
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def lost_time(events, others, until, facts):
+    """Gives each cleanup and closed pull request its minutes: all turns of the sessions that started in that worktree or on that
+    branch (spec 6.7). `others` are all sessions of the repo that do not run."""
+    turns = {}
+
+    def turns_of(entry):
+        if entry["id"] not in turns:
+            session = Session(entry["id"], entry["files"], until, facts)
+            turns[entry["id"]] = {transcript.path: transcript.counted for transcript in session.transcripts(EARLIEST)}
+        return turns[entry["id"]]
+
+    for event in events:
+        path, branch = event.pop("cleanup", None), event.pop("branch", None)
+        if path is None and branch is None:
+            continue
+        spans = {}
+        for entry in others:
+            if (branch is not None and entry["branch"] == branch) or (path is not None and within(entry["start"], path)):
+                spans.update(turns_of(entry))
+        event["spans"] = spans or None
+
+
+def find_events(read, until, exported, rounds, records, pulls, others, locate, holders, files):
+    """The events of the read sessions and of the other sources: the keys of the run data, and {batch name: text}. `exported` is None
+    with no export. `rounds`, `records` and `pulls` come from `postmortem_reviews`, `others` are all sessions of the repo that do not
+    run, and `files` are the transcripts of all sessions."""
+    declared = None if exported is None else exported["declared_test_command"]
+    markers, prompts = ((), ()) if exported is None else (exported["worker_markers"], exported["successor_prompts"])
+    facts = Facts(markers, prompts, declared, records, locate, holders)
+    reviewers, caps, without_transcript = {}, collections.defaultdict(list), 0
+    for session_id, paths in files.items():
+        for path in paths:
+            name = os.path.basename(path)
+            if name.startswith("agent-"):
+                reviewers[name[len("agent-"):-len(".jsonl")]] = (session_id, path)
+    entries = {entry["id"]: entry for entry in read}
+    for found in rounds:  # spec 3.6: a round belongs to the run that holds the last row of its first reviewer
+        session_id, path = reviewers.get(found["reviewers"][0], (None, None))
+        if path is None:
+            without_transcript += 1
+        elif found["event"] and session_id in entries:
+            last = next((row.time for row in reversed(load(path)) if row.time), None)
+            if last and parse_time(entries[session_id]["from"]) < last <= until:
+                main = path.split(os.sep + "subagents" + os.sep)[0] + ".jsonl"  # the main transcript that holds the reviewer
+                caps[session_id].append({**found, "main": main if main in files[session_id] else None})
+    sessions = []
+    for entry in read:
+        session = Session(entry["id"], entry["files"], until, facts)
+        session.scan(parse_time(entry["from"]), caps[entry["id"]])
+        sessions.append(session)
     handovers = [item for session in sessions for item in session.handovers]
     events = []
     for session in sessions:
         for event in session.events:
             dispatch = event.pop("dispatch", None)
-            time = parse_time(event["time"])
-            if dispatch and any(earlier < time and dispatch in text for earlier, text in handovers):
+            if dispatch and any(earlier < parse_time(event["time"]) and dispatch in text for earlier, text in handovers):
                 continue  # a context handover (spec 6.11)
             events.append(event)
+    events += repeated_runs([run for session in sessions for run in session.runs],
+                            [change for session in sessions for change in session.changes])
+    events += [pull_event(pull) for pull in pulls]
+    lost_time(events, others, until, facts)
     groups, batches = grouped(events, exported is None)
     for event in events:
-        del event["sample"], event["label"]
-        spans = event["spans"]
-        event["minutes"] = None if spans is None else minutes_of(spans)
-        event["spans"] = None if spans is None else [[iso(start), iso(end)] for start, end in spans]
+        for key in ("sample", "label", "fixed", "extra", "items"):
+            event.pop(key, None)
+        spans = None if event["spans"] is None else {path: merged(found) for path, found in event["spans"].items()}
+        event["minutes"] = None if spans is None else round(sum(minutes_of(found) for found in spans.values()), 4)
+        event["spans"] = None if spans is None else \
+            {path: [[iso(start), iso(end)] for start, end in found] for path, found in spans.items()}
+    why = "the declared test command is not available" if exported is None else \
+        exported.get("declared_test_command_reason") or "no declared test command"
     data = {"events": events, "groups": groups, "batches": list(batches),
+            "not_checked": [] if declared else [{"event": name, "reason": why} for name in NOT_CHECKED],
+            "rounds_without_transcript": without_transcript,
             "waiting_minutes": round(sum(minutes_of(session.waiting) for session in sessions), 4),
-            "unknown_results": sum(session.unknown for session in sessions)}
+            "unknown_results": sum(len(session.unknown) for session in sessions)}
     return data, batches
