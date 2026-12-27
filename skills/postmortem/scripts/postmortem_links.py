@@ -1,6 +1,6 @@
 """The dead-link scan (spec #1330, 6.6): the dead paths, links and commands of Markdown texts. `postmortem_texts.py` says which
 texts are scanned. The CommonMark parser `markdown-it` reads the Markdown: its blocks, links and code spans (spec 1.3). A command
-inside a text is not a Bash call: the rules here are only those of 6.6. Heredocs and quotes of a fenced block are read with the Bash
+inside a text is not a Bash call: it follows 6.6 and section 12. Heredocs and quotes of a fenced block are read with the Bash
 reader of this repo.
 """
 import json
@@ -33,8 +33,9 @@ ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 PLACE_SUFFIX = re.compile(r"(::?[\w\[\],-]+|#[\w-]*)+$")  # `file.py:12`, `:3,5`, `:L12`, `::name`, `file.md#part`
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
-# An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know.
-ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\.|[^'\\])*'""", re.DOTALL)
+# An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know. One on
+# one line is masked; so the mask never takes the end line of a heredoc.
+ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\[^\n]|[^'\\\n])*'""", re.DOTALL)
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
 
@@ -81,7 +82,7 @@ def dead_path(word, bases):
 
 
 def dead_link(target, folder):
-    """True when a relative Markdown link names nothing."""
+    """Whether a link of a text is dead (spec 6.6)."""
     place = PLACE_SUFFIX.search(target.split("#")[0])
     if place and {".", "/"} & set(target[:place.start()]):  # `file.md:12`, not `tel:123`
         target = target[:place.start()]
@@ -92,7 +93,7 @@ def dead_link(target, folder):
 
 
 def words_of(line):
-    """The words of a command line, without quotes and without its comment."""
+    """The words of a command line. A line with a quote that does not close is split at its spaces."""
     try:
         return shlex.split(line, comments=True)
     except ValueError:
@@ -123,7 +124,7 @@ def command_word(line, in_case):
 
 
 def dead_command(word, bases):
-    """True when no keyword, builtin, program on the PATH or existing path has this name (spec 6.6)."""
+    """Whether the command of a shell line is dead (spec 6.6)."""
     if not_checked(word) or word in SHELL_WORDS:
         return False
     if "/" not in word and not word.startswith("~") and shutil.which(word):
@@ -132,7 +133,7 @@ def dead_command(word, bases):
 
 
 def dead_scripts(line, scripts):
-    """Each `npm run <name>` (also pnpm and yarn) of a command line whose script no tracked package.json has."""
+    """The dead script runs of a command line (spec 6.6)."""
     if scripts is None:  # a package.json cannot be read, so no script is known to be missing
         return
     words = words_of(line)
@@ -176,8 +177,8 @@ def code_of(audit, line):
 
 
 def command_lines(body):
-    """(index, line) of each line of a shell block that starts a command: no comment, continuation or heredoc line (spec 6.6). In a
-    block with `$ ` prompts, only the prompt lines are commands: the others are output."""
+    """(index, line) of the lines of a shell block that are checked as commands (spec 6.6). In a block with `$ ` prompts, these are
+    prompt lines."""
     original = body.split("\n")
     body = ANSI_C.sub(lambda found: found.group() if found.group("kept") else re.sub(r"[^\n]", "_", found.group()), body)
     lines = body.split("\n")  # read in place of the original lines; the same length
@@ -207,8 +208,7 @@ def command_lines(body):
 
 
 def path_with_spaces(words, whole):
-    """True when a span with spaces is one path: its first word has no file extension, it ends like a file or a folder, and it holds
-    no option and no placeholder."""
+    """Whether a span with spaces is read as one path, and not as a command with its arguments."""
     if len(words) == 1 or any(word.startswith("-") for word in words[1:]) or not_checked(whole):
         return False
     first, end = words[0], PLACE_SUFFIX.sub("", whole)

@@ -65,13 +65,24 @@ class Texts:
         path = os.path.join(self.config, "CLAUDE.md")
         return [path] if is_file(path, self.problems) else []
 
+    def readable_names(self, paths):
+        """The paths that are valid UTF-8. Each other one is a problem (spec section 12, "file names of #1341")."""
+        for path in paths:
+            try:
+                path.encode("utf-8")
+            except UnicodeEncodeError:
+                shown = path.encode("utf-8", "backslashreplace").decode("utf-8")
+                self.problems.append(f"the name of a text is not valid UTF-8, so it is left out: {shown}")
+                continue
+            yield path
+
     def in_scope(self):
         """The texts in scope (spec 7.5), each real file once."""
         found = [*walk_markdown(self.memory, self.problems), *self.tracked_markdown(self.main), *self.global_rules(),
                  *self.tracked_markdown(self.config_repo), *walk_markdown(os.path.join(self.config, "skills"), self.problems),
                  *walk_markdown(os.path.join(self.main, ".claude", "skills"), self.problems)]
         unique = {}
-        for path in found:
+        for path in self.readable_names(found):
             unique.setdefault(os.path.realpath(path), path)
         return list(unique.values())
 
@@ -83,7 +94,7 @@ class Texts:
             groups += [(self.config, self.global_rules()), (self.config, walk_markdown(os.path.join(self.config, "skills"), self.problems))]
         seen = set()
         for base, paths in groups:
-            for path in paths:
+            for path in self.readable_names(paths):
                 folders = os.path.relpath(os.path.dirname(path), base).split(os.sep)
                 real = os.path.realpath(path)
                 if real not in seen and not SYNTHETIC_FOLDERS.intersection(folders):
@@ -127,7 +138,8 @@ def used_texts(loads, paths, main, worktrees, parents, config):
     parents = sorted((os.path.realpath(parent) for parent in parents), key=len, reverse=True)
 
     def of_main(path):
-        """A path in a worktree of the repo stands for the same file in the main checkout, also in a removed worktree."""
+        """A path in a worktree of the repo stands for the same file in the main checkout, also in a
+        removed worktree below a known worktree parent."""
         real = os.path.realpath(path)
         for tree in trees:
             if within(real, tree):

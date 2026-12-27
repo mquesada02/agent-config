@@ -152,6 +152,20 @@ class ScopeTest(UsedCase):
         self.assertIn(path, self.scope())
         self.assertEqual(self.used(*self.read(path)), [path])
 
+    def test_a_text_whose_path_is_not_utf_8_is_left_out_and_named(self):
+        """Spec section 12, "file names of #1341"."""
+        name = os.fsdecode(b"caf\xe9.md")
+        kept = self.track("kept.md", "[a](gone.md)\n")
+        left_out = self.track(name, "[a](gone.md)\n")
+        data = self.collect()
+        self.assertNotIn(left_out, data["texts_in_scope"])
+        self.assertIn(kept, data["texts_in_scope"])
+        self.assertEqual([event["text"] for event in data["events"] if event["event"] == "dead-link"], [kept])
+        reasons = [entry["reason"] for entry in data["unavailable"] if entry["source"] == "texts"]
+        self.assertEqual(len(reasons), 1, reasons)
+        self.assertIn("not valid UTF-8", reasons[0])
+        self.assertIn("caf", reasons[0])
+
     def test_a_config_folder_that_is_no_config_repo_gives_no_tracked_files(self):
         """1.6: no git repo, or an origin that is not on GitHub."""
         path = self.write(os.path.join(self.config, "docs", "rules.md"), "x\n")

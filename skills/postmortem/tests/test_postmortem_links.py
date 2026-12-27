@@ -287,6 +287,20 @@ class FenceTest(TextCase):
         self.assertEqual(self.block("cat <<EOF\nnosuch1\nEOF\ncat <<-'END'\n\tnosuch2\n\tEND\nnosuch3"), ["nosuch3"])
         self.assertEqual(self.block("cat <<EOF\nnosuch4"), [])
 
+    def test_a_dollar_quote_in_a_heredoc_hides_no_later_line(self):
+        for body in ("the price in $'", "it's here\ngrep 'x$'"):
+            with self.subTest(body=body):
+                self.assertEqual(self.block(f"cat <<EOF\n{body}\nEOF\nnosuch1 'x'\nnosuch2"), ["nosuch1", "nosuch2"])
+
+    def test_forms_outside_the_list_end_no_run_and_hide_no_plain_block(self):
+        """Spec section 12, "text forms of #1341"."""
+        odd = ("echo \"a\nb\"\necho $'a\nb'\ncat <<<\"x\ncoproc { x; }\necho $(\n`\n((\ncase x in\n"
+               "function f() { echo '\n<<\n")
+        content = f"```sh\nnosuch1\n```\n\n```sh\n{odd}```\n\n`a 'b` `$(` `<<x`\n\n```sh\nnosuch2\n```\n"
+        found = self.scan(content)
+        for target in ("nosuch1", "nosuch2"):
+            self.assertIn(target, found)
+
     def test_a_heredoc_in_an_indented_block(self):
         self.assertEqual(self.scan("- step\n\n    ```sh\n    cat <<EOF\n    nosuch1\n    EOF\n    nosuch2\n    ```\n"), ["nosuch2"])
 
