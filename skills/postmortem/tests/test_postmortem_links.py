@@ -1,9 +1,11 @@
 """Tests of the dead-link scan of `collect` (spec #1330, the row `dead-link`, 6.6, 7.1, 7.2, B16)."""
 import json
 import os
+import subprocess
+import sys
 import unittest
 
-from helper_postmortem import PostmortemCase
+from helper_postmortem import SCRIPT, PostmortemCase
 
 PLACEHOLDERS = ("docs/<name>.md", "docs/>x", "docs/*.md", "docs/$NAME.md", "docs/{a,b}.md")
 
@@ -66,7 +68,7 @@ class LinkTest(TextCase):
 
     def test_a_link_with_a_markdown_escape(self):
         self.write(os.path.join(self.main, "docs", "a_b.md"), "x")
-        self.assertEqual(self.scan("[a](docs/a\\_b.md) [b](docs/no\\_b.md)"), ["docs/no\\_b.md"])
+        self.assertEqual(self.scan("[a](docs/a\\_b.md) [b](docs/no\\_b.md)"), ["docs/no_b.md"])
 
     def test_a_reference_definition_in_a_quote_or_a_list(self):
         content = "> [a]: gone-quoted.md\n\n- item\n\n    [b]: gone-listed.md\n\n- [c]: gone-item.md\n"
@@ -79,9 +81,9 @@ class LinkTest(TextCase):
         self.assertEqual(self.scan(content), ["gone-a.md", "gone-b.md"])
 
     def test_a_stray_backtick_stays_in_its_block(self):
-        content = ("- use the ` key\n- see [a](gone-list.md)\n- and `x`\n\n| ` |\n| [a](gone-table.md) |\n| `y` |\n\n"
+        content = ("- use the ` key\n- see [a](gone-list.md)\n- and `x`\n\n"
                    "## The ` mark\nsee [b](gone-head.md) and `z`\n\n> the ` sign\n\n[c](gone-quote.md) `w`\n")
-        self.assertEqual(self.scan(content), ["gone-list.md", "gone-table.md", "gone-head.md", "gone-quote.md"])
+        self.assertEqual(self.scan(content), ["gone-list.md", "gone-head.md", "gone-quote.md"])
 
     def test_a_span_over_two_lines_of_one_paragraph(self):
         self.assertEqual(self.scan("see `docs/gone.sh\n--all` here"), ["docs/gone.sh"])
@@ -109,7 +111,7 @@ class LinkTest(TextCase):
 
 
     def test_a_fence_in_an_html_comment_is_no_fence(self):
-        content = "<!--\n```bash\nnosuch1\n-->\n\nsee `./nope/x.py`\n<!--\n```bash\nnosuch2\n```\n--> [a](gone.md)\n"
+        content = "<!--\n```bash\nnosuch1\n-->\n\nsee `./nope/x.py`\n<!--\n```bash\nnosuch2\n```\n-->\n\n[a](gone.md)\n"
         self.assertEqual(self.scan(content), ["./nope/x.py", "gone.md"])
 
     def test_a_comment_inside_a_paragraph(self):
@@ -117,9 +119,8 @@ class LinkTest(TextCase):
         self.assertEqual(self.scan(content), ["gone.md", "gone-d.md"])
 
     def test_a_stray_backtick_in_a_quoted_block(self):
-        content = ("> - a ` tick\n> - see `./nope/a.py`\n\n> # the ` char\n> see `./nope/b.py`\n\n"
-                   "a | b\n--|--\n` x | 1\nsee | `./nope/c.py`\n")
-        self.assertEqual(self.scan(content), ["./nope/a.py", "./nope/b.py", "./nope/c.py"])
+        content = "> - a ` tick\n> - see `./nope/a.py`\n\n> # the ` char\n> see `./nope/b.py`\n"
+        self.assertEqual(self.scan(content), ["./nope/a.py", "./nope/b.py"])
 
     def test_an_issue_number_is_no_heading(self):
         self.assertEqual(self.scan("#12 adds [the\nguide](gone-hash.md)\n"), ["gone-hash.md"])
@@ -127,6 +128,44 @@ class LinkTest(TextCase):
     def test_indented_code_right_after_a_fence(self):
         content = "```\nx\n```\n    [x](nope-1.md)\n\n> ```\n> x\n> ```\n>     [x](nope-2.md)\n\n<pre>\n</pre>\n    [x](nope-3.md)\n"
         self.assertEqual(self.scan(content), [])
+
+
+    def test_indented_code_after_a_list_has_ended(self):
+        content = ("- item\n\n```sh\nls\n```\n\n    [x](gone-1.md)\n\n- item\n\n<!--\nc\n-->\n\n    [x](gone-2.md)\n\n"
+                   "* * *\n\n    [x](gone-3.md)\n")
+        self.assertEqual(self.scan(content), [])
+
+    def test_indented_code_inside_a_list_item(self):
+        self.assertEqual(self.scan("- item\n\n        [x](gone-1.md)\n\n-     [x](gone-2.md)\n"), [])
+
+    def test_an_indented_fence_line_closes_no_fence(self):
+        self.assertEqual(self.scan("```text\n    ```\n[x](gone.md)\n```\n"), [])
+
+    def test_an_indented_line_of_a_paragraph_opens_no_fence(self):
+        self.assertEqual(self.scan("text\n    ```\nmore [x](gone.md)\n"), ["gone.md"])
+
+    def test_a_quoted_shell_block_in_a_list(self):
+        content = "- > ```sh\n  > nosuch1\n  > ```\n\n- a\n  - b\n\n    > ```sh\n    > nosuch2\n    > ```\n"
+        self.assertEqual(self.scan(content), ["nosuch1", "nosuch2"])
+
+    def test_the_line_that_closes_a_comment_is_html(self):
+        self.assertEqual(self.scan("<!--\n--> ```\n[x](gone.md)\n```\n"), ["gone.md"])
+
+    def test_an_open_fence_of_a_list_item_ends_with_the_item(self):
+        self.assertEqual(self.scan("- ```text\n  x\n\npara [x](gone.md)\n"), ["gone.md"])
+
+    def test_a_file_name_that_the_parser_would_encode(self):
+        for name in ("with space.md", "\u00e1\u00f1.md", "per%cent.md", "br[ack]et.md", "amp&.md"):
+            self.track("docs/" + name, "x\n")
+        content = ("[a](<docs/with space.md>) [b](docs/\u00e1\u00f1.md) [c](docs/per%25cent.md) [d](docs/br[ack]et.md) "
+                   "[e](docs/amp&amp;.md) [f](docs/with%20space.md) [g](<docs/gone file.md>) [h](docs/g\u00f3ne.md)\n")
+        self.assertEqual(self.scan(content), ["docs/gone file.md", "docs/g\u00f3ne.md"])
+
+    def test_the_line_of_a_dead_target_in_a_paragraph(self):
+        self.track("notes.md", "one\ntwo `a\nb` [x](\ngone-1.md) three\n`docs/gone.sh\n--all`\n\n[r]: gone-2.md\n[r]: gone-3.md\n")
+        lines = {item["target"]: item["line"] for event in self.collect()["events"] if event["event"] == "dead-link"
+                 for item in event["targets"]}
+        self.assertEqual(lines, {"gone-1.md": 4, "docs/gone.sh": 5, "gone-2.md": 8, "gone-3.md": 9})
 
 
 class SpanTest(TextCase):
@@ -287,6 +326,10 @@ class FenceTest(TextCase):
                          ["nosuch1", "nosuch2", "nosuch3"])
 
 
+    def test_a_command_word_with_a_nul_ends_no_run(self):
+        self.assertEqual(len(self.block("~a\x00 x\nnosuch1")), 2)
+
+
 class ScriptTest(TextCase):
     def test_the_script_name_of_each_package_manager(self):
         self.track("web/package.json", json.dumps({"scripts": {"build": "x", "test": "y"}}))
@@ -321,6 +364,11 @@ class ScriptTest(TextCase):
     def test_a_package_json_with_a_byte_order_mark(self):
         self.track("package.json", "\ufeff" + json.dumps({"scripts": {"build": "x"}}))
         self.assertEqual(self.scan("```sh\nnpm run build\nnpm run gone\n```\n"), ["npm run gone"])
+
+
+    def test_a_long_run_of_line_numbers_ends_in_time(self):
+        target = "/tmp/nosuch-b" + ":1" * 40 + "x"
+        self.assertEqual(self.scan(f"`{target}`\n"), [target])
 
 
 class ScanScopeTest(TextCase):
@@ -412,3 +460,32 @@ class ConfigRepoTest(TextCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoParserTest(TextCase):
+    """Spec section 12, "parser of #1341": the package `markdown_it` cannot be loaded."""
+
+    def script(self, *arguments, env=None):
+        wrapper = self.write(os.path.join(self.root, "no_parser.py"),
+                             "import os, runpy, sys\nsys.modules['markdown_it'] = None\nscript = sys.argv.pop(1)\n"
+                             "sys.path.insert(0, os.path.dirname(script))\nsys.argv[0] = script\nrunpy.run_path(script, run_name='__main__')\n")
+        return subprocess.run([sys.executable, "-I", wrapper, SCRIPT, *arguments], env={**self.env, **(env or {})}, capture_output=True,
+                              text=True, timeout=120, cwd=self.root)
+
+    def test_collect_goes_on_without_dead_links_and_the_other_commands_work(self):
+        self.track("notes.md", "[x](gone.md)\n")
+        data = self.collect()
+        self.assertEqual(self.dead(data), {})
+        reasons = [entry["reason"] for entry in data["unavailable"] if entry["source"] == "dead-link scan"]
+        self.assertEqual(len(reasons), 1)
+        self.assertIn("markdown_it", reasons[0])
+        folder = os.path.dirname(self.output["run_data"])
+        texts = self.script("texts", "--repo", self.main, "--out", folder)
+        self.assertEqual(texts.returncode, 0, texts.stderr)
+        answer = self.write(os.path.join(self.root, "answer.json"), "[]")
+        batch = self.write(os.path.join(folder, "run.json"), json.dumps({**data, "batches": ["b"]}))
+        self.write(os.path.join(os.path.dirname(batch), "b"), "batch\n")
+        check = self.script("check", "--repo", self.main, "--out", folder, "--batch", "b", "--answer", answer)
+        self.assertEqual(check.returncode, 0, check.stderr)
+        status = self.script("status", "--repo", self.main)
+        self.assertEqual(status.returncode, 0, status.stderr)

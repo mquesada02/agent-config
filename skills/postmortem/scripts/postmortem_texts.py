@@ -5,7 +5,7 @@ import os
 import stat
 
 from postmortem_events import BATCH_BYTES, redact, within
-from postmortem_links import dead_targets, missing, script_names
+from postmortem_links import dead_targets, markdown_parser, missing, script_names
 
 MARKDOWN = (".md", ".markdown")
 SYNTHETIC_FOLDERS = frozenset(("tests", "evals", "fixtures"))  # spec 11.7
@@ -48,7 +48,7 @@ class Texts:
 
     def __init__(self, main, memory, config, config_repo, tracked):
         self.main, self.memory, self.config, self.config_repo, self.tracked = main, memory, config, config_repo, tracked
-        self.problems, self.unlisted = [], set()
+        self.problems, self.unlisted, self.scan_problem = [], set(), None
         self.files = {repo: self.tracked_files(repo) for repo in {main, config_repo} if repo}
 
     def tracked_files(self, repo):
@@ -91,7 +91,12 @@ class Texts:
                     yield path
 
     def dead_links(self):
-        """[(path of a text, its dead targets)]."""
+        """[(path of a text, its dead targets)]. When the parser cannot be loaded, none, and `scan_problem` says why."""
+        try:
+            parser = markdown_parser()
+        except Exception as problem:  # a package that does not load can raise any error (spec section 12, "parser of #1341")
+            self.scan_problem = f"cannot load markdown_it: {problem}"
+            return []
         scripts, reasons = script_names([path for path in self.files.get(self.main, ()) if os.path.basename(path) == "package.json"])
         self.problems.extend(reasons)
         if self.main in self.unlisted:  # the package.json files are not known
@@ -99,7 +104,7 @@ class Texts:
         found = []
         for path in self.scanned():
             text = read_text(path, self.problems)
-            targets = [] if text is None else dead_targets(text, os.path.dirname(path), self.main, scripts)
+            targets = [] if text is None else dead_targets(text, os.path.dirname(path), self.main, scripts, parser)
             if targets:
                 found.append((path, targets))
         return found

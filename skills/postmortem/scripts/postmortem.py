@@ -623,6 +623,8 @@ def command_collect(args):
                                   texts.dead_links())
     used = used_texts(events.pop("loads"), scope, repo.main, repo.worktrees, parents, config_folder())
     unavailable.extend({"source": "texts", "reason": reason} for reason in dict.fromkeys(texts.problems))
+    if texts.scan_problem:
+        unavailable.append({"source": "dead-link scan", "reason": texts.scan_problem})
     run = {
         "range": {"from": iso(range_from), "to": iso(started)},
         "repo": repo.main,
@@ -678,7 +680,10 @@ def command_texts(args):
     for path in args.answer:
         for problem in read_answer(path):
             for target in (problem["target"], *problem["contradicts"]):  # a target can have any form: `~`, or from the repo root
-                named.add(("path", os.path.join(run["repo"], os.path.expanduser(target))))
+                try:
+                    named.add(("path", os.path.join(run["repo"], os.path.expanduser(target))))
+                except ValueError:  # `~user` with a NUL or a lone surrogate is no path, so it names no text
+                    continue
     parents = set(run["worktree_parents"])
     wanted = {*run["used_texts"], *used_texts(named, run["texts_in_scope"], run["repo"], run["worktrees"], parents, config_folder())}
     files, data = text_files([path for path in run["texts_in_scope"] if path in wanted], out)

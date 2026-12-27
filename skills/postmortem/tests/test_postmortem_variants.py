@@ -177,7 +177,7 @@ class CommandVariantTest(VariantCase):
         self.assertEqual(self.output["read"], ["one"])
         self.assertEqual(data["worktrees"], [self.main, self.linked])
 
-    def test_the_script_imports_the_standard_library_only(self):
+    def test_the_script_imports_one_package_besides_the_standard_library(self):
         # The other files of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
         modules = ("check", "events", "links", "reviews", "texts")
         own = {f"postmortem_{name}" for name in modules} | {"redact_rules", "bash_reader"}
@@ -189,7 +189,8 @@ class CommandVariantTest(VariantCase):
             names += [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
             names += [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
         self.assertTrue(names)
-        self.assertEqual([name for name in names if name.split(".")[0] not in sys.stdlib_module_names | own], [])
+        # spec 1.3: the one package is `markdown_it`, and only the dead-link scan uses it
+        self.assertEqual([name for name in names if name.split(".")[0] not in sys.stdlib_module_names | own], ["markdown_it"])
 
     def test_the_test_runner_and_the_readme_name_the_new_folders(self):
         with open(os.path.join(ROOT, "scripts", "run-tests.py")) as handle:

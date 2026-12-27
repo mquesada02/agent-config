@@ -247,6 +247,12 @@ class TextsTest(UsedCase):
         folder, output = self.texts(answer, options=("--worktree-parent", parent))
         self.assertEqual(list(self.listed(folder, output)), [path])
 
+    def test_a_user_form_with_a_nul_or_a_lone_surrogate_is_no_path(self):
+        used = self.track("docs/a.md")
+        answer = json.dumps([self.problem(target="~\x00"), self.problem(target="~\ud800")])
+        folder, output = self.texts(answer, used=[used])
+        self.assertEqual(list(self.listed(folder, output)), [used])
+
     def test_no_text_gives_an_empty_index_and_no_batch(self):
         folder, output = self.texts()
         self.assertEqual((output["batches"], self.listed(folder, output)), ([], {}))

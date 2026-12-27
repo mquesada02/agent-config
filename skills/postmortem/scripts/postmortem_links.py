@@ -1,6 +1,7 @@
 """The dead-link scan (spec #1330, 6.6): the dead paths, links and commands of Markdown texts. `postmortem_texts.py` says which
-texts are scanned. A command inside a text is not a Bash call: the rules here are only those of 6.6. Heredocs and quotes of a
-fenced block are read with the Bash reader of this repo.
+texts are scanned. The CommonMark parser `markdown-it` reads the Markdown: its blocks, links and code spans (spec 1.3). A command
+inside a text is not a Bash call: the rules here are only those of 6.6. Heredocs and quotes of a fenced block are read with the Bash
+reader of this repo.
 """
 import json
 import os
@@ -23,9 +24,6 @@ PLACEHOLDER = frozenset("<>*${")
 MASK = "***"
 MANAGERS = ("npm", "pnpm", "yarn")
 MANAGER_VALUE_FLAGS = ("-w", "--workspace", "--prefix")
-FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
-QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ \t]?")
-LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?:\s|$)")
 TRAILING_OPERATOR = re.compile(r"(?:&&|\|\|?)\s*$")
 ONE_PATTERN = r"""(?:[^\s()|;&<>'"`$]+|"[^"]*"|'[^']*')"""
 CASE_PATTERN = re.compile(rf"\s*\(?{ONE_PATTERN}(?:\s*\|\s*{ONE_PATTERN})*\)")
@@ -33,30 +31,13 @@ FUNCTION = re.compile(r"\s*[^\s()'\"]+\s*\(\s*\)")
 QUOTED_WORD = re.compile(r"""\s*(["'])(.*?)\1(?=$|[\s;&|()<>])""")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
-PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:[-:]\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
+PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:-\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
 # An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know.
 ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\.|[^'\\])*'""", re.DOTALL)
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
-ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation
 LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
-# One pass over the text of one block, so a link in a code span is none. A link is found by its `](target)`, so its text can hold
-# brackets of any depth. A reference definition ends its line.
-TITLE = r"""(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))"""
-INLINE = re.compile(
-    r"(?P<escape>\\.)"
-    r"|<!--.*?-->"
-    r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>.+?)(?<!`)(?P=ticks)(?!`)"
-    r"|^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)[^\[\]\n]*[^\[\]\s][^\[\]\n]*\]:[ \t]+"
-    r"(?P<definition><[^<>\n]*>|\S+)(?=(?:[ \t]+" + TITLE + r")?[ \t]*$)"
-    r"|\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+" + TITLE + r")?[ \t]*\)",
-    re.DOTALL | re.MULTILINE)
-HEADING = re.compile(r"[ \t]*#{1,6}(?:[ \t]|$)")
-TABLE_RULE = re.compile(r"(?=.*\|)[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*(?::?-+:?[ \t]*)?)*$")  # `--|:-:`
-RAW_HTML = re.compile(r"[ \t]*<(pre|script|style|textarea)(?=[\s>]|$)", re.IGNORECASE)
-
-
 def missing(path):
     """True when nothing is at `path`. A path that cannot be reached is not known to be missing."""
     try:
@@ -105,7 +86,7 @@ def dead_link(target, folder):
         target = target[:place.start()]
     if not_checked(target) or target.startswith(("/", "#", "~")) or SCHEME.match(target):
         return False
-    path = urllib.parse.unquote(ESCAPE.sub(r"\1", target.split("#")[0].split("?")[0]))
+    path = urllib.parse.unquote(target.split("#")[0].split("?")[0])
     return bool(path) and missing(os.path.join(folder, path))
 
 
@@ -223,127 +204,6 @@ def command_lines(body):
             yield index, original[index]
 
 
-def unquote_block(line, depth):
-    """The line without `depth` quote markers, or None when it has fewer: then its quote ended."""
-    for _ in range(depth):
-        found = QUOTE_MARK.match(line)
-        if found is None:
-            return None
-        line = line[found.end():]
-    return line
-
-
-def parts(text):
-    """([(number of the first line, text) of each block of the prose], [(number of the first line, body) of each shell block]). No
-    code span, link or comment crosses a block. A block of the prose has no quote markers."""
-    prose, blocks, fence = [], [], None
-    open_block, table, quoted = None, False, 0  # the lines of the open prose block, and the quote depth of the line before
-    blank, code, in_list, empty = True, False, False, True  # for indented code blocks, outside a fence; `empty`: no prose before
-    raw = comment = None  # (tag, quote depth) of an open raw HTML block, and the quote depth of an open comment block
-
-    def close():
-        marker, language, indent, depth, first, body = fence
-        if language in LANGUAGES:
-            blocks.append((first, "\n".join(body)))
-
-    def add(number, line):
-        nonlocal open_block, empty
-        if open_block is None:
-            open_block = []
-            prose.append((number, open_block))
-        open_block.append(line)
-        empty = False
-
-    def end():
-        nonlocal open_block, empty
-        open_block, empty = None, True
-
-    for number, line in enumerate(text.split("\n"), 1):
-        if fence is not None:
-            marker, language, indent, depth, first, body = fence
-            inner = unquote_block(line, depth)
-            if inner is not None:
-                found = FENCE.fullmatch(inner)
-                if found and found.group(1).startswith(marker) and not found.group(2).strip():
-                    close()
-                    fence, blank = None, True  # code can follow with no empty line
-                else:
-                    body.append(inner[min(indent, len(inner) - len(inner.lstrip())):])
-                continue
-            close()  # the quote ended, so its block ended
-            fence, blank = None, True
-        depth, inner = 0, line
-        while found := QUOTE_MARK.match(inner):
-            depth, inner = depth + 1, inner[found.end():]
-        deeper, quoted = depth > quoted, depth
-        if raw and depth >= raw[1]:
-            if f"</{raw[0]}>" in inner.lower():
-                raw, blank = None, True
-            continue
-        raw = None  # the quote ended, so its block ended
-        if comment is not None and depth >= comment:
-            if "-->" not in inner:
-                continue
-            comment, blank, inner = None, True, inner.split("-->", 1)[1].lstrip()  # the rest of the line is read
-        comment = None
-        if not inner.strip():
-            blank, table = True, False
-            end()
-            continue
-        if deeper:
-            end()
-        width = len(inner.expandtabs(4)) - len(inner.expandtabs(4).lstrip())
-        code = width >= 4 and not in_list and (blank or code)
-        blank = False
-        if code:
-            table = False
-            end()
-            continue
-        start = 0  # a block can open on the line of a list item
-        while item := LIST_ITEM.match(inner, start):
-            start = item.end()
-        tag, found = RAW_HTML.match(inner, start), FENCE.fullmatch(inner, start)
-        if found and found.group(1)[0] == "`" and "`" in found.group(2):
-            found = None
-        opens_comment = inner[start:].lstrip().startswith("<!--") and "-->" not in inner
-        if start or tag or found or opens_comment:
-            table = False
-            end()
-            in_list = in_list or bool(start)
-        if opens_comment:
-            comment = depth
-        elif tag:
-            name = tag.group(1).lower()
-            raw = None if f"</{name}>" in inner.lower() else (name, depth)
-        elif found:
-            language = (found.group(2).split() or [""])[0].lower()
-            fence = (found.group(1), language, start or len(inner) - len(inner.lstrip()), depth, number + 1, [])
-        elif TABLE_RULE.match(inner):  # the line before is the header of the table
-            if open_block and len(open_block) > 1:
-                header = open_block.pop()
-                end()
-                add(number - 1, header)
-            table = True
-            end()
-        else:
-            alone = table or bool(HEADING.match(inner)) or inner.lstrip().startswith("|")  # a row or a heading is its own block
-            if alone:
-                end()
-            was_empty = empty
-            add(number, inner)
-            if alone:
-                end()
-            if LIST_ITEM.match(inner):
-                in_list = True
-            elif HEADING.match(inner):
-                in_list, blank = False, True  # code can follow a heading with no empty line
-            elif width == 0 and was_empty:
-                in_list = False
-    if fence is not None:  # a fence with no end goes to the end of the text
-        close()
-    return [(first, "\n".join(lines)) for first, lines in prose], blocks
-
-
 def path_with_spaces(words, whole):
     """True when a span with spaces is one path: its first word has no file extension, it ends like a file or a folder, and it holds
     no option and no placeholder."""
@@ -365,39 +225,71 @@ def span_targets(content, bases, scripts):
     yield from dead_scripts(content, scripts)
 
 
-def prose_targets(block, folder, bases, scripts):
-    """(position, target) of each dead target of one block."""
-    for found in INLINE.finditer(block):
-        position = found.start()
-        if found.group("span") is not None:
-            for target in span_targets(found.group("span").replace("\n", " "), bases, scripts):
-                yield position, target
-        elif found.group("definition") is not None or (found.group("target") is not None and "[" in block[:position]):
-            target = found.group("definition") or found.group("target")
-            if target.startswith("<") and target.endswith(">"):  # the delimiters are no part of the target
-                target = target[1:-1]
+def markdown_parser():
+    """The CommonMark parser (spec 1.3). It is loaded here only: no other part of the script needs the package."""
+    from markdown_it import MarkdownIt
+    parser = MarkdownIt("commonmark")
+    parser.normalizeLink = lambda url: url  # a target keeps the form of the text, as a file name on the disk does
+    return parser
+
+
+def inline_targets(tokens, folder, bases, scripts):
+    """(line breaks before it, target) of each dead target of the inline tokens of one block."""
+    breaks = 0
+    for token in tokens:
+        if token.type in ("softbreak", "hardbreak"):
+            breaks += 1
+        elif token.type == "html_inline":
+            breaks += token.content.count("\n")
+        elif token.type == "code_inline":
+            for target in span_targets(token.content, bases, scripts):
+                yield breaks, target
+        elif token.type in ("link_open", "image"):
+            target = token.attrGet("href" if token.type == "link_open" else "src")
             if dead_link(target, folder):
-                yield position, target
+                yield breaks, target
+            for inner, found in inline_targets(token.children or [], folder, bases, scripts):  # the text of an image
+                yield breaks + inner, found
 
 
-def dead_targets(text, folder, root, scripts):
-    """[(target, line number, line)] of one text, each target once. `folder` is the folder of the text, `root` the repo root and
-    `scripts` the script names of the tracked package.json files, or None when they are not known."""
-    bases = (root, folder)
-    prose, blocks = parts(text)
-    found = [(first + block.count("\n", 0, position), target) for first, block in prose
-             for position, target in prose_targets(block, folder, bases, scripts)]
-    for first, body in blocks:
-        cases = 0  # open `case` statements: only there is `name)` a pattern
-        for index, line in command_lines(body):
-            cases = max(0, cases + len(CASE_OPENS.findall(line)) - len(CASE_CLOSES.findall(line)))
-            word = command_word(line, cases)
-            if word and dead_command(word, bases):
-                found.append((first + index, word))
-            found.extend((first + index, target) for target in dead_scripts(line, scripts))
+def shell_targets(body, bases, scripts):
+    """(line index, target) of each dead command and script name of a shell block."""
+    cases = 0  # open `case` statements: only there is `name)` a pattern
+    for index, line in command_lines(body):
+        cases = max(0, cases + len(CASE_OPENS.findall(line)) - len(CASE_CLOSES.findall(line)))
+        word = command_word(line, cases)
+        if word and dead_command(word, bases):
+            yield index, word
+        for target in dead_scripts(line, scripts):
+            yield index, target
+
+
+def markdown_targets(parser, text, folder, bases, scripts):
+    """(line index, target) of each dead target of a text."""
+    env, lines = {}, text.split("\n")
+    for token in parser.parse(text, env):
+        if token.type == "inline":
+            start, end = token.map
+            for breaks, target in inline_targets(token.children, folder, bases, scripts):
+                # a code span over two lines holds no break, so the line of the target is searched from there
+                yield next((n for n in range(start + breaks, end) if target in lines[n]), start + breaks), target
+        elif token.type == "fence" and (token.info.split() or [""])[0].lower() in LANGUAGES:
+            for index, target in shell_targets(token.content, bases, scripts):
+                yield token.map[0] + 1 + index, target
+    # a reference definition gives no token, used or not
+    for reference in (*env.get("references", {}).items(), *((entry["label"], entry) for entry in env.get("duplicate_refs", ()))):
+        label, definition = reference
+        if not label.startswith("^") and dead_link(definition["href"], folder):  # `[^1]: text` is a footnote
+            yield definition["map"][0], definition["href"]
+
+
+def dead_targets(text, folder, root, scripts, parser):
+    """[(target, line number, line)] of one text, each target once. `folder` is the folder of the text, `root` the repo root,
+    `scripts` the script names of the tracked package.json files, or None when they are not known, and `parser` that of
+    `markdown_parser`."""
     lines, seen = text.split("\n"), {}
-    for number, target in sorted(found, key=lambda item: item[0]):
-        seen.setdefault(target, (target, number, lines[number - 1].strip()))
+    for index, target in sorted(markdown_targets(parser, text, folder, (root, folder), scripts), key=lambda item: item[0]):
+        seen.setdefault(target, (target, index + 1, lines[index].strip()))
     return masked_targets(text, list(seen.values()))
 
 

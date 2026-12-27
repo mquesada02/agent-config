@@ -44,6 +44,19 @@ class CheckCase(PostmortemCase):
 
 
 class CheckTest(CheckCase):
+    def refused_with(self, reason):
+        found = self.check("[]")
+        self.assertEqual(found.returncode, 2, found.stdout + found.stderr)
+        self.assertIn(reason, found.stderr)
+
+    def test_a_texts_json_that_cannot_be_read_is_refused(self):
+        self.write(os.path.join(self.out, "texts.json"), "not json")
+        self.refused_with("texts.json of the --out folder cannot be read")
+
+    def test_a_batch_file_that_cannot_be_read_is_refused(self):
+        os.remove(os.path.join(self.out, self.group["batch"]))
+        self.refused_with("a file of the --out folder cannot be read")
+
     def test_a_valid_answer_and_an_empty_list(self):
         self.assertEqual(self.accepted([self.problem()])["problems"], 1)
         self.assertEqual(self.accepted([])["problems"], 0)
