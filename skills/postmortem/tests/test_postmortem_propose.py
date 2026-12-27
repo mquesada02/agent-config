@@ -216,6 +216,17 @@ class HeldTest(ProposeCase):
             return {key: value for key, value in made.items() if value["title"] == "a problem"}
         self.run_states(lambda: {"dead_targets": [{"text": os.path.join(self.main, "notes.md"), "target": "gone-a.md"}]}, problem)
 
+    def test_another_dead_target_or_another_text_is_new(self):
+        for name, target in (("notes.md", "gone-b.md"), ("other.md", "gone-a.md")):
+            with self.subTest(text=name, target=target):
+                self.setUp()
+                held = [{"text": os.path.join(self.main, name), "target": target}]
+                self.state(proposals=[self.earlier(answer="reject", result=None, dead_targets=held)])
+                self.track("notes.md", "[a](gone-a.md)\n")
+                self.run_of()
+                made = self.propose(self.problem(kind="correction", groups=[self.group("dead-link")]))
+                self.assertEqual(len(made), 1, self.report)
+
     def test_the_same_quote_of_another_text_is_new(self):
         self.state(proposals=[self.earlier(answer="reject", statements=[{"text": "/other.md", "quote": self.QUOTE}])])
         self.run_of()
@@ -466,6 +477,20 @@ class OrderTest(ProposeCase):
         self.assertEqual(self.answered["proposals"], list(made))
         titles = [line[4:] for line in self.section("Problems").splitlines() if line.startswith("### ")]
         self.assertEqual(titles, ["four minutes", "two cases", "b one minute", "z one minute"])
+
+    def test_at_equal_minutes_more_cases_come_first(self):
+        self.rows(*self.denial("alpha", 10, 70, "c1"), *self.denial("beta", 100, 130, "c2"), *self.denial("beta", 200, 230, "c3"))
+        self.run_of()
+        made = self.propose(self.problem("a one case", groups=[self.group("call-denied", "alpha")], kind="correction"),
+                            self.problem("b two cases", groups=[self.group("call-denied", "beta")], kind="correction"))
+        self.assertEqual([(item["title"], item["minutes"]) for item in made.values()], [("b two cases", 1.0), ("a one case", 1.0)])
+
+    def test_the_same_minute_of_two_transcripts_counts_twice(self):
+        self.rows(*self.denial("alpha", 10, 70, "c1"))
+        self.rows(*self.denial("alpha", 10, 70, "c2"), session="s2")
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("call-denied", "alpha")]))
+        self.assertEqual((len(proposal["cases"]), proposal["minutes"]), (2, 2.0))
 
     def test_a_minute_that_two_cases_share_counts_once(self):
         self.rows(bash(10, "c1", "alpha"), bash(10, "c2", "beta"), denied(10, "c1", "permission-mode"),
