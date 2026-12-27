@@ -26,16 +26,22 @@ MANAGER_VALUE_FLAGS = ("-w", "--workspace", "--prefix")
 FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
 QUOTE_MARK = re.compile(r"[ \t]{0,3}>[ \t]?")
 LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?:\s|$)")
+TRAILING_OPERATOR = re.compile(r"(?:&&|\|\|?)\s*(?:\s#.*)?$")
+ONE_PATTERN = r"""(?:[^\s()|;&<>'"`$]+|"[^"]*"|'[^']*')"""
+CASE_PATTERN = re.compile(rf"\s*\(?{ONE_PATTERN}(?:\s*\|\s*{ONE_PATTERN})*\)")
+FUNCTION = re.compile(r"\s*[^\s()'\"]+\s*\(\s*\)")
+QUOTED_WORD = re.compile(r"""\s*(["'])(.*?)\1(?=$|[\s;&|()<>])""")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:[-:]\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
+ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")  # a backslash before punctuation
 LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
 # One pass over the prose, so a link in a code span or in a comment is none. A code span does not cross an empty line.
 PROSE = re.compile(
     r"(?P<escape>\\.)"
     r"|(?P<comment><!--.*?-->)"
     r"|(?<!`)(?P<ticks>`+)(?!`)(?P<span>(?:(?!\n[ \t]*\n).)+?)(?<!`)(?P=ticks)(?!`)"
-    r"|^ {0,3}\[(?!\^)[^\[\]\n]+\]:[ \t]+(?P<definition><[^<>\n]*>|\S+)"
+    r"|^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?\[(?!\^)[^\[\]\n]+\]:[ \t]+(?P<definition><[^<>\n]*>|\S+)"
     r"|\[(?P<name>(?:[^\[\]]|\[[^\[\]]*\])*)\]\([ \t]*(?P<target><[^<>\n]*>|(?:[^()\s]|\([^()\s]*\))+)"
     r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?[ \t]*\)",
     re.DOTALL | re.MULTILINE)
@@ -89,7 +95,7 @@ def dead_link(target, folder):
         target = target[:place.start()]
     if not_checked(target) or target.startswith(("/", "#", "~")) or SCHEME.match(target):
         return False
-    path = urllib.parse.unquote(target.split("#")[0].split("?")[0])
+    path = urllib.parse.unquote(ESCAPE.sub(r"\1", target.split("#")[0].split("?")[0]))
     return bool(path) and missing(os.path.join(folder, path))
 
 
@@ -103,12 +109,15 @@ def words_of(line):
 
 def command_word(line):
     """The command that the first word of a line names, or None when the word is no command name."""
+    if CASE_PATTERN.match(line) or FUNCTION.match(line):
+        return None
+    quoted = QUOTED_WORD.match(line)
+    if quoted:  # its quotes end it, also before an operator
+        return None if ASSIGNMENT.match(quoted.group(2)) else quoted.group(2) or None
     words = words_of(line)
     if not words or words[0].startswith(("|", "&", ";", ")")) or ASSIGNMENT.match(words[0]):
         return None
-    word = words[0]
-    if not line.lstrip().startswith(("'", '"')):  # a quoted word keeps its operators
-        word = re.split(r"[;&|]", word)[0].lstrip("(")
+    word = re.split(r"[;&|<>]" if "/" in words[0] else r"[;&|]", words[0])[0].lstrip("(")
     if "(" in word or word.endswith(")"):  # a function definition or a case pattern
         return None
     return word or None
@@ -142,6 +151,21 @@ def dead_scripts(line, scripts):
                 break
 
 
+def arrays(audit, text):
+    """(start, end) of each array of a shell text: a `(` after `=` to its `)`."""
+    found, depth, opened = [], 0, 0
+    for kind, start, _, _ in audit._units(text, tolerant=True):
+        if kind != "char":
+            continue
+        if text[start] == "(" and (depth or text[start - 1:start] == "="):
+            opened, depth = opened if depth else start, depth + 1
+        elif text[start] == ")" and depth:
+            depth -= 1
+            if not depth:
+                found.append((opened, start))
+    return found + ([(opened, len(text))] if depth else [])
+
+
 def command_lines(body):
     """(index, line) of each line of a shell block that starts a command: no comment, continuation or heredoc line (spec 6.6). In a
     block with `$ ` prompts, only the prompt lines are commands: the others are output."""
@@ -158,13 +182,15 @@ def command_lines(body):
     text = "\n".join(line for _, line in kept)
     inside = [(start, end) for kind, start, end, _ in audit._units(text, tolerant=True)
               if kind in ("single", "double", "backtick", "paren")]
+    inside += arrays(audit, text)
     offset = 0
     for index, line in kept:
         start, offset = offset, offset + len(line) + 1
         if any(low < start < high for low, high in inside):
             continue
         before = lines[index - 1] if index else ""
-        continued = not before.lstrip().startswith("#") and (len(before) - len(before.rstrip("\\"))) % 2 == 1
+        continued = not before.lstrip().startswith("#") and (
+            (len(before) - len(before.rstrip("\\"))) % 2 == 1 or bool(TRAILING_OPERATOR.search(before)))
         if not continued and line.strip() and not line.lstrip().startswith("#"):
             yield index, line
 
@@ -217,10 +243,14 @@ def parts(text):
         if code:
             prose.append("")
             continue
-        found = FENCE.fullmatch(inner)
+        start = 0  # a block can open on the line of a list item
+        while item := LIST_ITEM.match(inner, start):
+            start = item.end()
+        found = FENCE.fullmatch(inner, start)
         if found and not (found.group(1)[0] == "`" and "`" in found.group(2)):
             language = (found.group(2).split() or [""])[0].lower()
-            fence = (found.group(1), language, len(inner) - len(inner.lstrip()), depth, number + 1, [])
+            fence = (found.group(1), language, start or len(inner) - len(inner.lstrip()), depth, number + 1, [])
+            in_list = in_list or bool(start)
             prose.append("")
             continue
         prose.append(line)

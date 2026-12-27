@@ -64,6 +64,15 @@ class LinkTest(TextCase):
         self.assertEqual(self.scan(content), ["gone-5.md", "gone-6.md"])
 
 
+    def test_a_link_with_a_markdown_escape(self):
+        self.write(os.path.join(self.main, "docs", "a_b.md"), "x")
+        self.assertEqual(self.scan("[a](docs/a\\_b.md) [b](docs/no\\_b.md)"), ["docs/no\\_b.md"])
+
+    def test_a_reference_definition_in_a_quote_or_a_list(self):
+        content = "> [a]: gone-quoted.md\n\n- item\n\n    [b]: gone-listed.md\n\n- [c]: gone-item.md\n"
+        self.assertEqual(self.scan(content), ["gone-quoted.md", "gone-listed.md", "gone-item.md"])
+
+
 class SpanTest(TextCase):
     def test_an_absolute_path_and_a_home_path(self):
         content = f"`{self.root}/gone.txt` `~/gone.txt` `{self.main}/docs/real.md` `~/here.txt`"
@@ -161,6 +170,32 @@ class FenceTest(TextCase):
     def test_prompts_with_a_heredoc(self):
         body = "$ cat <<EOF\n> nosuch1\n> EOF\n$ nosuch2\n$ cat <<END\nnosuch3\nEND\n$ nosuch4"
         self.assertEqual(self.block(body, "console"), ["nosuch2", "nosuch4"])
+
+
+    def test_a_block_that_opens_on_the_line_of_a_list_item(self):
+        content = "- ```sh\n  nosuch-in-list\n  ```\n\n1. ```python\n   [x](gone-code.md)\n   ```\n\nsee [y](gone-after.md)\n"
+        self.assertEqual(self.scan(content), ["nosuch-in-list", "gone-after.md"])
+
+    def test_a_case_pattern_is_no_command(self):
+        body = ('case $1 in\nstart|stop) echo x ;;\n-h | --help) echo ;;\n(one|two) echo ;;\n"a b"|c) echo ;;\nesac\n'
+                "nosuch-after")
+        self.assertEqual(self.block(body), ["nosuch-after"])
+
+    def test_a_function_definition_with_a_space(self):
+        self.assertEqual(self.block("nosuch_function () {\n}\nother_function ( )\n{\n}"), [])
+
+    def test_the_lines_of_an_array(self):
+        body = "items=(\n  one\n  'two)'  # )\n  three\n)\nexport A=(\n  x-elem )\n(\n  nosuch-in-subshell\n)\nnosuch-after"
+        self.assertEqual(self.block(body), ["nosuch-in-subshell", "nosuch-after"])
+
+    def test_a_quoted_command_before_an_operator(self):
+        self.write(os.path.join(self.main, "docs", "a_b.md"), "x")
+        body = "'./docs/a_b.md'; true\n\"./docs/a_b.md\"|true\n\"/bin/sh\"; echo\n'./gone.sh'; true\n\"./gone two.sh\">log"
+        self.assertEqual(self.block(body), ["./gone.sh", "./gone two.sh"])
+
+    def test_a_line_after_a_trailing_operator(self):
+        body = "[[ -f x &&\n -d y ]]\ntrue ||\n  nosuch1\ntrue |  # why\n  nosuch2\n# a &&\nnosuch3"
+        self.assertEqual(self.block(body), ["nosuch3"])
 
 
 class ScriptTest(TextCase):

@@ -218,6 +218,17 @@ class TextsTest(UsedCase):
             self.assertIn(name, batches)
         self.assertNotIn("d text", batches)
 
+    def test_a_target_in_another_form_names_the_same_text(self):
+        relative = self.track("docs/a.md")
+        linked = self.track("docs/b.md")
+        rules = self.write(os.path.join(self.home, ".claude-rules", "x.md"), "x\n")
+        home = self.write(os.path.join(self.config, "CLAUDE.md"), "rules\n")
+        os.symlink(home, os.path.join(self.home, "rules.md"))
+        answer = [self.problem(target=target) for target in ("docs/a.md", os.path.join(self.linked, "docs", "b.md"), "~/rules.md",
+                                                             rules)]
+        folder, output = self.texts(answer)
+        self.assertEqual(sorted(self.listed(folder, output)), sorted([relative, linked, home]))
+
     def test_no_text_gives_an_empty_index_and_no_batch(self):
         folder, output = self.texts()
         self.assertEqual((output["batches"], self.listed(folder, output)), ([], {}))
