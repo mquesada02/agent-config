@@ -31,13 +31,14 @@ FUNCTION = re.compile(r"\s*[^\s()'\"]+\s*\(\s*\)")
 QUOTED_WORD = re.compile(r"""\s*(["'])(.*?)\1(?=$|[\s;&|()<>])""")
 ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(\[[^\]]*\])?\+?=")
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
-PLACE_SUFFIX = re.compile(r"(::[\w\[\]-]+|:\d+(?:-\d+)*|#[\w-]*)+$")  # `file.py:12`, `file.md#part`
+PLACE_SUFFIX = re.compile(r"(::?[\w\[\],-]+|#[\w-]*)+$")  # `file.py:12`, `:3,5`, `:L12`, `::name`, `file.md#part`
 REDIRECTION = re.compile(r"\d*[<>](?![^<>\s]*>)")  # `2>x`, not the placeholder `<name>`
 # An escape, a quoted word or a comment stays. An ANSI-C string `$'..'` can hold `\'`, which the Bash reader does not know.
 ANSI_C = re.compile(r"""(?P<kept>\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*)|\$'(?:\\.|[^'\\])*'""", re.DOTALL)
 CASE_OPENS = re.compile(r"(?<![\w-])case\s.+?\sin(?![\w-])")
 CASE_CLOSES = re.compile(r"(?<![\w-])esac(?![\w-])")
-LINE_SUFFIX = re.compile(r":\d+(?:[-:]\d+)*$")
+
+
 def missing(path):
     """True when nothing is at `path`. A path that cannot be reached is not known to be missing."""
     try:
@@ -81,7 +82,7 @@ def dead_path(word, bases):
 
 def dead_link(target, folder):
     """True when a relative Markdown link names nothing."""
-    place = LINE_SUFFIX.search(target.split("#")[0])
+    place = PLACE_SUFFIX.search(target.split("#")[0])
     if place and {".", "/"} & set(target[:place.start()]):  # `file.md:12`, not `tel:123`
         target = target[:place.start()]
     if not_checked(target) or target.startswith(("/", "#", "~")) or SCHEME.match(target):
@@ -165,7 +166,8 @@ def arrays(audit, text):
 
 
 def code_of(audit, line):
-    """The line without its comment, or None when it has one and so continues no line with a backslash."""
+    """The line without its comment. None when it has a comment with no `&&`, `||` or `|` before it: such a line continues no
+    line."""
     start = next((start for kind, start, _, _ in audit._units(line, tolerant=True) if kind == "comment"), None)
     if start is None:
         return line
@@ -207,7 +209,7 @@ def command_lines(body):
 def path_with_spaces(words, whole):
     """True when a span with spaces is one path: its first word has no file extension, it ends like a file or a folder, and it holds
     no option and no placeholder."""
-    if len(words) == 1 or words[1].startswith("-") or not_checked(whole):
+    if len(words) == 1 or any(word.startswith("-") for word in words[1:]) or not_checked(whole):
         return False
     first, end = words[0], PLACE_SUFFIX.sub("", whole)
     return not first.endswith("/") and "." not in os.path.basename(first) and bool(re.search(r"(\.\w+|/)$", end))

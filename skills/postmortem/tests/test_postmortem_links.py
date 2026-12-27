@@ -238,6 +238,17 @@ class SpanTest(TextCase):
                    "`docs/run out.json` `tool docs/real.md`")
         self.assertEqual(self.scan(content), ["My Dir/gone.md", "My Dir/gone-2.md:4", "docs/My Old/gone.md"])
 
+    def test_a_path_with_a_place_in_the_file_is_no_dead_target(self):
+        places = (":3,5", ":12,30", ":L12", ":L3-L9", ":12:4", ":redact")
+        content = " ".join(f"`docs/real.md{place}` [x](docs/real.md{place})" for place in places)
+        self.assertEqual(self.scan(content + " `docs/gone.py:redact` [y](docs/gone.py:L12)"),
+                         ["docs/gone.py:redact", "docs/gone.py:L12"])
+
+    def test_an_option_at_any_place_makes_a_span_a_command(self):
+        os.makedirs(os.path.join(self.main, "tools"))
+        content = "`tools/run sub --x out.md` `tools/run2 sub --out=dist/`"
+        self.assertEqual(self.scan(content), ["tools/run", "tools/run2"])
+
     def test_a_command_with_arguments_names_only_its_path(self):
         content = "`docs/gone.sh notes.md` `docs/gone-tool --out notes.md` `docs/gone-run <file.md>` `docs/gone-cmd now`"
         self.assertEqual(self.scan(content), ["docs/gone.sh", "docs/gone-tool", "docs/gone-run", "docs/gone-cmd"])
