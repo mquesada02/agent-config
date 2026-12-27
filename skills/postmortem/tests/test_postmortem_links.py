@@ -325,6 +325,12 @@ class FenceTest(TextCase):
                 'npm run "no-1" \\\n  --x')
         self.assertEqual(self.block(body), ["npm run no-1"])
 
+    def test_a_quoted_arithmetic_opening_hides_no_heredoc(self):
+        for head in ("grep '((' <<EOF", 'grep -F "((" <<EOF', "ls 'let' '((' <<EOF"):
+            with self.subTest(head=head):
+                self.assertEqual(self.block(f"{head}\nbody_a\nEOF\nnosuch1"), ["nosuch1"])
+        self.assertEqual(self.block('echo "$((1<<n))"\nnosuch2\n(( "1" << 2 ))\nnosuch3'), ["nosuch2", "nosuch3"])
+
     def test_a_heredoc_in_an_indented_block(self):
         self.assertEqual(self.scan("- step\n\n    ```sh\n    cat <<EOF\n    nosuch1\n    EOF\n    nosuch2\n    ```\n"), ["nosuch2"])
 

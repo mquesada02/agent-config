@@ -71,6 +71,7 @@ NOT_CHECKED = ("tests-failed", "tests-repeated")
 SKILL_ROW = "Base directory for this skill:"  # spec 7.5: the row that a slash command adds
 SKILL_SOURCES = ("userSettings", "projectSettings")
 SHIFT = re.compile(r"\(\((?:(?!\)\)).)*$|^\s*let\s[^;&|]*$")  # an open `((`, or `let`
+QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""")  # an escape, or a string that closes
 
 
 class Refusal(Exception):
@@ -271,7 +272,7 @@ def lines_outside_heredocs(audit, command, quoting=True, open_is_data=False):
         for operator in audit.HEREDOC_OPERATOR.finditer(line):
             if quoting and hidden(audit, "\n".join([text for _, text in kept[:-1]] + [line[:operator.start()]])):
                 continue
-            if open_is_data and SHIFT.search(line[:operator.start()]):  # a shift inside arithmetic, in the commands of a text
+            if open_is_data and SHIFT.search(QUOTED.sub("_", line[:operator.start()])):  # a shift inside arithmetic, in a text
                 continue
             end_word = operator.group("word").strip("'\"\\")
             end = next((n for n in range(index, len(lines))
