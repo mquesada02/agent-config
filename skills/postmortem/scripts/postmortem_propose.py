@@ -1,12 +1,12 @@
 """The rules of `propose` (spec #1330, sections 6.8, 8 and 10.1 to 10.5): the new cases, the minutes and the order of the merged
-problems, the rule that each problem gets, the action and the text of a proposal, and the private names. `postmortem.py` imports this
-module, reads the files and writes the state and the report.
+problems, the rule that each problem gets, the action and the text of a proposal, and the private names. `judge` also reads the
+texts that the problems name. `postmortem.py` imports this module, reads the input files and writes the state and the report.
 """
 import os
 import re
 
 from postmortem_check import no_space
-from postmortem_events import Refusal, iso, merged, minutes_of, parse_time, redact, within
+from postmortem_events import Refusal, iso, minutes_in, parse_time, redact, within
 from postmortem_texts import of_main, read_text
 
 CASE_LIMIT, MINUTE_LIMIT = 2, 15  # spec 8.2 rule 4
@@ -110,16 +110,15 @@ def still_held(proposal, states):
 
 def is_new(case, earlier, states):
     """Spec 8.1. Every event is a new case, but a dead link."""
-    for proposal in earlier:
-        if case["type"] == "dead-link":
-            held = any(item["text"] == case["text"] and item["target"] == case["target"] for item in proposal.get("dead_targets") or ())
-        elif case["type"] == "statement":
-            held = any(same_statement(case, item) for item in proposal.get("statements") or ())
-        else:
-            return True
-        if held and still_held(proposal, states):
-            return False
-    return True
+    if case["type"] == "dead-link":
+        def holds(proposal):
+            return any(item["text"] == case["text"] and item["target"] == case["target"] for item in proposal.get("dead_targets") or ())
+    elif case["type"] == "statement":
+        def holds(proposal):
+            return any(same_statement(case, item) for item in proposal.get("statements") or ())
+    else:
+        return True
+    return not any(holds(proposal) and still_held(proposal, states) for proposal in earlier)
 
 
 def cases_of(problem, events, contents, shown):
@@ -134,10 +133,9 @@ def cases_of(problem, events, contents, shown):
                        "source": item["source"], "minutes": None} for item in event["targets"]]
         else:
             cases.append(event_case(event, quotes))
-        for path, found in (event["spans"] or {}).items():  # one minute of one transcript counts once (spec 6.8)
+        for path, found in (event["spans"] or {}).items():
             spans.setdefault(path, []).extend((parse_time(start), parse_time(end)) for start, end in found)
-    minutes = round(sum(minutes_of(merged(found)) for found in spans.values()), 4)
-    return cases + statements, quotes, minutes
+    return cases + statements, quotes, minutes_in(spans)
 
 
 # ---- the target and the action ----
@@ -148,12 +146,12 @@ class Targets:
     def __init__(self, main, worktrees, parents, memory, config, config_repo, tracked):
         self.main, self.memory, self.config, self.config_repo, self.tracked = main, os.path.realpath(memory), config, config_repo, tracked
         self.worktrees, self.parents = worktrees, parents
+        self.listed = {}  # one `git ls-files` per repo
 
     def path(self, written):
         """The full path that `written` names: from the repo root, and a path in a worktree stands for the main checkout."""
         full = os.path.join(self.main, os.path.expanduser(written))
-        mapped = of_main(full, self.main, self.worktrees, self.parents)
-        return full if mapped == os.path.realpath(full) else mapped
+        return of_main(full, self.main, self.worktrees, self.parents)
 
     def in_memory(self, full):
         """True when the resolved file is inside the `memory/` folder."""
@@ -162,9 +160,12 @@ class Targets:
 
     def of_repo(self, repo, full):
         """True for a file that git tracks in `repo`, and for a new file in a top folder that holds tracked files."""
-        names = self.tracked(repo)
-        if names is None:
-            raise Refusal(f"git cannot list the files of {repo}")
+        if repo not in self.listed:
+            found = self.tracked(repo)
+            if found is None:
+                raise Refusal(f"git cannot list the files of {repo}")
+            self.listed[repo] = set(found)
+        names = self.listed[repo]
         relative = os.path.relpath(os.path.realpath(full), os.path.realpath(repo))
         if relative in names:
             return True
@@ -240,8 +241,11 @@ def held_name(text, names, allowed):
     spans = [found.span() for name in allowed if name
              for found in re.finditer(rf"(?<![\w./-]){re.escape(name.casefold())}(?:/(?:issues|pull)/\d+)?(?![\w/-]|\.\w)", text)]
     for name in names:
-        for found in re.finditer(rf"(?={re.escape(name.casefold())})", text):
-            start, end = found.start(), found.start() + len(name.casefold())
+        wanted = name.casefold()
+        if wanted not in text:  # most names are absent, and each would need its own compiled pattern
+            continue
+        for found in re.finditer(rf"(?={re.escape(wanted)})", text):
+            start, end = found.start(), found.start() + len(wanted)
             if not any(low <= start and end <= high for low, high in spans):
                 return name
     return None
@@ -341,10 +345,8 @@ def judge(problems, run, shown, proposals, targets, pairs, allowed, run_id):
     why each text that cannot be read cannot be read). `shown` are the masked files that the readers got. `pairs` are the GitHub names of the config repo and of the repo of the run, each or None."""
     check_problems(problems, run, proposals)
     states = {key: value for problem in problems for key, value in problem["issue_states"].items()}
-    contents, unreadable = {}, []
-    for path in dict.fromkeys(path for problem in problems for path in problem["texts"]):
-        content = read_text(path, unreadable)
-        contents[path] = content
+    unreadable = []
+    contents = {path: read_text(path, unreadable) for path in dict.fromkeys(path for problem in problems for path in problem["texts"])}
 
     entries = []
     for number, problem in enumerate(problems, 1):

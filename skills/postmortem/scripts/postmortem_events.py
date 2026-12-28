@@ -130,6 +130,11 @@ def minutes_of(spans):
     return round(sum((end - start).total_seconds() for start, end in spans) / 60, 4)
 
 
+def minutes_in(spans):
+    """The minutes of {transcript path: spans}: one minute of one transcript counts once (spec 6.8)."""
+    return round(sum(minutes_of(merged(found)) for found in spans.values()), 4)
+
+
 # ---- rows ----
 
 class Row:
@@ -1421,7 +1426,7 @@ def grouped(events, unverified):
             for path, found in (event["spans"] or {}).items():
                 spans[path] += found
         group = {"id": f"g{number}", "event": members[0]["event"], "label": members[0]["label"], "count": len(members),
-                 "minutes": round(sum(minutes_of(merged(value)) for value in spans.values()), 4) if spans else None}
+                 "minutes": minutes_in(spans) if spans else None}
         for event in members:
             event["group"] = group["id"]
         block = group_block(group, members, unverified)

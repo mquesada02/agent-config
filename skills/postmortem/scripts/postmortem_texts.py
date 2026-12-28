@@ -142,7 +142,7 @@ def of_main(path, main, worktrees, parents):
             first, _, rest = os.path.relpath(real, parent).partition(os.sep)
             if rest and missing(os.path.join(parent, first)):
                 return os.path.join(main, rest)
-    return real
+    return path
 
 
 def used_texts(loads, paths, main, worktrees, parents, config):
