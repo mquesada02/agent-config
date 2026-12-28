@@ -204,6 +204,19 @@ class AnswerTest(AnswerCase):
             with self.subTest(command=arguments[0]):
                 self.fails("the state file cannot be read", *arguments)
 
+    def test_a_report_that_could_not_be_put_back_is_never_replaced(self):
+        identifier, = self.pending(self.correction(text="long " * 6000))
+        self.answer(identifier, "change", "shorter")
+        report = len(self.report_text().encode())
+        state = self.stored()
+        state["private_names"]["r0"] = ["x" * report]  # the state is larger than the old report
+        self.state(json.dumps(state))
+        written = self.text_file("short")
+        before = self.snapshot()
+        done = self.limited(report - 10000, "replace", "--id", identifier, "--text-file", written)  # only the new report fits
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertEqual(self.snapshot(), before)
+
     def test_a_removed_report_stops_no_command(self):
         first, _ = self.two()
         os.unlink(glob.glob(os.path.join(self.state_folder, "*-r1.md"))[0])

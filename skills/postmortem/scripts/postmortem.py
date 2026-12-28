@@ -22,7 +22,7 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
     proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null)
     pending           null, or {"run": id, "sessions": {...}, "marker": ISO time}
     private_names     {run id: the private names of the run}
-    rewrite_checks    {proposal id: the target kind and the closed issue of `propose`, which `replace` checks again}
+    rewrite_checks    {proposal id: the kind of its target and the closed issue of `propose`, which `replace` checks again}
 
 The reports are beside the state file, as `<date>-<run id>.md`.
 """
@@ -245,8 +245,9 @@ def missing_folders(folder):
 
 
 @contextlib.contextmanager
-def all_or_none(writes):
-    """Writes the files of `writes` ({path: (content, old content, None for a new file)}). When a write or the block raises, each
+def all_or_none(writes, private=False):
+    """Writes the files of `writes` ({path: (content, old content, None for a new file)}). A new file is private when `private`,
+    else it has the mode of a new file. When a write or the block raises, each
     file is as before. Each new and each old content is written first, so a file is put back with a rename, which needs no space
     on the disk. So a retry never finds a part of the edits."""
     made, temporaries, staged, replaced = [], [], [], []
@@ -256,7 +257,10 @@ def all_or_none(writes):
                 folder = os.path.dirname(path)
                 made[:0] = missing_folders(folder)
                 os.makedirs(folder, exist_ok=True)
-                mode = new_file_mode() if old is None else stat.S_IMODE(os.stat(path).st_mode)
+                if old is not None:
+                    mode = stat.S_IMODE(os.stat(path).st_mode)
+                else:
+                    mode = None if private else new_file_mode()
                 temporaries.append(temporary_file(path, content, mode))
                 back = None
                 if old is not None:
@@ -875,8 +879,17 @@ def command_propose(args):
     return {"run": identifier, "report": written, "proposals": [item["id"] for item in proposals], "pending": bool(proposals)}
 
 
+def old_content(path):
+    """The content of the file that a write replaces, or None when there is none."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
+
+
 def store(path, state, report_path, text):
-    """Writes the report, when there is one, and then the state file, or neither."""
+    """Writes the report, when there is one, and the state file, or neither (spec 2). All reports stay (spec 9.1)."""
     folder = os.path.dirname(path)
     content = json.dumps(state)
     made = []
@@ -884,20 +897,11 @@ def store(path, state, report_path, text):
         made = missing_folders(folder)
         os.makedirs(folder, exist_ok=True)
         os.chmod(folder, 0o700)  # spec 5.1: also a folder that is there already
-        before = None
-        if report_path is not None:
-            with contextlib.suppress(FileNotFoundError), open(report_path, encoding="utf-8", newline="") as handle:
-                before = handle.read()
-            write_file(report_path, text)
-        try:
-            write_file(path, content)
-        except OSError:
-            if before is not None:
-                write_file(report_path, before)  # all reports stay (spec 9.1)
-            elif report_path is not None:
-                os.unlink(report_path)
-            raise
-    except OSError as problem:
+        files = {} if report_path is None else {report_path: text}
+        files[path] = content
+        with all_or_none({name: (new, old_content(name)) for name, new in files.items()}, private=True):
+            pass
+    except (OSError, ValueError) as problem:
         for empty in made:  # a refusal leaves nothing written (spec 2)
             with contextlib.suppress(OSError):
                 os.rmdir(empty)
@@ -994,7 +998,7 @@ def command_replace(args):
     config = config_repo()
     targets = Targets(repo.main, repo.worktrees, state["worktree_parents"], os.path.join(repo.project_folder(), "memory"),
                       config_folder(), config, tracked_files)
-    # The kind of the stored target is the one of `propose`: a new file that was made since would now be of no repo.
+    # The stored kind of a target that stays: a new file that was made since would now be of no repo.
     checks = state["rewrite_checks"].get(args.id, {})
     kind = None if args.target else checks.get("target_kind")
     kind = kind or targets.kind(target or "")
