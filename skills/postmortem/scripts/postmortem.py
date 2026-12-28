@@ -45,7 +45,7 @@ from postmortem_apply import file_form, fits, from_file_form, planned  # noqa: E
 from postmortem_check import check_answer, read_answer, read_problems  # noqa: E402
 from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
 from postmortem_propose import (Targets, add_cases, check_sent, checked_text, finished_before, judge, marker_of,  # noqa: E402
-                                report_date, run_id, stored_sessions, to_apply)
+                                report_date, run_id, stored_sessions, to_apply, web_parts)
 from postmortem_report import report, with_proposals  # noqa: E402
 from postmortem_reviews import closed_pulls, records_of, rounds_of  # noqa: E402
 from postmortem_texts import Texts, text_files, used_texts  # noqa: E402
@@ -921,6 +921,16 @@ def in_pending_run(state, proposal):
     return state["pending"] is not None and proposal.get("run") == state["pending"]["run"]
 
 
+def check_link(value, option):
+    """Refuses a given link of an issue or a comment that is blank or no web URL. A missing option passes."""
+    if value is None:
+        return
+    if not value.strip():
+        raise Refusal(f"{option} is blank")
+    if value.split() != [value] or not value.startswith(("https://", "http://")) or not web_parts(value)[0]:
+        raise Refusal(f"{option} is not a URL: {value}")
+
+
 def read_given(path, what):
     """The content of a file that the caller wrote, with its line ends."""
     try:
@@ -973,10 +983,9 @@ def command_replace(args):
     place = f"proposal {args.id}"
     if not in_pending_run(state, proposal) or proposal.get("answer") != "change":
         raise Refusal(f"{place} is not to-rewrite")
-    for option in ("target", "issue"):
-        value = getattr(args, option)
-        if value is not None and not value.strip():
-            raise Refusal(f"--{option} is blank")
+    if args.target is not None and not args.target.strip():
+        raise Refusal("--target is blank")
+    check_link(args.issue, "--issue")
     action = args.action or proposal.get("action")
     target = args.target or proposal.get("target")
     issue = args.issue or proposal.get("issue")
@@ -1054,8 +1063,7 @@ def command_apply(args):
 
 def command_result(args):
     _, path, state, proposal = proposal_to_apply(args, False)
-    if args.link is not None and not args.link.strip():
-        raise Refusal("--link is blank")
+    check_link(args.link, "--link")
     if args.result == "applied":
         if proposal.get("action") == "new-issue" and args.link is None:
             raise Refusal("an applied new issue needs --link with the link of the issue")

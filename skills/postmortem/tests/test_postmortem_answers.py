@@ -9,7 +9,7 @@ import subprocess
 import sys
 import unittest
 
-from helper_postmortem import SCRIPT, date_ago
+from helper_postmortem import SCRIPT, date_ago, typed
 from test_postmortem_propose import CONFIG_ISSUE, CONFIG_ORIGIN, ISSUE, ProposeCase
 
 SECRET = "ghp_" + "a1B2c3D4e5" * 4
@@ -346,6 +346,32 @@ class ReplaceTest(AnswerCase):
         self.assertEqual((stored["action"], stored["issue"]), ("comment", ISSUE))
         self.assertIn(f"issue: {ISSUE}", self.proposal_part())
 
+    def test_it_refuses_an_issue_that_is_no_url(self):
+        identifier = self.changed(self.correction())
+        for value in ("acme-org/widget-app#9", "#9", "9", "see https://github.com/a/b/issues/1", "https://[x", "file:///x",
+                      "https://github.com/a/b/issues/1 too"):
+            with self.subTest(value=value):
+                self.refuses_text("--issue is not a URL", identifier, "a comment", "--action", "comment", "--issue", value)
+
+    def test_the_note_stays_after_replace(self):
+        identifier = self.changed(self.correction())
+        self.replace(identifier, "new words")
+        self.assertEqual(self.proposal(identifier)["note"], "other words")
+        self.assertIn("  > other words", self.proposal_part())
+
+    def test_the_link_of_an_applied_comment_links_its_closed_issue(self):
+        earlier = self.earlier(issue=ISSUE + "#issuecomment-1", action="comment")
+        for body in (f"See {ISSUE}.", "See #9.", "See acme-org/widget-app#9."):
+            with self.subTest(body=body):
+                self.setUp()
+                self.state(proposals=[earlier])
+                self.rows()
+                self.run_of()
+                made = self.one(self.correction(target="docs/guide.md", earlier=["r0-p1"], issue_states={"r0-p1": "closed"},
+                                                text=self.issue_text(body)))
+                self.answer(made["id"], "change", "other words")
+                self.replace(made["id"], f"a title\n\n{body}")
+
     def test_it_refuses_a_blank_target(self):
         identifier = self.changed(self.correction())
         self.refuses_text("--target is blank", identifier, "a", "--target", " ")
@@ -406,6 +432,27 @@ class PrivateNameTest(AnswerCase):
     def test_a_private_name_in_a_comment_on_a_config_issue(self):
         identifier = self.changed()
         self.refuses_name(identifier, "widget-app", "widget-app", "--action", "comment", "--issue", CONFIG_ISSUE)
+
+    def test_a_private_name_in_a_comment_on_each_form_of_a_config_issue_link(self):
+        for link in (CONFIG_ISSUE, "https://github.com:443/cfg-owner/cfg-tools/issues/5",
+                     "http://www.GitHub.com/Cfg-Owner/cfg-tools/issues/5"):
+            with self.subTest(link=link):
+                self.setUp()
+                identifier = self.changed()
+                self.refuses_name(identifier, "widget-app", "widget-app", "--action", "comment", "--issue", link)
+
+    def test_a_link_with_no_scheme_keeps_the_check_of_propose(self):
+        self.rows()
+        self.run_of()
+        link = {"link": CONFIG_ISSUE.removeprefix("https://"), "state": "open"}
+        self.refuses("private name: widget-app", self.correction(issue=link, text="widget-app"))
+
+    def test_an_allowed_name_passes_in_replace(self):
+        branch = typed(5, "go", origin="peer", cwd=self.main, gitBranch="dev")
+        identifier, = self.pending(self.correction(target=self.target, text=self.issue_text()), rows=[branch])
+        self.answer(identifier, "change", "other words")
+        self.refuses_name(identifier, "a title\n\nMerge to dev.", "dev")
+        self.replace(identifier, "a title\n\nMerge to develop.")
 
     def test_a_private_name_stays_allowed_for_a_text_that_is_not_sent_there(self):
         identifier = self.changed()
@@ -598,6 +645,18 @@ class ApplyTest(AnswerCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(stat.S_IMODE(os.stat(self.note).st_mode), 0o640)
 
+    def test_a_report_that_cannot_be_written_keeps_the_memory_files(self):
+        identifier = self.accepted([self.add("b")])
+        report = glob.glob(os.path.join(self.state_folder, "*-r1.md"))[0]
+        head, part = self.content(report).split("\n## Proposals\n")
+        self.write(report, head + "x" * 60000 + "\n## Proposals\n" + part)
+        size = os.path.getsize(os.path.join(self.state_folder, "state.json")) + 3000  # the state fits, the report does not
+        before = self.snapshot()
+        done = self.limited(size, "apply", "--id", identifier)
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("cannot be written", done.stderr)
+        self.assertEqual(self.snapshot(), before)
+
     def test_a_file_that_cannot_be_read_fails(self):
         identifier = self.accepted([self.add("b")])
         with open(self.note, "wb") as handle:
@@ -710,6 +769,7 @@ class ResultTest(AnswerCase):
         self.answer(identifier)
         self.fails("needs --link", "result", "--id", identifier, "--result", "applied")
         self.fails("--link is blank", "result", "--id", identifier, "--result", "listed", "--link", " ")
+        self.fails("--link is not a URL", "result", "--id", identifier, "--result", "applied", "--link", "o/r#5")
         self.fails("invalid choice", "result", "--id", identifier, "--result", "done")
         self.result(identifier, "listed")
         self.fails("is not to apply", "result", "--id", identifier, "--result", "applied", "--link", LINK)

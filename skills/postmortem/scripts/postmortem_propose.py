@@ -4,6 +4,7 @@ texts that the problems name. `postmortem.py` imports this module, reads the inp
 """
 import os
 import re
+from urllib.parse import urlsplit
 
 from postmortem_check import no_space
 from postmortem_events import Refusal, iso, minutes_in, parse_time, redact, within
@@ -251,10 +252,25 @@ def held_name(text, names, allowed):
     return None
 
 
+def web_parts(link):
+    """(host, path) of a link, with or with no scheme, else (None, "")."""
+    try:
+        parts = urlsplit(link if "//" in link else "//" + link)
+        return parts.hostname, parts.path
+    except ValueError:
+        return None, ""
+
+
+def in_repo(link, pair):
+    """True when the link is in the GitHub repo `pair`, with any scheme, port or `www.`."""
+    host, path = web_parts(link)
+    return (host or "").removeprefix("www.") == "github.com" and path.casefold().startswith(f"/{pair}/".casefold())
+
+
 def goes_to_config(action, kind, issue, config_pair, repo_pair):
     """True when the text of the proposal is sent to the config repo. The repo of the run can be another clone of it."""
     if action == "comment":
-        return config_pair is not None and f"github.com/{config_pair}/".casefold() in issue.casefold()
+        return config_pair is not None and in_repo(issue, config_pair)
     return action == "new-issue" and (kind == "config" or (config_pair is not None and repo_pair == config_pair))
 
 
@@ -276,9 +292,14 @@ def closed_issue(problem, earlier, states):
     return next((item["issue"] for item in reversed(earlier) if item.get("issue") and states.get(item["id"]) == "closed"), None)
 
 
+def issue_of(link):
+    """The link of the issue: the link of a comment, which 5.8 stores as the issue link, names it with a fragment."""
+    return link.partition("#")[0].rstrip("/")
+
+
 def github_issue(link):
     """(`<owner>/<repo>`, number) of an issue link on GitHub, else None."""
-    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", link.rstrip("/"))
+    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", issue_of(link))
     return found and found.groups()
 
 
@@ -294,7 +315,7 @@ def bare_number(body, number):
 def links(body, link, pair):
     """True when `body`, sent to the GitHub repo `pair`, holds the link, or for an issue on GitHub `<owner>/<repo>#<number>`
     of its repo, or `#<number>` when its repo is `pair`."""
-    link = link.rstrip("/")
+    link = issue_of(link)
     if re.search(rf"{re.escape(link)}(?![\w-])", body):
         return True
     found = github_issue(link)
