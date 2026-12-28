@@ -56,6 +56,17 @@ def event_case(event, quotes):
     return case
 
 
+def file_part(written, masked):
+    """The part of a masked file that `written` names without regard to white space (spec 7.9), else the masked quote."""
+    pattern = r"\s*".join(map(re.escape, no_space(written)))
+    for text in masked:
+        found = re.search(pattern, text)
+        # a part that `redact` hides with no white space can be a secret that white space splits
+        if found and redact(no_space(found[0])) == no_space(found[0]):
+            return found[0]
+    return redact(written)
+
+
 def statements_of(problem, contents, shown):
     """(the statement cases, the quotes that are no statement) of a problem. A quote that a text of the problem holds is a wrong
     statement of that text. A problem with no group has only statements (spec 7.8, 8.1)."""
@@ -65,7 +76,7 @@ def statements_of(problem, contents, shown):
     masked += map(squeezed, shown)
     for written in problem["quotes"]:
         # a fragment alone can mask more than its whole text does: a quote that a masked file holds hides nothing
-        quote = written if any(squeezed(written) in text for text in masked) else redact(written)
+        quote = written if any(squeezed(written) in text for text in masked) else file_part(written, masked)
         holders = []
         for path in problem["texts"]:
             content = contents.get(path)

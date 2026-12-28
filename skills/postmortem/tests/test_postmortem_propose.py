@@ -1464,6 +1464,16 @@ class BoundaryTest(ProposeCase):
         os.remove(os.path.join(self.out, self.run_data["batches"][0]))
         self.refuses("a file of the --out folder cannot be read", self.stop())
 
+    def test_a_quote_that_differs_by_white_space_takes_the_words_of_the_text(self):  # 7.9, 8.1, F31
+        path = self.track("keys.md", "The token: see docs/\nvault.md now.\nThe token: see other/\nfile.md now.\n")
+        self.run_of()
+        proposal = self.one(self.problem(kind="correction", texts=[path],
+                                         quotes=["token: see docs/vault.md", "token: see other/file.md"]))
+        self.assertEqual([item["quote"] for item in proposal["statements"]],
+                         ["token: see docs/ vault.md", "token: see other/ file.md"])
+        for quote, number in (("token: see docs/ vault.md", 1), ("token: see other/ file.md", 3)):
+            self.assertIn(f"{quote} ({path}, line {number})", self.report)
+
     def test_a_secret_that_white_space_splits_in_a_text_is_masked_as_a_quote(self):  # 7.3
         first, second = "AKIA" + "ABCDEFGH", "IJKL" + "MNOP"
         path = self.track("keys.md", f"key {first}\n{second} end\n")
@@ -1471,6 +1481,7 @@ class BoundaryTest(ProposeCase):
         proposal = self.one(self.stop(texts=[path], quotes=[first + second]))
         self.assertFalse(first + second in json.dumps(proposal))
         self.assertFalse(first + second in self.report)
+        self.assertIn("Quote: ***", self.report)
 
     def test_a_quote_of_a_hidden_text_is_masked_in_the_state(self):
         token = "ghp_" + "a1B2" * 9
