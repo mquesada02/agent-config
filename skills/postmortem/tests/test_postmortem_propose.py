@@ -821,6 +821,22 @@ class PrivateNameTest(ProposeCase):
         made = self.propose(problem, repo=self.config)
         self.assertEqual([item["action"] for item in made.values()], ["new-issue"])
 
+    def test_a_config_run_allows_no_name_of_another_remote(self):  # 10.5: its own name and owner are the ones of `origin`
+        self.track("docs/a.md", "The docs use sphinx.\n", repo=self.config)
+        self.git(self.config, "remote", "add", "backup", "https://github.com/secret-org/secret-repo")
+        self.git(self.config, "remote", "add", "fork", "https://github.com/cfg-owner/hidden-fork")
+        self.session("s9", [typed(0, "go", origin="peer", cwd=self.config)])
+        out = self.out_folder()
+        self.assertEqual(self.script("collect", "--repo", self.config, "--out", out, "--since", date_ago(3)).returncode, 0)
+        for body in ("https://github.com/secret-org/secret-repo", "secret-org/secret-repo", "secret-repo", "secret-org",
+                     "https://github.com/cfg-owner/hidden-fork", "hidden-fork"):
+            with self.subTest(body=body):
+                problem = self.problem(kind="correction", texts=[os.path.join(self.config, "docs", "a.md")],
+                                       quotes=["The docs use sphinx."], target="docs/a.md", text=self.issue_text(f"See {body} now."))
+                done = self.script("propose", "--repo", self.config, "--out", out, "--problems", self.file_of([problem]))
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn("holds a private name", done.stderr)
+
     def test_a_config_run_allows_its_owner_inside_the_url_of_the_repo(self):  # 11.10: its public URL holds the owner
         self.track("docs/a.md", "The docs use sphinx.\n", repo=self.config)
         self.session("s9", [typed(0, "go", origin="peer", cwd=self.config, gitBranch="cfg")])  # a private name in the owner
@@ -1368,7 +1384,7 @@ class BoundaryTest(ProposeCase):
         self.run_of()
         for key in ("range", "repo", "worktrees", "worktree_parents", "sessions", "events", "groups", "texts_in_scope",
                     "private_names", "invalid_rows", "unavailable", "lost", "lost_at_boot", "waiting_minutes", "unknown_results",
-                    "not_checked", "rounds_without_transcript"):
+                    "not_checked", "rounds_without_transcript", "batches"):
             with self.subTest(key=key):
                 data = {name: value for name, value in self.run_data.items() if name != key}
                 self.write(os.path.join(self.out, "run.json"), json.dumps(data))
@@ -1433,6 +1449,28 @@ class BoundaryTest(ProposeCase):
         self.assertEqual([item["quote"] for item in proposal["statements"]], list(sentences))
         for number, sentence in enumerate(sentences, 1):
             self.assertIn(f"{sentence} ({path}, line {number})", self.report)
+
+    def test_a_quote_of_a_row_that_starts_like_a_key_line_stays_as_the_reader_saw_it(self):  # 9.2: the quote is the evidence
+        quote = "token: read it from the vault"
+        self.rows(*self.stops(2, 'orca orchestration worker-stop --reason "The token: read it from the vault of the repo."'))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")], quotes=[quote]))
+        self.assertEqual([case["quotes"] for case in proposal["cases"]], [[quote], [quote]])
+        self.assertIn(f"Quote: {quote}", self.report)
+
+    def test_a_run_folder_with_a_batch_that_cannot_be_read_is_refused(self):
+        self.rows(*self.stops(2))
+        self.run_of()
+        os.remove(os.path.join(self.out, self.run_data["batches"][0]))
+        self.refuses("a file of the --out folder cannot be read", self.stop())
+
+    def test_a_secret_that_white_space_splits_in_a_text_is_masked_as_a_quote(self):  # 7.3
+        first, second = "AKIA" + "ABCDEFGH", "IJKL" + "MNOP"
+        path = self.track("keys.md", f"key {first}\n{second} end\n")
+        self.run_of()
+        proposal = self.one(self.stop(texts=[path], quotes=[first + second]))
+        self.assertFalse(first + second in json.dumps(proposal))
+        self.assertFalse(first + second in self.report)
 
     def test_a_quote_of_a_hidden_text_is_masked_in_the_state(self):
         token = "ghp_" + "a1B2" * 9

@@ -56,14 +56,16 @@ def event_case(event, quotes):
     return case
 
 
-def statements_of(problem, contents):
+def statements_of(problem, contents, shown):
     """(the statement cases, the quotes that are no statement) of a problem. A quote that a text of the problem holds is a wrong
     statement of that text. A problem with no group has only statements (spec 7.8, 8.1)."""
     cases, evidence = [], []
-    masked = [no_space(redact(contents[path])) for path in problem["texts"] if contents.get(path) is not None]
+    # White space is squeezed, not removed: without it, a secret that white space splits in a text would pass as masked.
+    masked = [squeezed(redact(contents[path])) for path in problem["texts"] if contents.get(path) is not None]
+    masked += map(squeezed, shown)
     for written in problem["quotes"]:
-        # a fragment alone can mask more than its whole text does: a quote that the masked text holds hides nothing
-        quote = written if any(no_space(written) in text for text in masked) else redact(written)
+        # a fragment alone can mask more than its whole text does: a quote that a masked file holds hides nothing
+        quote = written if any(squeezed(written) in text for text in masked) else redact(written)
         holders = []
         for path in problem["texts"]:
             content = contents.get(path)
@@ -111,9 +113,9 @@ def is_new(case, earlier, states):
     return True
 
 
-def cases_of(problem, events, contents):
+def cases_of(problem, events, contents, shown):
     """(all cases, the quotes that are no statement, the minutes of the events) of a problem."""
-    statements, quotes = statements_of(problem, contents)
+    statements, quotes = statements_of(problem, contents, shown)
     cases, spans = [], {}
     for event in events:
         if event["group"] not in problem["groups"]:
@@ -325,9 +327,9 @@ def check_problems(problems, run, proposals):
                 raise Refusal(f"{place} has no state in issue_states for the earlier proposal: {proposal}")
 
 
-def judge(problems, run, proposals, targets, pairs, allowed, run_id):
+def judge(problems, run, shown, proposals, targets, pairs, allowed, run_id):
     """(one entry per problem in the order of spec 8.3, the new proposals in that order, the cases to add per earlier proposal id,
-    why each text that cannot be read cannot be read). `pairs` are the GitHub names of the config repo and of the repo of the run, each or None."""
+    why each text that cannot be read cannot be read). `shown` are the masked files that the readers got. `pairs` are the GitHub names of the config repo and of the repo of the run, each or None."""
     check_problems(problems, run, proposals)
     states = {key: value for problem in problems for key, value in problem["issue_states"].items()}
     contents, unreadable = {}, []
@@ -337,7 +339,7 @@ def judge(problems, run, proposals, targets, pairs, allowed, run_id):
 
     entries = []
     for number, problem in enumerate(problems, 1):
-        cases, quotes, minutes = cases_of(problem, run["events"], contents)
+        cases, quotes, minutes = cases_of(problem, run["events"], contents, shown)
         cases = [case for case in cases if is_new(case, proposals, states)]
         entries.append({"problem": problem, "number": number, "cases": cases, "quotes": quotes, "minutes": minutes})
     entries.sort(key=lambda entry: (-entry["minutes"], -len(entry["cases"]), entry["problem"]["title"]))

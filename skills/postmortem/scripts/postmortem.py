@@ -532,27 +532,23 @@ def worktree_folders(path, parents, checkouts):
     return names
 
 
-def remote_paths(repo):
-    """The path of each remote: the owner and the repo when it is hosted, only the repo name when it is a local path."""
+def owners_and_repos(repo):
+    """The owner, with each group of a nested one, and the repo name of each remote."""
+    found = set()
     for url in repo.remote_urls:
         trimmed = url.rstrip("/").removesuffix(".git")
         host = None if trimmed.startswith("file://") else REMOTE_HOST.match(trimmed)  # a file URL is a local path
-        yield trimmed[host.end():] if host else os.path.basename(trimmed)
-
-
-def owners_and_repos(repo):
-    """The owner, with each group of a nested one, and the repo name of each remote."""
-    return {part for path in remote_paths(repo) for part in path.split("/")}
+        # A hosted path is the owner and the repo. A local path gives only the repo name.
+        found.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
+    return found
 
 
 def allowed_names(repo):
     """The names that a text for the config repo can hold (spec 10.5, 11.10)."""
     allowed = {*ALLOWED_NAMES, os.path.basename(config_folder())}
-    if os.path.realpath(repo.main) == config_folder():  # a run on the config repo
-        allowed.update(owners_and_repos(repo))
-        for path in remote_paths(repo):  # the public URL of the repo holds its owner (spec 11.10)
-            if "/" in path:
-                allowed.update((path, f"github.com/{path}", f"https://github.com/{path}"))
+    if os.path.realpath(repo.main) == config_folder() and repo.pair:  # a run on the config repo
+        # Its own name and owner are the ones of `origin` (spec 1.6); its public URL holds the owner (spec 11.10).
+        allowed.update((*repo.pair.split("/"), repo.pair, f"github.com/{repo.pair}", f"https://github.com/{repo.pair}"))
         allowed.update(tracked_files(repo.main) or ())
     return allowed
 
@@ -734,23 +730,33 @@ def command_texts(args):
             "unreadable": data["unreadable"]}
 
 
+def read_files(folder, names):
+    """The contents of the files of the --out folder that `names` names."""
+    contents = []
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                contents.append(handle.read())
+        except (OSError, ValueError) as problem:
+            raise Refusal(f"a file of the --out folder cannot be read: {name}: {problem}")
+    return contents
+
+
+def read_texts(folder):
+    """texts.json of the --out folder, with no content when the command `texts` did not run."""
+    empty = {"batches": [], "files": [], "unreadable": []}
+    return read_out(folder, "texts.json", empty) if os.path.lexists(os.path.join(folder, "texts.json")) else empty
+
+
 def command_check(args):
     run = read_run(args)
-    texts = {"batches": [], "files": []}
-    if os.path.lexists(os.path.join(args.out, "texts.json")):
-        texts = read_out(args.out, "texts.json", texts)
+    texts = read_texts(args.out)
     if args.batch not in (*run["batches"], *texts["batches"]):
         raise Refusal(f"the run has no batch with this name: {args.batch}")
     problems = read_answer(args.answer)
     # a first reader has no index: its quotes come from its batch only
     names = [args.batch] + (texts["files"] if args.batch in texts["batches"] else [])
-    corpus = []
-    for name in names:
-        try:
-            with open(os.path.join(args.out, name), encoding="utf-8") as handle:
-                corpus.append(handle.read())
-        except (OSError, ValueError) as problem:
-            raise Refusal(f"a file of the --out folder cannot be read: {name}: {problem}")
+    corpus = read_files(args.out, names)
     check_answer(problems, {group["id"] for group in run["groups"]}, set(run["texts_in_scope"]), corpus)
     return {"batch": args.batch, "problems": len(problems)}
 
@@ -765,22 +771,23 @@ def command_propose(args):
         raise Refusal("a run is pending: answer its proposals first")
     run = read_out(args.out, "run.json", ("range", "repo", "worktrees", "worktree_parents", "sessions", "events", "groups",
                                           "texts_in_scope", "private_names", "invalid_rows", "unavailable", "lost", "lost_at_boot",
-                                          "waiting_minutes", "unknown_results", "not_checked", "rounds_without_transcript"))
+                                          "waiting_minutes", "unknown_results", "not_checked", "rounds_without_transcript", "batches"))
     if run["repo"] != repo.main:
         raise Refusal(f"the --out folder holds the run of another repo: {args.out}")
     if finished_before(state, run):
         raise Refusal("this run is stored already, or a later one is: run collect again")
     problems = read_problems(args.problems)
+    texts = read_texts(args.out)
+    shown = read_files(args.out, [*run["batches"], *texts["files"]])
     config = config_repo()
     targets = Targets(repo.main, repo.worktrees, run["worktree_parents"], os.path.join(repo.project_folder(), "memory"), config_folder(), config, tracked_files)
     identifier = run_id(state)
-    entries, proposals, added, unreadable = judge(problems, run, state["proposals"], targets,
+    entries, proposals, added, unreadable = judge(problems, run, shown, state["proposals"], targets,
                                       (Repo(config).pair if config else None, repo.pair), allowed_names(repo), identifier)
     unknown = list(dict.fromkeys(
         item["issue"] for problem in problems for item in state["proposals"]
         if item.get("issue") and problem["issue_states"].get(item["id"]) == "unknown"))
-    if os.path.lexists(os.path.join(args.out, "texts.json")):  # what only the command `texts` could not read (spec 9.2)
-        unreadable += [f"a text was not read: {name}" for name in read_out(args.out, "texts.json", ("unreadable",))["unreadable"]]
+    unreadable += [f"a text was not read: {name}" for name in texts["unreadable"]]  # by the command `texts` only (spec 9.2)
     run["unavailable"] += [{"source": "texts", "reason": reason} for reason in unreadable]
     text = report(identifier, run, problems, entries, proposals, unknown)
 
