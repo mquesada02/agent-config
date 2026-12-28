@@ -93,8 +93,7 @@ def state_lines(proposal):
 
 def with_proposals(written, proposals):
     """The report `written` with its proposal part written again. The part is the last one, from its heading on."""
-    head = written.rfind(f"\n{PROPOSALS_HEADING}\n")
-    return (written[:head] if head >= 0 else written.rstrip("\n") + "\n") + "\n" + proposal_part(proposals)
+    return written.partition(f"\n{PROPOSALS_HEADING}\n")[0] + "\n" + proposal_part(proposals)
 
 
 def proposal_part(proposals):

@@ -163,6 +163,19 @@ class AnswerTest(AnswerCase):
         self.assertIn("note:", self.proposal_part())
         self.assertIn("  > use the token", self.proposal_part())
 
+    def test_the_report_keeps_each_proposal_of_its_run_and_no_other(self):
+        self.state(proposals=[self.earlier()])
+        first, second = self.two()
+        self.answer(first)
+        self.assertIn(f"### {second}:", self.proposal_part())
+        self.assertNotIn("r0-p1", self.proposal_part())
+
+    def test_a_state_with_a_wrong_form_of_the_checks_refuses(self):
+        for value in ([], {"r1-p1": "x"}):
+            with self.subTest(value=value):
+                self.state(rewrite_checks=value)
+                self.fails("rewrite_checks", "answer", "--id", "r1-p1", "--answer", "accept")
+
     def test_the_part_before_the_proposals_stays(self):
         first, _ = self.two()
         before = self.report_text().split("\n## Proposals\n")[0]
@@ -262,9 +275,21 @@ class ReplaceTest(AnswerCase):
         self.answer(identifier)
         self.refuses_text("is not to-rewrite", identifier, "x")
 
+    def test_a_proposal_of_an_earlier_run_is_not_to_rewrite(self):
+        self.state(proposals=[self.earlier(answer="change", result=None)])
+        self.refuses_text("is not to-rewrite", "r0-p1", "x")
+
+    def test_the_new_target_and_issue_are_kept_for_the_next_replace(self):
+        identifier = self.changed(self.correction(issue={"link": ISSUE, "state": "open"}, text="a comment"))
+        self.replace(identifier, "words", "--action", "list", "--target", self.note, "--issue", LINK)
+        self.assertEqual(self.proposal(identifier)["issue"], LINK)
+        self.answer(identifier, "change", "as a memory edit")
+        self.replace(identifier, [self.add("x")], "--action", "edit-memory")
+        self.assertEqual(self.proposal(identifier)["action"], "edit-memory")
+
     def test_it_refuses_a_text_of_another_form(self):
         issue = self.changed(self.correction(target="docs/guide.md", text=self.issue_text()))
-        for content in ("only a title", "title\nbody", "title\n\n ", "\n\nbody"):
+        for content in ("only a title", "title\nbody", "title\nbody\nmore", "title\n\n ", "\n\nbody"):
             with self.subTest(content=content):
                 self.refuses_text("title of one line and a body", issue, content)
         self.fails("cannot be read", "replace", "--id", issue, "--text-file", os.path.join(self.root, "missing"))
@@ -466,6 +491,19 @@ class ApplyTest(AnswerCase):
         identifier = self.accepted([self.add("a fact", file=path)])
         self.assertEqual(self.apply(identifier)["result"], "applied")
         self.assertEqual(self.content(path), "a fact\n")
+
+    def test_a_new_file_has_the_mode_of_the_umask(self):
+        path = os.path.join(self.memory, "new.md")
+        identifier = self.accepted([self.add("a fact", file=path)])
+        self.addCleanup(os.umask, os.umask(0o027))
+        self.apply(identifier)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o640)
+
+    def test_a_report_that_cannot_be_read_refuses_before_a_memory_file_is_written(self):
+        identifier = self.accepted([self.add("b")])
+        with open(glob.glob(os.path.join(self.state_folder, "*-r1.md"))[0], "wb") as handle:
+            handle.write(b"\xff\n")
+        self.fails("the report cannot be read", "apply", "--id", identifier)
 
     def test_the_mode_of_a_file_stays(self):
         identifier = self.accepted([self.add("b")])

@@ -55,7 +55,7 @@ def state_of(content, old, new):
 def edited(content, old, new):
     """`content` with one edit that is to write. An addition goes to the end, on a new line (spec 5.8)."""
     if old:
-        return content.replace(old, new, 1)
+        return content.replace(old, new)
     before = "\n" if content and not content.endswith("\n") else ""
     return content + before + new + ("" if new.endswith("\n") else "\n")
 

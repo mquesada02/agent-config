@@ -932,7 +932,7 @@ def command_replace(args):
     checks = state["rewrite_checks"].get(args.id, {})
     kind = None if args.target else checks.get("target_kind")
     kind = kind or targets.kind(target or "")
-    if (args.action or args.target) and not fits(action, kind):
+    if not fits(action, kind):
         raise Refusal(f"{place}: the action {action} does not fit the target: {target}")
     content = read_given(args.text_file, "the text file")
     text = checked_text(action, from_file_form(action, content, place), targets, place)
@@ -977,10 +977,7 @@ def new_file_mode():
 
 def apply_edits(edits, targets):
     """(result, changed edits, reason) of the memory edits of one proposal (spec 10.1 and 10.6)."""
-    try:
-        outside = [edit["file"] for edit in edits if not targets.in_memory(edit["file"])]
-    except ValueError as problem:
-        return "listed", [], f"a path cannot be resolved: {problem}"
+    outside = [edit["file"] for edit in edits if not targets.in_memory(edit["file"])]
     if outside:
         return "listed", [], f"the edit is not inside the memory/ folder: {', '.join(outside)}"
     changed = []
