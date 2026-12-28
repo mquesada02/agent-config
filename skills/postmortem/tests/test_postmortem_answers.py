@@ -741,9 +741,21 @@ class ApplyTest(AnswerCase):
         identifier = self.accepted([self.add("b"), self.add("y", file=other)])
         faults = [("replace", "other.md", 1), ("replace", "note.md", 2)]
         done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        proposal = self.proposal(identifier)
+        self.assertEqual((proposal["result"], proposal["changed"]), ("failed", []))
+        self.assertIn(f"stay changed: {self.note}", proposal["reason"])
+        self.assertIn("injected fault", proposal["reason"])
+        self.assertEqual(json.loads(done.stdout)["reason"], proposal["reason"])
+
+    def test_a_failed_result_that_cannot_be_written_still_names_the_changed_files(self):
+        other = self.write(os.path.join(self.memory, "other.md"), "x\n")
+        identifier = self.accepted([self.add("b"), self.add("y", file=other)])
+        faults = [("replace", "other.md", 1), ("replace", "note.md", 2), ("replace", "state.json", 1)]
+        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
         self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
         self.assertIn(f"stay changed: {self.note}", done.stderr)
-        self.assertIn("injected fault", done.stderr)
+        self.assertIn("cannot be written", done.stderr)
         self.assertIsNone(self.proposal(identifier)["result"])
 
     def test_a_temporary_file_that_cannot_be_removed_refuses_no_written_command(self):
