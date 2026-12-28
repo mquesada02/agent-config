@@ -60,7 +60,10 @@ def statements_of(problem, contents):
     """(the statement cases, the quotes that are no statement) of a problem. A quote that a text of the problem holds is a wrong
     statement of that text. A problem with no group has only statements (spec 7.8, 8.1)."""
     cases, evidence = [], []
-    for quote in map(redact, problem["quotes"]):
+    masked = [no_space(redact(contents[path])) for path in problem["texts"] if contents.get(path) is not None]
+    for written in problem["quotes"]:
+        # a fragment alone can mask more than its whole text does: a quote that the masked text holds hides nothing
+        quote = written if any(no_space(written) in text for text in masked) else redact(written)
         holders = []
         for path in problem["texts"]:
             content = contents.get(path)

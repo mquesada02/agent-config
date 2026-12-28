@@ -1425,6 +1425,23 @@ class BoundaryTest(ProposeCase):
         proposal = self.one(self.stop(texts=[path], quotes=[f"{token} end of the line"]))
         self.assertEqual(len(proposal["statements"]), 1)
 
+    def test_a_quote_that_starts_like_a_key_line_stays_as_the_text_holds_it(self):  # 8.1, F31
+        sentences = ("token: read it from the vault", "token: put it in the env file")
+        path = self.track("keys.md", "".join(f"The {sentence} of the repo.\n" for sentence in sentences))
+        self.run_of()
+        proposal = self.one(self.problem(kind="correction", texts=[path], quotes=list(sentences)))
+        self.assertEqual([item["quote"] for item in proposal["statements"]], list(sentences))
+        for number, sentence in enumerate(sentences, 1):
+            self.assertIn(f"{sentence} ({path}, line {number})", self.report)
+
+    def test_a_quote_of_a_hidden_text_is_masked_in_the_state(self):
+        token = "ghp_" + "a1B2" * 9
+        path = self.track("keys.md", f"{token} end of the line\n")
+        self.run_of()
+        proposal = self.one(self.stop(texts=[path], quotes=[f"{token} end of the line"]))
+        self.assertNotIn(token, json.dumps(proposal))
+        self.assertNotIn(token, self.report)
+
     def test_a_mask_alone_quotes_nothing_and_a_mask_after_a_star_does_not_stop_the_command(self):
         token = "ghp_" + "a1B2" * 9
         path = self.track("keys.md", f"*{token} end of the line\n")

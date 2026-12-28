@@ -1,4 +1,4 @@
-"""The report of a run (spec #1330, 9.1 and 9.2). Each text is masked alone, and each free text is on one line or in a quoted
+"""The report of a run (spec #1330, 9.1 and 9.2). Each text is masked alone (a quote is masked before it arrives), and each free text is on one line or in a quoted
 block, so no text of a transcript can look like a heading. The proposal part is the last part, from `PROPOSALS_HEADING` on, so a later
 command can write it again.
 """
@@ -12,6 +12,11 @@ SECTIONS = (("new", "Problems"), ("known", "Known problems"), ("rejected", "Reje
 def line(value):
     """A value as one masked line."""
     return " ".join(redact(str(value)).split())
+
+
+def quoted(value):
+    """A quote of a proposal as one line. `statements_of` masked it: a second mask of the fragment alone can hide all of it."""
+    return " ".join(value.split())
 
 
 def block(value):
@@ -30,7 +35,7 @@ def listing(items):
 def case_lines(case):
     if case["type"] == "statement":
         place = line(case["text"]) + ("" if case["line"] is None else f", line {case['line']}")
-        return [f"- statement, {measured(case['minutes'])}: {line(case['quote'])} ({place})"]
+        return [f"- statement, {measured(case['minutes'])}: {quoted(case['quote'])} ({place})"]
     if case["type"] == "dead-link":
         return [f"- dead link, {measured(case['minutes'])}: {line(case['target'])} ({line(case['text'])}, line {case['line']}: "
                 f"{line(case['source'])})"]
@@ -54,7 +59,7 @@ def problem_lines(entry):
     if entry["section"] == "to-apply":
         lines.append(f"Proposal {line(entry['earlier']['id'])} is to apply, result: {line(entry['earlier'].get('result') or 'none')}")
     lines.append(f"Proposal: {entry['proposal']['id']}" if "proposal" in entry else "No proposal")
-    lines += [f"Quote: {line(quote)}" for quote in entry["quotes"]]
+    lines += [f"Quote: {quoted(quote)}" for quote in entry["quotes"]]
     for case in entry["cases"]:
         lines += case_lines(case)
     return lines + [""]
