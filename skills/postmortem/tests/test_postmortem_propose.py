@@ -1398,6 +1398,13 @@ class BoundaryTest(ProposeCase):
         self.assertIn(f"({self.guide}, line 1)", self.report)
         self.assertEqual(len(proposal["statements"]), 1)
 
+    def test_a_quote_that_copies_a_hidden_text_as_it_is_is_a_statement(self):  # a text of the repo is read as it is
+        token = "ghp_" + "a1B2" * 9
+        path = self.track("keys.md", f"{token} end of the line\n")
+        self.run_of()
+        proposal = self.one(self.stop(texts=[path], quotes=[f"{token} end of the line"]))
+        self.assertEqual(len(proposal["statements"]), 1)
+
     def test_a_mask_alone_quotes_nothing_and_a_mask_after_a_star_does_not_stop_the_command(self):
         token = "ghp_" + "a1B2" * 9
         path = self.track("keys.md", f"*{token} end of the line\n")
