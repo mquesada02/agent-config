@@ -318,6 +318,19 @@ def check_closed_link(body, closed, to_config, pairs, names, allowed, place):
         raise Refusal(f"{place}: the text of the new issue does not link the closed issue: {closed}")
 
 
+def check_sent(action, kind, issue, closed, text, pairs, names, allowed, place):
+    """The checks of a text that is sent, for `propose` and `replace`: the link to a closed issue (spec 8.2) and, for the config
+    repo, the private names (spec 10.5)."""
+    to_config = goes_to_config(action, kind, issue, *pairs)
+    if action == "new-issue" and closed:
+        check_closed_link(text["body"], closed, to_config, pairs, names, allowed, place)
+    if to_config:
+        sent = "\n".join(text.values()) if isinstance(text, dict) else text
+        name = held_name(sent, names, allowed)
+        if name:
+            raise Refusal(f"{place}: the text for the config repo holds a private name: {name}")
+
+
 def check_problems(problems, run, proposals):
     """Refuses a problem that names something that the run or the state does not have, and a group in two problems (spec 7.13)."""
     groups = {group["id"] for group in run["groups"]}
@@ -378,19 +391,13 @@ def judge(problems, run, shown, proposals, targets, pairs, allowed, run_id):
         action = action_of(kind, entry["link"], problem["tracker"])
         text = checked_text(action, problem["text"], targets, place)
         closed = closed_issue(problem, earlier, states)
-        to_config = goes_to_config(action, kind, entry["link"], *pairs)
-        if action == "new-issue" and closed:
-            check_closed_link(text["body"], closed, to_config, pairs, run["private_names"], allowed, place)
-        if to_config:
-            sent = "\n".join(text.values()) if isinstance(text, dict) else text
-            name = held_name(sent, run["private_names"], allowed)
-            if name:
-                raise Refusal(f"{place}: the text for the config repo holds a private name: {name}")
+        check_sent(action, kind, entry["link"], closed, text, pairs, run["private_names"], allowed, place)
         entry["proposal"] = {
             "id": f"{run_id}-p{len(made) + 1}", "run": run_id, "kind": problem["kind"], "title": problem["title"],
             "cause": problem["cause"], "cases": cases, "minutes": entry["minutes"], "statements": held_by(cases, "statement", "quote"),
             "dead_targets": held_by(cases, "dead-link", "target"), "target": problem["target"], "action": action,
             "issue": entry["link"], "text": text, "answer": None, "answered": None, "note": None, "result": None, "link": None}
+        entry["checks"] = {"target_kind": kind, "closed_issue": closed}  # for `replace`, in a later call
         made.append(entry["proposal"])
     return entries, made, added, unreadable
 

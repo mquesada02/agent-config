@@ -6,6 +6,11 @@
     texts   --repo <path> --out <folder> [--answer <file>]...
     check   --repo <path> --out <folder> --batch <name> --answer <file>
     propose --repo <path> --out <folder> --problems <file>
+    answer  --repo <path> --id <id> --answer accept|change|reject [--note-file <file>]
+    replace --repo <path> --id <id> --text-file <file> [--action <action>] [--target <path>] [--issue <url>]
+    text    --repo <path> --id <id> --to <file>
+    apply   --repo <path> --id <id>
+    result  --repo <path> --id <id> --result applied|failed|listed [--link <url>]
 
 Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and nothing written.
 
@@ -17,6 +22,7 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
     proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null)
     pending           null, or {"run": id, "sessions": {...}, "marker": ISO time}
     private_names     {run id: the private names of the run}
+    rewrite_checks    {proposal id: the target kind and the closed issue of `propose`, which `replace` checks again}
 
 The reports are beside the state file, as `<date>-<run id>.md`.
 """
@@ -35,11 +41,12 @@ import tempfile
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from postmortem_apply import file_form, fits, from_file_form, planned  # noqa: E402
 from postmortem_check import check_answer, read_answer, read_problems  # noqa: E402
 from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
-from postmortem_propose import (Targets, add_cases, finished_before, judge, marker_of, report_date, run_id,  # noqa: E402
-                                stored_sessions, to_apply)
-from postmortem_report import report  # noqa: E402
+from postmortem_propose import (Targets, add_cases, check_sent, checked_text, finished_before, judge, marker_of,  # noqa: E402
+                                report_date, run_id, stored_sessions, to_apply)
+from postmortem_report import report, with_proposals  # noqa: E402
 from postmortem_reviews import closed_pulls, records_of, rounds_of  # noqa: E402
 from postmortem_texts import Texts, text_files, used_texts  # noqa: E402
 
@@ -175,7 +182,7 @@ def _check_sessions(sessions):
 
 
 def read_state(path):
-    state = {"marker": None, "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None, "private_names": {}}
+    state = {"marker": None, "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None, "private_names": {}, "rewrite_checks": {}}
     try:
         if absent(path):
             return state
@@ -188,6 +195,8 @@ def read_state(path):
         _need(isinstance(parents, list) and all(isinstance(item, str) for item in parents), "worktree_parents is not a list of folders")
         _check_sessions(state["sessions"])
         _need(isinstance(state["private_names"], dict), "private_names is not an object")
+        checks = state["rewrite_checks"]
+        _need(isinstance(checks, dict) and all(isinstance(item, dict) for item in checks.values()), "rewrite_checks is not an object")
         _need(isinstance(state["proposals"], list), "proposals is not a list")
         for proposal in state["proposals"]:
             _need(isinstance(proposal, dict) and isinstance(proposal.get("id"), str), "a proposal has no id")
@@ -202,12 +211,15 @@ def read_state(path):
     return state
 
 
-def write_file(path, content):
-    """Writes a temporary file in the folder of `path` and then replaces `path` with it (spec 5.5)."""
+def write_file(path, content, mode=None):
+    """Writes a temporary file in the folder of `path` and then replaces `path` with it (spec 5.5). The file is private, else it has
+    the permissions `mode`."""
     descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".new-")
     try:
-        with open(descriptor, "w", encoding="utf-8", errors="replace") as handle:
+        with open(descriptor, "w", encoding="utf-8", errors="replace", newline="") as handle:
             handle.write(content)
+        if mode is not None:
+            os.chmod(temporary, mode)
         os.replace(temporary, path)
     finally:
         with contextlib.suppress(FileNotFoundError):
@@ -794,6 +806,7 @@ def command_propose(args):
     add_cases(state["proposals"], added)
     state["proposals"] += proposals
     state["private_names"][identifier] = run["private_names"]
+    state["rewrite_checks"].update({entry["proposal"]["id"]: entry["checks"] for entry in entries if "proposal" in entry})
     state["worktree_parents"] = run["worktree_parents"]  # collect put the stored ones in
     state["pending"] = {"run": identifier, "sessions": stored_sessions(run), "marker": marker_of(run)}
     if not proposals:
@@ -804,7 +817,7 @@ def command_propose(args):
 
 
 def store(path, state, report_path, text):
-    """Writes the report and then the state file, or neither."""
+    """Writes the report, when there is one, and then the state file, or neither."""
     folder = os.path.dirname(path)
     content = json.dumps(state)
     made, missing = [], folder
@@ -814,11 +827,18 @@ def store(path, state, report_path, text):
             missing = os.path.dirname(missing)
         os.makedirs(folder, exist_ok=True)
         os.chmod(folder, 0o700)  # spec 5.1: also a folder that is there already
-        write_file(report_path, text)
+        before = None
+        if report_path is not None:
+            with contextlib.suppress(FileNotFoundError), open(report_path, encoding="utf-8", newline="") as handle:
+                before = handle.read()
+            write_file(report_path, text)
         try:
             write_file(path, content)
         except OSError:
-            os.unlink(report_path)
+            if before is not None:
+                write_file(report_path, before)  # all reports stay (spec 9.1)
+            elif report_path is not None:
+                os.unlink(report_path)
             raise
     except OSError as problem:
         for empty in made:  # a refusal leaves nothing written (spec 2)
@@ -827,11 +847,185 @@ def store(path, state, report_path, text):
         raise Refusal(f"the state cannot be written: {path}: {problem}")
 
 
+# ---- answer, replace, text, apply and result ----
+
+def find_proposal(args):
+    """(the repo, the path of the state file, the state, the proposal of `--id`)."""
+    repo = Repo(args.repo)
+    path = repo.state_path()
+    state = read_state(path)
+    for proposal in state["proposals"]:
+        if proposal["id"] == args.id:
+            return repo, path, state, proposal
+    raise Refusal(f"unknown proposal: {args.id}")
+
+
+def in_pending_run(state, proposal):
+    return state["pending"] is not None and proposal.get("run") == state["pending"]["run"]
+
+
+def read_given(path, what):
+    """The content of a file that the caller wrote, with its line ends."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except (OSError, ValueError) as problem:
+        raise Refusal(f"{what} cannot be read: {path}: {problem}")
+
+
+def report_of(path, state, run):
+    """(the path, the text) of the report of `run` with its proposal part written from `state` (spec 9.1), or (None, None) when
+    the report is gone."""
+    folder = os.path.dirname(path)
+    try:
+        names = [name for name in os.listdir(folder) if re.fullmatch(rf"\d{{4}}-\d\d-\d\d-{re.escape(str(run))}\.md", name)]
+        if not names:
+            return None, None
+        written = os.path.join(folder, sorted(names)[-1])
+        with open(written, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except (OSError, ValueError) as problem:
+        raise Refusal(f"the report cannot be read: {folder}: {problem}")
+    return written, with_proposals(text, [item for item in state["proposals"] if item.get("run") == run])
+
+
+def save(path, state, proposal):
+    """Stores the state and the report of the proposal. Returns the path of the report, or None."""
+    written, text = report_of(path, state, proposal.get("run"))
+    store(path, state, written, text)
+    return written
+
+
+def command_answer(args):
+    _, path, state, proposal = find_proposal(args)
+    if not in_pending_run(state, proposal) or proposal.get("answer") is not None:
+        raise Refusal(f"the proposal is not open: {args.id}")
+    note = None if args.note_file is None else read_given(args.note_file, "the note")
+    if args.answer == "change" and not (note or "").strip():
+        raise Refusal("the answer change needs the note with the words of the owner: give it with --note-file")
+    now = iso(datetime.datetime.now(datetime.timezone.utc))
+    proposal.update(answer=args.answer, answered=now, note=note)
+    if all(PENDING_STATES[item.get("answer")] == "answered" for item in state["proposals"] if in_pending_run(state, item)):
+        move_marker(state)
+    written = save(path, state, proposal)
+    return {"id": args.id, "answer": args.answer, "pending": state["pending"] is not None, "report": written}
+
+
+def command_replace(args):
+    repo, path, state, proposal = find_proposal(args)
+    place = f"proposal {args.id}"
+    if not in_pending_run(state, proposal) or proposal.get("answer") != "change":
+        raise Refusal(f"{place} is not to-rewrite")
+    for option in ("target", "issue"):
+        value = getattr(args, option)
+        if value is not None and not value.strip():
+            raise Refusal(f"--{option} is blank")
+    action = args.action or proposal.get("action")
+    target = args.target or proposal.get("target")
+    issue = args.issue or proposal.get("issue")
+    if action == "comment" and not issue:
+        raise Refusal(f"{place} has no issue link, so the action comment needs --issue")
+    config = config_repo()
+    targets = Targets(repo.main, repo.worktrees, state["worktree_parents"], os.path.join(repo.project_folder(), "memory"),
+                      config_folder(), config, tracked_files)
+    # The kind of the stored target is the one of `propose`: a new file that was made since would now be of no repo.
+    checks = state["rewrite_checks"].get(args.id, {})
+    kind = None if args.target else checks.get("target_kind")
+    kind = kind or targets.kind(target or "")
+    if (args.action or args.target) and not fits(action, kind):
+        raise Refusal(f"{place}: the action {action} does not fit the target: {target}")
+    content = read_given(args.text_file, "the text file")
+    text = checked_text(action, from_file_form(action, content, place), targets, place)
+    pairs = (Repo(config).pair if config else None, repo.pair)
+    names = state["private_names"].get(proposal.get("run"))
+    if not (isinstance(names, list) and all(isinstance(name, str) for name in names)):
+        raise Refusal(f"{place}: the state has no private names of the run {proposal.get('run')}")
+    check_sent(action, kind, issue, checks.get("closed_issue"), text, pairs, names, allowed_names(repo), place)
+    proposal.update(action=action, target=target, issue=issue, text=text, answer=None, answered=None)
+    state["rewrite_checks"][args.id] = {**checks, "target_kind": kind}
+    written = save(path, state, proposal)
+    return {"id": args.id, "action": action, "target": target, "report": written}
+
+
+def command_text(args):
+    proposal = find_proposal(args)[3]
+    content = file_form(proposal.get("action"), proposal.get("text"))
+    try:
+        write_file(os.path.abspath(args.to), content)
+    except OSError as problem:
+        raise Refusal(f"the file cannot be written: {args.to}: {problem}")
+    return {"id": args.id, "file": os.path.abspath(args.to)}
+
+
+def proposal_to_apply(args, memory_edit):
+    """(repo, state path, state, proposal) of a proposal that is to apply, for `apply` (`memory_edit`) or `result`."""
+    found = find_proposal(args)
+    proposal = found[3]
+    if not to_apply(proposal):
+        raise Refusal(f"the proposal is not to apply: {args.id}")
+    if (proposal.get("action") == "edit-memory") != memory_edit:
+        other = "result" if memory_edit else "apply"
+        raise Refusal(f"the action of {args.id} is {proposal.get('action')}: use the command `{other}`")
+    return found
+
+
+def new_file_mode():
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
+def apply_edits(edits, targets):
+    """(result, changed edits, reason) of the memory edits of one proposal (spec 10.1 and 10.6)."""
+    try:
+        outside = [edit["file"] for edit in edits if not targets.in_memory(edit["file"])]
+    except ValueError as problem:
+        return "listed", [], f"a path cannot be resolved: {problem}"
+    if outside:
+        return "listed", [], f"the edit is not inside the memory/ folder: {', '.join(outside)}"
+    changed = []
+    try:
+        changed, writes = planned(edits)
+        for path, (content, there) in writes.items():
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            write_file(path, content, stat.S_IMODE(os.stat(path).st_mode) if there else new_file_mode())
+    except (OSError, ValueError) as problem:
+        return "failed", changed, str(problem)
+    return ("listed" if changed else "applied"), changed, None
+
+
+def command_apply(args):
+    repo, path, state, proposal = proposal_to_apply(args, True)
+    report_of(path, state, proposal.get("run"))  # a report that cannot be read refuses before any memory file is written
+    targets = Targets(repo.main, repo.worktrees, state["worktree_parents"], os.path.join(repo.project_folder(), "memory"),
+                      config_folder(), None, tracked_files)
+    outcome, changed, reason = apply_edits(proposal["text"], targets)
+    proposal.update(result=outcome, changed=changed, reason=reason)
+    written = save(path, state, proposal)
+    return {"id": args.id, "result": outcome, "changed": changed, "reason": reason, "report": written}
+
+
+def command_result(args):
+    _, path, state, proposal = proposal_to_apply(args, False)
+    if args.link is not None and not args.link.strip():
+        raise Refusal("--link is blank")
+    if args.result == "applied":
+        if proposal.get("action") == "new-issue" and args.link is None:
+            raise Refusal("an applied new issue needs --link with the link of the issue")
+        if proposal.get("action") in ("new-issue", "comment") and args.link is not None:
+            proposal["issue"] = args.link
+    proposal.update(result=args.result, link=args.link)
+    written = save(path, state, proposal)
+    return {"id": args.id, "result": args.result, "link": args.link, "report": written}
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="postmortem.py", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function in (("status", command_status), ("collect", command_collect), ("texts", command_texts),
-                           ("check", command_check), ("propose", command_propose)):
+                           ("check", command_check), ("propose", command_propose), ("answer", command_answer),
+                           ("replace", command_replace), ("text", command_text), ("apply", command_apply),
+                           ("result", command_result)):
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument("--repo", required=True, help="a path inside the repo")
         command.set_defaults(function=function)
@@ -845,6 +1039,19 @@ def main(argv):
     commands.choices["check"].add_argument("--batch", required=True, help="the name of the batch of the reader")
     commands.choices["check"].add_argument("--answer", required=True, help="the answer of the reader")
     commands.choices["propose"].add_argument("--problems", required=True, help="the merged problems file")
+    for name in ("answer", "replace", "text", "apply", "result"):
+        commands.choices[name].add_argument("--id", required=True, help="the id of the proposal")
+    answer, replace = commands.choices["answer"], commands.choices["replace"]
+    answer.add_argument("--answer", required=True, choices=("accept", "change", "reject"))
+    answer.add_argument("--note-file", help="the words of the owner; needed for change")
+    replace.add_argument("--text-file", required=True, help="the new text, in the form of its action")
+    replace.add_argument("--action", choices=("edit-memory", "new-issue", "comment", "list"))
+    replace.add_argument("--target", help="the new target file")
+    replace.add_argument("--issue", help="the new issue link")
+    commands.choices["text"].add_argument("--to", required=True, help="the file to write")
+    result = commands.choices["result"]
+    result.add_argument("--result", required=True, choices=("applied", "failed", "listed"))
+    result.add_argument("--link", help="the link of the issue or the comment")
     args = parser.parse_args(argv)
     try:
         output = args.function(args)
