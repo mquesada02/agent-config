@@ -730,33 +730,69 @@ class ApplyTest(AnswerCase):
         self.assertIn("cannot be written", done.stderr)
         self.assertIn(f"stay changed: {self.note}, {made}", done.stderr)
         self.assertNotIn(other, done.stderr)
-        copy = done.stderr.split("the old content is in: ")[1].strip()
+        copy = done.stderr.split("the old content is in: ")[1].split("; ")[0]
+        self.assertIn("put the old content back", done.stderr)
         self.assertEqual(self.content(copy), "first line\n")
         self.assertEqual((self.content(other), self.content(last)), ("x\n", "z\n"))
         self.assertEqual((self.content(self.note), self.content(made)), ("first line\nb\n", "m\n"))
         self.assertEqual(self.proposal(identifier), state)
 
-    def test_a_restore_that_fails_after_a_failed_rename_is_named(self):
+    def test_a_restore_that_fails_after_a_failed_rename_stores_no_result(self):
         other = self.write(os.path.join(self.memory, "other.md"), "x\n")
         identifier = self.accepted([self.add("b"), self.add("y", file=other)])
-        faults = [("replace", "other.md", 1), ("replace", "note.md", 2)]
-        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        proposal = self.proposal(identifier)
-        self.assertEqual((proposal["result"], proposal["changed"]), ("failed", []))
-        self.assertIn(f"stay changed: {self.note}", proposal["reason"])
-        self.assertIn("injected fault", proposal["reason"])
-        self.assertEqual(json.loads(done.stdout)["reason"], proposal["reason"])
-
-    def test_a_failed_result_that_cannot_be_written_still_names_the_changed_files(self):
-        other = self.write(os.path.join(self.memory, "other.md"), "x\n")
-        identifier = self.accepted([self.add("b"), self.add("y", file=other)])
-        faults = [("replace", "other.md", 1), ("replace", "note.md", 2), ("replace", "state.json", 1)]
+        state = self.proposal(identifier)
+        faults = [("replace", "other.md", 1), ("replace", "note.md", 2)]  # row "double fault of #1343"
         done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
         self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
-        self.assertIn(f"stay changed: {self.note}", done.stderr)
-        self.assertIn("cannot be written", done.stderr)
+        self.assertIn("injected fault", done.stderr)
+        self.assert_named_with_its_copy(done.stderr, self.note, "first line\n")
+        self.assertEqual(self.proposal(identifier), state)
+        self.assertEqual((self.content(self.note), self.content(other)), ("first line\nb\n", "x\n"))
+
+    def test_a_report_that_cannot_be_put_back_after_a_failed_state_write_stores_no_result(self):
+        identifier = self.accepted([self.add("b")])
+        report, = glob.glob(os.path.join(self.state_folder, "*-r1.md"))
+        state, text = self.proposal(identifier), self.content(report)
+        faults = [("replace", "state.json", 1), ("replace", os.path.basename(report), 2)]  # row "double fault of #1343"
+        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assert_named_with_its_copy(done.stderr, report, text)
+        self.assertEqual(self.proposal(identifier), state)
+        self.assertEqual(self.content(self.note), "first line\n")
+
+    def test_a_new_file_that_cannot_be_removed_is_named(self):
+        made = os.path.join(self.memory, "made.md")
+        other = self.write(os.path.join(self.memory, "other.md"), "x\n")
+        identifier = self.accepted([self.add("m", file=made), self.add("y", file=other)])
+        faults = [("replace", "other.md", 1), ("unlink", "made.md", 1)]  # row "double fault of #1343"
+        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn(f"stay changed: {made}; put the old content back, and remove a new file", done.stderr)
         self.assertIsNone(self.proposal(identifier)["result"])
+
+    def test_a_new_state_file_and_report_are_private(self):
+        identifier = self.accepted([self.add("b")])
+        state = os.path.join(self.state_folder, "state.json")
+        report, = glob.glob(os.path.join(self.state_folder, "*-r1.md"))
+        self.assertEqual([stat.S_IMODE(os.stat(path).st_mode) for path in (state, report)], [0o600, 0o600], identifier)
+
+    def test_an_old_report_that_is_no_text_refuses_propose(self):
+        self.pending(self.correction())
+        report, = glob.glob(os.path.join(self.state_folder, "*-r1.md"))
+        os.unlink(os.path.join(self.state_folder, "state.json"))  # the state is lost, so the next run is r1 again
+        with open(report, "ab") as handle:
+            handle.write(b"\xff\n")
+        self.run_of()
+        done = self.script("propose", "--repo", self.main, "--out", self.out, "--problems", self.file_of([self.correction()]))
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn("cannot be written", done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.state_folder, "state.json")))
+
+    def assert_named_with_its_copy(self, reason, path, old):
+        self.assertIn(f"stay changed: {path}; the old content is in: ", reason)
+        copy, advice = reason.split("the old content is in: ")[1].split("; ", 1)
+        self.assertEqual(self.content(copy), old)
+        self.assertEqual(advice.strip(), "put the old content back, and remove a new file, before the next call")
 
     def test_a_temporary_file_that_cannot_be_removed_refuses_no_written_command(self):
         identifier = self.accepted([self.add("b")])

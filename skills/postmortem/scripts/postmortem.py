@@ -245,20 +245,12 @@ def missing_folders(folder):
     return found
 
 
-class Unrestored(Refusal):
-    """A write failed and a file cannot be put back. `problem` is what failed first."""
-
-    def __init__(self, problem, message):
-        super().__init__(message)
-        self.problem = problem
-
-
 @contextlib.contextmanager
 def all_or_none(writes, private=False):
     """Writes the files of `writes` ({path: (content, old content, None for a new file)}). A new file is private when `private`,
     else it has the mode of a new file. When a write or the block raises, each
     file is put back. A file that cannot be put back stays changed and stops no other one: the Refusal names it and the copy
-    of its old content. Each new and each old content is written first, so a file is put back with a rename, which needs no
+    of its old content, and says to put it back. Each new and each old content is written first, so a file is put back with a rename, which needs no
     space on the disk. So a retry finds a part of the edits only in a file that the Refusal names."""
     made, temporaries, staged, replaced = [], [], [], []
     try:
@@ -296,7 +288,8 @@ def all_or_none(writes, private=False):
                         copies.append(back)
             if changed:
                 kept = f"; the old content is in: {', '.join(copies)}" if copies else ""
-                raise Unrestored(problem, f"{problem}; these files stay changed: {', '.join(changed)}{kept}")
+                raise Refusal(f"{problem}; these files stay changed: {', '.join(changed)}{kept}; "
+                              "put the old content back, and remove a new file, before the next call")
             raise
         finally:
             for temporary in temporaries:
@@ -1084,13 +1077,6 @@ def command_apply(args):
             return stored("listed" if changed else "applied", changed, None)
     except (OSError, ValueError) as problem:  # `save` raises a Refusal, so this is a file of the memory folder
         return stored("failed", [], str(problem))  # a later call tries each edit again
-    except Unrestored as kept:
-        if not isinstance(kept.problem, (OSError, ValueError)):  # the state or the report: the command refuses
-            raise
-        try:
-            return stored("failed", [], str(kept))  # spec 10.6: a memory write failed
-        except Refusal as refusal:
-            raise Refusal(f"{kept}; {refusal}")
 
 
 def command_result(args):
