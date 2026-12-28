@@ -1470,18 +1470,46 @@ class BoundaryTest(ProposeCase):
         proposal = self.one(self.problem(kind="correction", texts=[path],
                                          quotes=["token: see docs/vault.md", "token: see other/file.md"]))
         self.assertEqual([item["quote"] for item in proposal["statements"]],
-                         ["token: see docs/ vault.md", "token: see other/ file.md"])
+                         ["token: see docs/\nvault.md", "token: see other/\nfile.md"])
         for quote, number in (("token: see docs/ vault.md", 1), ("token: see other/ file.md", 3)):
             self.assertIn(f"{quote} ({path}, line {number})", self.report)
 
-    def test_a_secret_that_white_space_splits_in_a_text_is_masked_as_a_quote(self):  # 7.3
+    def test_a_quote_takes_the_white_space_of_the_text_inside_a_line(self):  # 7.9
+        path = self.track("spaced.md", "The token:  read   it.\n")
+        self.run_of()
+        proposal = self.one(self.problem(kind="correction", texts=[path], quotes=["token: read it."]))
+        self.assertEqual([item["quote"] for item in proposal["statements"]], ["token:  read   it."])
+        self.assertIn(f"token: read it. ({path}, line 1)", self.report)
+
+    def test_a_quote_takes_the_characters_of_a_text_before_those_of_a_batch(self):
+        self.rows(*self.stops(2, 'orca orchestration worker-stop --reason "some   shared words"'))
+        path = self.track("shared.md", "some  shared  words\n")
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")], texts=[path], quotes=["some shared words"]))
+        self.assertEqual([item["quote"] for item in proposal["statements"]], ["some  shared  words"])
+
+    def test_a_quote_of_a_row_takes_the_white_space_of_the_batch(self):  # 7.9, 9.2
+        self.rows(*self.stops(2, 'orca orchestration worker-stop --reason "The token: read it from the vault."'))
+        self.run_of()
+        proposal = self.one(self.problem(groups=[self.group("worker-stopped")], quotes=["token:   read it from the vault."]))
+        self.assertEqual([case["quotes"] for case in proposal["cases"]], [["token: read it from the vault."]] * 2)
+        self.assertIn("Quote: token: read it from the vault.", self.report)
+
+    def test_the_same_statement_with_other_white_space_is_not_new_in_a_later_run(self):  # 8.1
+        path = self.track("keys.md", "The token: see docs/\nvault.md now.\n")
+        self.state(proposals=[self.earlier(answer="reject",
+                                           statements=[{"text": path, "quote": "token: see docs/\nvault.md"}])])
+        self.run_of()
+        self.assertEqual(self.propose(self.problem(kind="correction", texts=[path], quotes=["token: see docs/vault.md"])), {})
+
+    def test_a_secret_that_white_space_splits_in_a_text_stays_split(self):  # 7.3
         first, second = "AKIA" + "ABCDEFGH", "IJKL" + "MNOP"
         path = self.track("keys.md", f"key {first}\n{second} end\n")
         self.run_of()
         proposal = self.one(self.stop(texts=[path], quotes=[first + second]))
+        self.assertEqual([item["quote"] for item in proposal["statements"]], [f"{first}\n{second}"])
         self.assertFalse(first + second in json.dumps(proposal))
         self.assertFalse(first + second in self.report)
-        self.assertIn("Quote: ***", self.report)
 
     def test_a_quote_of_a_hidden_text_is_masked_in_the_state(self):
         token = "ghp_" + "a1B2" * 9

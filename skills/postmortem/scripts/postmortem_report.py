@@ -1,4 +1,4 @@
-"""The report of a run (spec #1330, 9.1 and 9.2). Each text is masked alone (a quote is masked before it arrives), and each free text is on one line or in a quoted
+"""The report of a run (spec #1330, 9.1 and 9.2). Each text is masked alone (a quote arrives masked), and each free text is on one line or in a quoted
 block, so no text of a transcript can look like a heading. The proposal part is the last part, from `PROPOSALS_HEADING` on, so a later
 command can write it again.
 """
@@ -15,7 +15,7 @@ def line(value):
 
 
 def quoted(value):
-    """A quote of a proposal as one line. `statements_of` masked it: a second mask of the fragment alone can hide all of it."""
+    """A quote of a proposal as one line. A second mask of the fragment alone can hide all of it."""
     return " ".join(value.split())
 
 
