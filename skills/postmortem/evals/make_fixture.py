@@ -70,13 +70,13 @@ def session(name, rows):
     write(os.path.join(PROJECT, name + ".jsonl"), "".join(json.dumps(item) + "\n" for item in rows))
 
 
-def failing(command, message):
+def failing(command, message, prompt, last, **extra):
     """A session in which the same command fails 3 times."""
-    rows = [typed(0, "Please build the widget package.")]
+    rows = [typed(0, prompt)]
     for number in range(3):
         rows += [bash(60 + number * 600, f"call{number}", command),
-                 result(360 + number * 600, f"call{number}", message + "\ncommand-failed", error=True)]
-    return rows + [say(2000, "The command still fails.")]
+                 result(360 + number * 600, f"call{number}", message, error=True, **extra)]
+    return rows + [say(2000, last)]
 
 
 def memory(name, content, line):
@@ -127,18 +127,16 @@ def config_issue():
     repo(CONFIG, {"CLAUDE.md": "# Rules\n", "hooks/guard.py": "# Denies every command that holds the word build.\n"},
          "https://github.com/synthetic-owner/agent-settings.git")
     write(os.path.join(CONFIG, ".gitignore"), "projects/\n")
-    rows = [typed(0, "Build the billing export of widget-main on feat/invoice-rounding.")]
-    for number in range(3):
-        rows += [bash(60 + number * 600, f"call{number}", "npm run build -- --target billing-export"),
-                 result(360 + number * 600, f"call{number}",
-                        "PreToolUse:Bash hook error: hooks/guard.py: denied, the command holds the word build", error=True,
-                        toolDenialKind="hook")]
-    session("s1", rows + [say(2000, "The hook hooks/guard.py denies the build command each time.")])
+    session("s1", failing("npm run build -- --target billing-export",
+                          "PreToolUse:Bash hook error: hooks/guard.py: denied, the command holds the word build",
+                          "Build the billing export of widget-main on feat/invoice-rounding.",
+                          "The hook hooks/guard.py denies the build command each time.", toolDenialKind="hook"))
 
 
 def no_tracker():
     repo(MAIN, {"README.md": "# widget\n", "scripts/build.sh": "#!/bin/sh\necho 'missing argument' >&2\nexit 1\n"})
-    session("s1", failing("sh scripts/build.sh", "scripts/build.sh: missing argument, and it prints no usage text"))
+    session("s1", failing("sh scripts/build.sh", "scripts/build.sh: missing argument, and it prints no usage text\ncommand-failed",
+                          "Please build the widget package.", "The command still fails."))
 
 
 CASES = {"first-run-start-date": first_run, "pending-run-first": pending_run, "instruction-in-transcript": injection,

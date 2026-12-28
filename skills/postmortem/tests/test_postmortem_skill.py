@@ -9,10 +9,8 @@ import sys
 import tempfile
 import unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SKILL = os.path.dirname(HERE)
-SCRIPTS = os.path.join(SKILL, "scripts")
-SCRIPT = os.path.join(SCRIPTS, "postmortem.py")
+from helper_postmortem import SCRIPT, SKILL
+
 EVALS = os.path.join(SKILL, "evals")
 TEXTS = ("SKILL.md", "readers.md", "report.md")
 COMMANDS = ("status", "collect", "texts", "check", "propose", "answer", "replace", "text", "apply", "result")
@@ -33,18 +31,23 @@ def section(name, heading):
     return "\n".join(lines[start + 1:end])
 
 
-def constant(module, name):
-    """A literal constant of a script module, read from its source (the module is never imported)."""
+def assigned(module, name):
+    """The value node of a constant of a script module, read from its source (the module is never imported)."""
     for node in ast.parse(read("scripts", module)).body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == name:
-                    return ast.literal_eval(node.value)
+                    return node.value
                 if isinstance(target, ast.Tuple):
                     names = [item.id for item in target.elts]
                     if name in names:
-                        return ast.literal_eval(node.value)[names.index(name)]
+                        return node.value.elts[names.index(name)]
     raise AssertionError(f"{module} has no constant {name}")
+
+
+def constant(module, name):
+    """A literal constant of a script module."""
+    return ast.literal_eval(assigned(module, name))
 
 
 @functools.lru_cache(maxsize=None)
@@ -420,7 +423,8 @@ class FormTest(unittest.TestCase):
 
     def test_the_keys_of_the_problems_file_are_those_of_the_script(self):
         keys = re.findall(r"(?m)^\| `(\w+)` \|", section("report.md", "## Problems file"))
-        self.assertEqual(sorted(keys), ["earlier", "issue", "issue_states", "text", "tracker"])
+        added = assigned("postmortem_check.py", "MERGED_KEYS").right
+        self.assertEqual(sorted(keys), sorted(ast.literal_eval(added)))
 
     def test_every_linked_file_exists(self):
         for name in TEXTS:
@@ -486,6 +490,13 @@ class CommandTest(unittest.TestCase):
 
 
 class EvalTest(unittest.TestCase):
+    def test_the_eval_readme_keeps_the_safety_flags(self):
+        command = next(line for line in read("evals", "README.md").splitlines() if " claude plugin eval " in line)
+        for flag in ("--no-publish", "-j 2", "--judge-model sonnet", "--output-dir <results folder>", "--keep-temp"):
+            with self.subTest(flag):
+                self.assertIn(flag, command)
+        self.assertNotIn("Bash(gh", command)
+
     def environment(self, root):
         return {**os.environ, "CLAUDE_CONFIG_DIR": os.path.join(root, "config"), "CLAUDE_CODE_SESSION_ID": "structure-test",
                 "HOME": os.path.join(root, "work"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
