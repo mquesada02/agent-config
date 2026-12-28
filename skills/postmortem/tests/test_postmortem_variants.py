@@ -179,7 +179,7 @@ class CommandVariantTest(VariantCase):
 
     def test_the_script_imports_one_package_besides_the_standard_library(self):
         # The other files of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
-        modules = ("check", "events", "links", "reviews", "texts")
+        modules = ("check", "events", "links", "propose", "report", "reviews", "texts")
         own = {f"postmortem_{name}" for name in modules} | {"redact_rules", "bash_reader"}
         names = []
         others = (os.path.join(os.path.dirname(SCRIPT), f"postmortem_{name}.py") for name in modules)

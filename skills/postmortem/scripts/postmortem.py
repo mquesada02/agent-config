@@ -5,6 +5,7 @@
     collect --repo <path> --out <folder> [--since <YYYY-MM-DD>] [--worktree-parent <folder>]...
     texts   --repo <path> --out <folder> [--answer <file>]...
     check   --repo <path> --out <folder> --batch <name> --answer <file>
+    propose --repo <path> --out <folder> --problems <file>
 
 Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and nothing written.
 
@@ -15,8 +16,9 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
     sessions          {session id: {"from": ISO time, "skipped": true for a skipped session}}
     proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null)
     pending           null, or {"run": id, "sessions": {...}, "marker": ISO time}
+    private_names     {run id: the private names of the run}
 
-The private names of each run (spec 5.2) are also part of the state. No command here reads them.
+The reports are beside the state file, as `<date>-<run id>.md`.
 """
 import argparse
 import contextlib
@@ -29,11 +31,15 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from postmortem_check import check_answer, read_answer  # noqa: E402
+from postmortem_check import check_answer, read_answer, read_problems  # noqa: E402
 from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
+from postmortem_propose import (Targets, add_cases, finished_before, judge, marker_of, report_date, run_id,  # noqa: E402
+                                stored_sessions, to_apply)
+from postmortem_report import report  # noqa: E402
 from postmortem_reviews import closed_pulls, records_of, rounds_of  # noqa: E402
 from postmortem_texts import Texts, text_files, used_texts  # noqa: E402
 
@@ -169,7 +175,7 @@ def _check_sessions(sessions):
 
 
 def read_state(path):
-    state = {"marker": None, "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None}
+    state = {"marker": None, "worktree_parents": [], "sessions": {}, "proposals": [], "pending": None, "private_names": {}}
     try:
         if absent(path):
             return state
@@ -181,6 +187,7 @@ def read_state(path):
         parents = state["worktree_parents"]
         _need(isinstance(parents, list) and all(isinstance(item, str) for item in parents), "worktree_parents is not a list of folders")
         _check_sessions(state["sessions"])
+        _need(isinstance(state["private_names"], dict), "private_names is not an object")
         _need(isinstance(state["proposals"], list), "proposals is not a list")
         for proposal in state["proposals"]:
             _need(isinstance(proposal, dict) and isinstance(proposal.get("id"), str), "a proposal has no id")
@@ -195,6 +202,27 @@ def read_state(path):
     return state
 
 
+def write_file(path, content):
+    """Writes a temporary file in the folder of `path` and then replaces `path` with it (spec 5.5)."""
+    descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".new-")
+    try:
+        with open(descriptor, "w", encoding="utf-8", errors="replace") as handle:
+            handle.write(content)
+        os.replace(temporary, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+
+
+def move_marker(state):
+    """The session entries and the marker of the pending run come into force (spec 5.4). An entry of a session whose transcript no
+    longer exists is removed (5.6)."""
+    present = transcripts()
+    sessions = {**state["sessions"], **state["pending"]["sessions"]}
+    state["sessions"] = {key: value for key, value in sessions.items() if key in present}
+    state["marker"], state["pending"] = state["pending"]["marker"], None
+
+
 def command_status(args):
     state = read_state(Repo(args.repo).state_path())
     proposals = [{**{name: None for name in PROPOSAL_FIELDS}, **proposal} for proposal in state["proposals"]]
@@ -204,8 +232,7 @@ def command_status(args):
         for proposal in proposals:
             if proposal["run"] == pending["run"]:
                 pending[PENDING_STATES[proposal["answer"]]].append(proposal)
-    to_apply = [proposal for proposal in proposals if proposal["answer"] == "accept" and proposal["result"] in (None, "failed")]
-    return {"marker": state["marker"], "pending": pending, "to_apply": to_apply, "proposals": proposals}
+    return {"marker": state["marker"], "pending": pending, "to_apply": list(filter(to_apply, proposals)), "proposals": proposals}
 
 
 # ---- the sessions ----
@@ -505,19 +532,35 @@ def worktree_folders(path, parents, checkouts):
     return names
 
 
+def owners_and_repos(repo):
+    """The owner, with each group of a nested one, and the repo name of each remote."""
+    found = set()
+    for url in repo.remote_urls:
+        trimmed = url.rstrip("/").removesuffix(".git")
+        host = None if trimmed.startswith("file://") else REMOTE_HOST.match(trimmed)  # a file URL is a local path
+        # A hosted path is the owner and the repo. A local path gives only the repo name.
+        found.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
+    return found
+
+
+def allowed_names(repo):
+    """The names that a text for the config repo can hold (spec 10.5, 11.10)."""
+    allowed = {*ALLOWED_NAMES, os.path.basename(config_folder())}
+    if os.path.realpath(repo.main) == config_folder() and repo.pair:  # a run on the config repo
+        # Its own name and owner are the ones of `origin` (spec 1.6); its public URL holds the owner (spec 11.10).
+        allowed.update((*repo.pair.split("/"), repo.pair, f"github.com/{repo.pair}", f"https://github.com/{repo.pair}"))
+        allowed.update(tracked_files(repo.main) or ())
+    return allowed
+
+
 def private_names(repo, parents, scans, session_ids, exported, pulls):
     """The names that no text for the config repo may hold (spec 10.5)."""
     names = set(session_ids)
     names.update(pull["headRefName"] for pull in pulls)
     names.update(repo.branches)
     names.update(os.path.basename(worktree) for worktree in repo.worktrees)
-    owners_and_repos = set()
-    for url in repo.remote_urls:
-        names.add(url)
-        trimmed = url.rstrip("/").removesuffix(".git")
-        host = None if trimmed.startswith("file://") else REMOTE_HOST.match(trimmed)  # a file URL is a local path
-        # A hosted path is the owner, with each group of a nested one, and the repo. A local path gives only the repo name.
-        owners_and_repos.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
+    names.update(repo.remote_urls)
+    names.update(owners_and_repos(repo))
     for scan in scans:
         names.update(scan.branches)
     checkouts = {os.path.realpath(worktree) for worktree in repo.worktrees}  # their base names are private above
@@ -531,12 +574,7 @@ def private_names(repo, parents, scans, session_ids, exported, pulls):
             names.update(event.get("source") for event in entry["events"])
     names.add(os.path.expanduser("~"))
     names.add(getpass.getuser())
-    allowed = {name.lower() for name in (*ALLOWED_NAMES, os.path.basename(config_folder()))}
-    if os.path.realpath(repo.main) == config_folder():  # a run on the config repo
-        allowed.update(name.lower() for name in owners_and_repos)
-        allowed.update(path.lower() for path in (git(repo.main, "ls-files", "-z") or "").split("\0"))
-    else:
-        names.update(owners_and_repos)
+    allowed = {name.lower() for name in allowed_names(repo)}
     return sorted(name for name in names if isinstance(name, str) and name and name.lower() not in allowed)
 
 
@@ -692,32 +730,108 @@ def command_texts(args):
             "unreadable": data["unreadable"]}
 
 
+def read_files(folder, names):
+    """The contents of the files of the --out folder that `names` names."""
+    contents = []
+    for name in names:
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                contents.append(handle.read())
+        except (OSError, ValueError) as problem:
+            raise Refusal(f"a file of the --out folder cannot be read: {name}: {problem}")
+    return contents
+
+
+def read_texts(folder):
+    """texts.json of the --out folder, with no content when the command `texts` did not run."""
+    empty = {"batches": [], "files": [], "unreadable": []}
+    return read_out(folder, "texts.json", empty) if os.path.lexists(os.path.join(folder, "texts.json")) else empty
+
+
 def command_check(args):
     run = read_run(args)
-    texts = {"batches": [], "files": []}
-    if os.path.lexists(os.path.join(args.out, "texts.json")):
-        texts = read_out(args.out, "texts.json", texts)
+    texts = read_texts(args.out)
     if args.batch not in (*run["batches"], *texts["batches"]):
         raise Refusal(f"the run has no batch with this name: {args.batch}")
     problems = read_answer(args.answer)
     # a first reader has no index: its quotes come from its batch only
     names = [args.batch] + (texts["files"] if args.batch in texts["batches"] else [])
-    corpus = []
-    for name in names:
-        try:
-            with open(os.path.join(args.out, name), encoding="utf-8") as handle:
-                corpus.append(handle.read())
-        except (OSError, ValueError) as problem:
-            raise Refusal(f"a file of the --out folder cannot be read: {name}: {problem}")
+    corpus = read_files(args.out, names)
     check_answer(problems, {group["id"] for group in run["groups"]}, set(run["texts_in_scope"]), corpus)
     return {"batch": args.batch, "problems": len(problems)}
+
+
+# ---- propose ----
+
+def command_propose(args):
+    repo = Repo(args.repo)
+    path = repo.state_path()
+    state = read_state(path)
+    if state["pending"] is not None:
+        raise Refusal("a run is pending: answer its proposals first")
+    run = read_out(args.out, "run.json", ("range", "repo", "worktrees", "worktree_parents", "sessions", "events", "groups",
+                                          "texts_in_scope", "private_names", "invalid_rows", "unavailable", "lost", "lost_at_boot",
+                                          "waiting_minutes", "unknown_results", "not_checked", "rounds_without_transcript", "batches"))
+    if run["repo"] != repo.main:
+        raise Refusal(f"the --out folder holds the run of another repo: {args.out}")
+    if finished_before(state, run):
+        raise Refusal("this run is stored already, or a later one is: run collect again")
+    problems = read_problems(args.problems)
+    texts = read_texts(args.out)
+    shown = read_files(args.out, [*run["batches"], *texts["files"]])
+    config = config_repo()
+    targets = Targets(repo.main, repo.worktrees, run["worktree_parents"], os.path.join(repo.project_folder(), "memory"), config_folder(), config, tracked_files)
+    identifier = run_id(state)
+    entries, proposals, added, unreadable = judge(problems, run, shown, state["proposals"], targets,
+                                      (Repo(config).pair if config else None, repo.pair), allowed_names(repo), identifier)
+    unknown = list(dict.fromkeys(
+        item["issue"] for problem in problems for item in state["proposals"]
+        if item.get("issue") and problem["issue_states"].get(item["id"]) == "unknown"))
+    unreadable += [f"a text was not read: {name}" for name in texts["unreadable"]]  # by the command `texts` only (spec 9.2)
+    run["unavailable"] += [{"source": "texts", "reason": reason} for reason in unreadable]
+    text = report(identifier, run, problems, entries, proposals, unknown)
+
+    add_cases(state["proposals"], added)
+    state["proposals"] += proposals
+    state["private_names"][identifier] = run["private_names"]
+    state["worktree_parents"] = run["worktree_parents"]  # collect put the stored ones in
+    state["pending"] = {"run": identifier, "sessions": stored_sessions(run), "marker": marker_of(run)}
+    if not proposals:
+        move_marker(state)
+    written = os.path.join(os.path.dirname(path), f"{report_date(run)}-{identifier}.md")
+    store(path, state, written, text)
+    return {"run": identifier, "report": written, "proposals": [item["id"] for item in proposals], "pending": bool(proposals)}
+
+
+def store(path, state, report_path, text):
+    """Writes the report and then the state file, or neither."""
+    folder = os.path.dirname(path)
+    content = json.dumps(state)
+    made, missing = [], folder
+    try:
+        while absent(missing):
+            made.append(missing)  # the deepest first
+            missing = os.path.dirname(missing)
+        os.makedirs(folder, exist_ok=True)
+        os.chmod(folder, 0o700)  # spec 5.1: also a folder that is there already
+        write_file(report_path, text)
+        try:
+            write_file(path, content)
+        except OSError:
+            os.unlink(report_path)
+            raise
+    except OSError as problem:
+        for empty in made:  # a refusal leaves nothing written (spec 2)
+            with contextlib.suppress(OSError):
+                os.rmdir(empty)
+        raise Refusal(f"the state cannot be written: {path}: {problem}")
 
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="postmortem.py", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function in (("status", command_status), ("collect", command_collect), ("texts", command_texts),
-                           ("check", command_check)):
+                           ("check", command_check), ("propose", command_propose)):
         command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument("--repo", required=True, help="a path inside the repo")
         command.set_defaults(function=function)
@@ -725,11 +839,12 @@ def main(argv):
     collect.add_argument("--out", required=True, help="a new, empty folder")
     collect.add_argument("--since", help="the start date of a first run, YYYY-MM-DD")
     collect.add_argument("--worktree-parent", action="append", default=[], help="a folder that holds worktrees of this repo")
-    for name in ("texts", "check"):
+    for name in ("texts", "check", "propose"):
         commands.choices[name].add_argument("--out", required=True, help="the folder of `collect`")
     commands.choices["texts"].add_argument("--answer", action="append", default=[], help="an answer of a first reader")
     commands.choices["check"].add_argument("--batch", required=True, help="the name of the batch of the reader")
     commands.choices["check"].add_argument("--answer", required=True, help="the answer of the reader")
+    commands.choices["propose"].add_argument("--problems", required=True, help="the merged problems file")
     args = parser.parse_args(argv)
     try:
         output = args.function(args)
