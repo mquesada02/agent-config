@@ -248,7 +248,7 @@ def missing_folders(folder):
 def all_or_none(writes, private=False):
     """Writes the files of `writes` ({path: (content, old content, None for a new file)}). A new file is private when `private`,
     else it has the mode of a new file. When a write or the block raises, each
-    file is as before. Each new and each old content is written first, so a file is put back with a rename, which needs no space
+    file is as before. A file that cannot be put back stops no other one: the Refusal names it and the copy of its old content. Each new and each old content is written first, so a file is put back with a rename, which needs no space
     on the disk. So a retry never finds a part of the edits."""
     made, temporaries, staged, replaced = [], [], [], []
     try:
@@ -271,12 +271,22 @@ def all_or_none(writes, private=False):
                 os.replace(new, path)
                 replaced.append((path, back))
             yield
-        except BaseException:
+        except BaseException as problem:
+            changed, copies = [], []
             for path, back in replaced:
-                if back is None:
-                    os.unlink(path)
-                else:
-                    os.replace(back, path)
+                try:
+                    if back is None:
+                        os.unlink(path)
+                    else:
+                        os.replace(back, path)
+                except OSError:
+                    changed.append(path)
+                    if back is not None:
+                        temporaries.remove(back)  # the only copy of the old content stays
+                        copies.append(back)
+            if changed:
+                kept = f"; the old content is in: {', '.join(copies)}" if copies else ""
+                raise Refusal(f"{problem}; these files stay changed: {', '.join(changed)}{kept}")
             raise
         finally:
             for temporary in temporaries:

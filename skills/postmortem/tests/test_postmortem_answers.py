@@ -697,6 +697,54 @@ class ApplyTest(AnswerCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(stat.S_IMODE(os.stat(self.note).st_mode), 0o640)
 
+    def with_faults(self, faults, *arguments):
+        """The command in a process where `os.<function>` fails at the call number of each (function, file name, call number)
+        in `faults`. A disk cannot be made to fail a rename that just worked, so the fault is put in."""
+        runner = self.write(os.path.join(self.root, "faults.py"), (
+            "import os, runpy, sys\n"
+            f"faults, calls = {faults!r}, {{}}\n"
+            "def failing(name, real):\n"
+            "    def call(*paths):\n"
+            "        key = (name, os.path.basename(paths[-1]))\n"
+            "        calls[key] = calls.get(key, 0) + 1\n"
+            "        if (*key, calls[key]) in faults:\n"
+            "            raise OSError(5, 'injected fault')\n"
+            "        return real(*paths)\n"
+            "    return call\n"
+            "os.replace, os.unlink = failing('replace', os.replace), failing('unlink', os.unlink)\n"
+            f"sys.argv = [{SCRIPT!r}, *sys.argv[1:]]\n"
+            f"runpy.run_path({SCRIPT!r}, run_name='__main__')\n"))
+        return subprocess.run([sys.executable, "-I", runner, *arguments], env=self.env, capture_output=True, text=True, timeout=120)
+
+    def test_a_restore_that_fails_stops_no_other_restore_and_is_named(self):
+        other = self.write(os.path.join(self.memory, "other.md"), "x\n")
+        made = os.path.join(self.memory, "made.md")
+        last = self.write(os.path.join(self.memory, "last.md"), "z\n")
+        identifier = self.accepted([self.add("b"), self.add("y", file=other), self.add("m", file=made), self.add("w", file=last)])
+        state = self.proposal(identifier)
+        # the state write fails, and then the restore of note.md (its second rename) and of made.md (its removal)
+        faults = [("replace", "state.json", 1), ("replace", "note.md", 2), ("unlink", "made.md", 1)]
+        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn("cannot be written", done.stderr)
+        self.assertIn(f"stay changed: {self.note}, {made}", done.stderr)
+        self.assertNotIn(other, done.stderr)
+        copy = done.stderr.split("the old content is in: ")[1].strip()
+        self.assertEqual(self.content(copy), "first line\n")
+        self.assertEqual((self.content(other), self.content(last)), ("x\n", "z\n"))
+        self.assertEqual((self.content(self.note), self.content(made)), ("first line\nb\n", "m\n"))
+        self.assertEqual(self.proposal(identifier), state)
+
+    def test_a_restore_that_fails_after_a_failed_rename_is_named(self):
+        other = self.write(os.path.join(self.memory, "other.md"), "x\n")
+        identifier = self.accepted([self.add("b"), self.add("y", file=other)])
+        faults = [("replace", "other.md", 1), ("replace", "note.md", 2)]
+        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
+        self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+        self.assertIn(f"stay changed: {self.note}", done.stderr)
+        self.assertIn("injected fault", done.stderr)
+        self.assertIsNone(self.proposal(identifier)["result"])
+
     def test_a_report_that_cannot_be_written_keeps_the_memory_files(self):
         identifier = self.accepted([self.add("b")])
         report = glob.glob(os.path.join(self.state_folder, "*-r1.md"))[0]
