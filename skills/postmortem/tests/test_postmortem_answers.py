@@ -313,6 +313,10 @@ class ReplaceTest(AnswerCase):
         self.answer(identifier)
         self.refuses_text("is not to-rewrite", identifier, "x")
 
+    def test_an_unknown_action_is_refused(self):
+        identifier = self.changed(self.correction())
+        self.refuses_text("invalid choice", identifier, "x", "--action", "bogus")
+
     def test_a_proposal_of_an_earlier_run_is_not_to_rewrite(self):
         self.state(proposals=[self.earlier(answer="change", result=None)])
         self.refuses_text("is not to-rewrite", "r0-p1", "x")
@@ -938,7 +942,7 @@ class ResultTest(AnswerCase):
 
 
 class FlowTest(AnswerCase):
-    """The commands in their order, from `collect --since` to an applied memory edit and a moved marker."""
+    """All commands in their order, from `collect --since` to an applied memory edit, a stored result and a moved marker."""
 
     def test_the_commands_in_their_order(self):
         self.rows(*self.stops(2))
@@ -955,9 +959,16 @@ class FlowTest(AnswerCase):
         answer_file = self.write(os.path.join(self.root, "answer.json"), json.dumps(answer))
         self.command("check", "--out", out, "--batch", batch, "--answer", answer_file)
         merged = [{**answer[0], "earlier": [], "issue": None, "tracker": True, "text": [self.add("Stop with care.")]}]
-        identifier, = self.command("propose", "--out", out, "--problems", self.file_of(merged))["proposals"]
+        identifier, other = self.command("propose", "--out", out, "--problems",
+                                         self.file_of([*merged, self.correction("another problem")]))["proposals"]
         self.assertIsNone(self.command("status")["marker"])
+        self.answer(identifier, "change", "other words")
+        given = os.path.join(self.root, "given.json")
+        self.command("text", "--id", identifier, "--to", given)
+        self.replace(identifier, json.loads(self.content(given)))
         self.answer(identifier)
+        self.answer(other)
+        self.command("result", "--id", other, "--result", "listed")
         self.assertEqual(self.command("apply", "--id", identifier)["result"], "applied")
         status = self.command("status")
         self.assertIsNotNone(status["marker"])
