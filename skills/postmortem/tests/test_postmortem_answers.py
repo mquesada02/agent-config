@@ -64,6 +64,11 @@ class AnswerCase(ProposeCase):
         self.state(json.dumps(state))
         return len(self.report_text().encode()) + 2000
 
+    def command_on(self, repo, name, *arguments):
+        done = self.script(name, "--repo", repo, *arguments)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
     def note_file(self, content):
         return self.write(os.path.join(self.root, "note.txt"), content)
 
@@ -473,6 +478,26 @@ class PrivateNameTest(AnswerCase):
         self.run_of()
         link = {"link": CONFIG_ISSUE.removeprefix("https://"), "state": "open"}
         self.refuses("private name: widget-app", self.correction(issue=link, text="widget-app"))
+
+    def test_a_private_name_in_a_run_on_a_clone_of_the_config_repo(self):
+        self.git(self.main, "remote", "set-url", "origin", CONFIG_ORIGIN)
+        identifier = self.changed(target="docs/guide.md", text=self.issue_text())
+        self.refuses_name(identifier, "a title\n\nSeen on feat/linked.", "feat/linked")
+
+    def test_a_run_on_the_config_repo_allows_its_own_names_in_replace(self):
+        self.track("docs/a.md", "The docs use sphinx.\n", repo=self.config)
+        self.session("s9", [typed(0, "go", origin="peer", cwd=self.config, gitBranch="topic/x")])
+        out = self.out_folder()
+        self.command_on(self.config, "collect", "--out", out, "--since", date_ago(3))
+        problem = self.problem(kind="correction", texts=[os.path.join(self.config, "docs", "a.md")],
+                               quotes=["The docs use sphinx."], target="hooks/gate.py", text=self.issue_text())
+        identifier, = self.command_on(self.config, "propose", "--out", out, "--problems", self.file_of([problem]))["proposals"]
+        self.command_on(self.config, "answer", "--id", identifier, "--answer", "change", "--note-file", self.note_file("x y"))
+        refused = self.script("replace", "--repo", self.config, "--id", identifier, "--text-file",
+                              self.text_file("a title\n\nSeen on topic/x."))
+        self.assertIn("private name: topic/x", refused.stderr)
+        self.command_on(self.config, "replace", "--id", identifier, "--text-file",
+                        self.text_file("a title\n\ncfg-owner/cfg-tools changes hooks/gate.py"))
 
     def test_an_allowed_name_passes_in_replace(self):
         branch = typed(5, "go", origin="peer", cwd=self.main, gitBranch="dev")
