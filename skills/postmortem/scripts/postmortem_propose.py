@@ -4,6 +4,7 @@ texts that the problems name. `postmortem.py` imports this module, reads the inp
 """
 import os
 import re
+from urllib.parse import urlsplit
 
 from postmortem_check import no_space
 from postmortem_events import Refusal, iso, minutes_in, parse_time, redact, within
@@ -251,10 +252,25 @@ def held_name(text, names, allowed):
     return None
 
 
+def web_parts(link):
+    """(host, path) of a link, with or with no scheme, else (None, "")."""
+    try:
+        parts = urlsplit(link if "//" in link else "//" + link)
+        return parts.hostname, parts.path
+    except ValueError:
+        return None, ""
+
+
+def in_repo(link, pair):
+    """True when the link is in the GitHub repo `pair`, with any scheme, port or `www.`."""
+    host, path = web_parts(link)
+    return (host or "").removeprefix("www.") == "github.com" and path.casefold().startswith(f"/{pair}/".casefold())
+
+
 def goes_to_config(action, kind, issue, config_pair, repo_pair):
     """True when the text of the proposal is sent to the config repo. The repo of the run can be another clone of it."""
     if action == "comment":
-        return config_pair is not None and f"github.com/{config_pair}/".casefold() in issue.casefold()
+        return config_pair is not None and in_repo(issue, config_pair)
     return action == "new-issue" and (kind == "config" or (config_pair is not None and repo_pair == config_pair))
 
 
@@ -276,9 +292,18 @@ def closed_issue(problem, earlier, states):
     return next((item["issue"] for item in reversed(earlier) if item.get("issue") and states.get(item["id"]) == "closed"), None)
 
 
+# The fragment of a comment link on GitHub, GitLab and Linear. Another `#` is a part of the link.
+COMMENT_FRAGMENT = re.compile(r"#(?:issuecomment-|note_|comment-)\w+$")
+
+
+def issue_of(link):
+    """The link of the issue: the link of a comment, which 5.8 stores as the issue link, names it with a fragment."""
+    return COMMENT_FRAGMENT.sub("", link.rstrip("/")).rstrip("/")
+
+
 def github_issue(link):
     """(`<owner>/<repo>`, number) of an issue link on GitHub, else None."""
-    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", link.rstrip("/"))
+    found = re.search(r"github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$", issue_of(link))
     return found and found.groups()
 
 
@@ -294,7 +319,7 @@ def bare_number(body, number):
 def links(body, link, pair):
     """True when `body`, sent to the GitHub repo `pair`, holds the link, or for an issue on GitHub `<owner>/<repo>#<number>`
     of its repo, or `#<number>` when its repo is `pair`."""
-    link = link.rstrip("/")
+    link = issue_of(link)
     if re.search(rf"{re.escape(link)}(?![\w-])", body):
         return True
     found = github_issue(link)
@@ -316,6 +341,19 @@ def check_closed_link(body, closed, to_config, pairs, names, allowed, place):
             raise Refusal(f"{place}: the text of the new issue names #{found[1]}, which is another issue in the config repo")
     elif not links(body, closed, pair):
         raise Refusal(f"{place}: the text of the new issue does not link the closed issue: {closed}")
+
+
+def check_sent(action, kind, issue, closed, text, pairs, names, allowed, place):
+    """The checks of a text that is sent, for `propose` and `replace`: the link to a closed issue (spec 8.2) and, for the config
+    repo, the private names (spec 10.5)."""
+    to_config = goes_to_config(action, kind, issue, *pairs)
+    if action == "new-issue" and closed:
+        check_closed_link(text["body"], closed, to_config, pairs, names, allowed, place)
+    if to_config:
+        sent = "\n".join(text.values()) if isinstance(text, dict) else text
+        name = held_name(sent, names, allowed)
+        if name:
+            raise Refusal(f"{place}: the text for the config repo holds a private name: {name}")
 
 
 def check_problems(problems, run, proposals):
@@ -378,19 +416,13 @@ def judge(problems, run, shown, proposals, targets, pairs, allowed, run_id):
         action = action_of(kind, entry["link"], problem["tracker"])
         text = checked_text(action, problem["text"], targets, place)
         closed = closed_issue(problem, earlier, states)
-        to_config = goes_to_config(action, kind, entry["link"], *pairs)
-        if action == "new-issue" and closed:
-            check_closed_link(text["body"], closed, to_config, pairs, run["private_names"], allowed, place)
-        if to_config:
-            sent = "\n".join(text.values()) if isinstance(text, dict) else text
-            name = held_name(sent, run["private_names"], allowed)
-            if name:
-                raise Refusal(f"{place}: the text for the config repo holds a private name: {name}")
+        check_sent(action, kind, entry["link"], closed, text, pairs, run["private_names"], allowed, place)
         entry["proposal"] = {
             "id": f"{run_id}-p{len(made) + 1}", "run": run_id, "kind": problem["kind"], "title": problem["title"],
             "cause": problem["cause"], "cases": cases, "minutes": entry["minutes"], "statements": held_by(cases, "statement", "quote"),
             "dead_targets": held_by(cases, "dead-link", "target"), "target": problem["target"], "action": action,
             "issue": entry["link"], "text": text, "answer": None, "answered": None, "note": None, "result": None, "link": None}
+        entry["checks"] = {"target_kind": kind, "closed_issue": closed}  # for `replace`, in a later call
         made.append(entry["proposal"])
     return entries, made, added, unreadable
 

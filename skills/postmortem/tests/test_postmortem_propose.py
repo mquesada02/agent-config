@@ -1634,6 +1634,18 @@ class BoundaryTest(ProposeCase):
         self.refuses("does not link", self.closed_link(link, "no link"))
         self.assertEqual(self.one(self.closed_link(link, f"after {link}"))["action"], "new-issue")
 
+    def test_only_a_comment_fragment_is_cut_from_a_closed_link(self):  # 8.2
+        self.run_of()
+        for link, body in (("#5", "no link"), ("o/r#5", "see o/r"), ("https://t.example/#/issues/5", "https://t.example/help")):
+            with self.subTest(link=link):
+                self.refuses("does not link", self.closed_link(link, body))
+        for fragment in ("#issuecomment-1", "#note_2", "#comment-ab12"):
+            with self.subTest(fragment=fragment):
+                self.fresh()
+                self.run_of()
+                link = "https://tracker.example/T-1"
+                self.assertEqual(self.one(self.closed_link(link + fragment, f"after {link}"))["action"], "new-issue")
+
     def test_a_repo_with_no_github_remote_links_a_closed_issue_by_its_link(self):
         self.git(self.main, "remote", "set-url", "origin", os.path.join(self.root, "bare"))
         self.run_of()

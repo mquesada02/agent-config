@@ -78,13 +78,31 @@ def text_lines(proposal):
     return block(text)
 
 
+def state_lines(proposal):
+    """What `answer`, `replace`, `apply` and `result` stored for a proposal."""
+    lines = [f"answer: {proposal.get('answer') or 'none'}, result: {proposal.get('result') or 'none'}"]
+    for key in ("answered", "issue", "link", "reason"):
+        if proposal.get(key):
+            lines.append(f"{key}: {line(proposal[key])}")
+    text = proposal.get("text")
+    lines += [f"changed edit {number}: {line(text[number - 1]['file'])}" for number in proposal.get("changed") or ()]
+    if proposal.get("note"):
+        lines += ["note:", *block(proposal["note"])]
+    return lines
+
+
+def with_proposals(written, proposals):
+    """The report `written` with its proposal part written again. The part is the last one, from its heading on."""
+    return written.partition(f"\n{PROPOSALS_HEADING}\n")[0] + "\n" + proposal_part(proposals)
+
+
 def proposal_part(proposals):
     """The part of the report with each proposal of the run, its answer and its result."""
     lines = [PROPOSALS_HEADING, ""]
     for proposal in proposals:
         lines += [f"### {proposal['id']}: {line(proposal['title'])}", "",
                   f"action: {proposal['action']}, target: {line(proposal['target'])}",
-                  f"answer: {proposal.get('answer') or 'none'}, result: {proposal.get('result') or 'none'}", *text_lines(proposal), ""]
+                  *state_lines(proposal), *text_lines(proposal), ""]
     if not proposals:
         lines += ["No proposal.", ""]
     return "\n".join(lines)
