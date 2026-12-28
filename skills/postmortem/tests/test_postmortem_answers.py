@@ -705,7 +705,8 @@ class ApplyTest(AnswerCase):
             f"faults, calls = {faults!r}, {{}}\n"
             "def failing(name, real):\n"
             "    def call(*paths):\n"
-            "        key = (name, os.path.basename(paths[-1]))\n"
+            "        base = os.path.basename(paths[-1])\n"
+            "        key = (name, '.new-' if base.startswith('.new-') else base)\n"
             "        calls[key] = calls.get(key, 0) + 1\n"
             "        if (*key, calls[key]) in faults:\n"
             "            raise OSError(5, 'injected fault')\n"
@@ -744,6 +745,14 @@ class ApplyTest(AnswerCase):
         self.assertIn(f"stay changed: {self.note}", done.stderr)
         self.assertIn("injected fault", done.stderr)
         self.assertIsNone(self.proposal(identifier)["result"])
+
+    def test_a_temporary_file_that_cannot_be_removed_refuses_no_written_command(self):
+        identifier = self.accepted([self.add("b")])
+        faults = [("unlink", ".new-", number) for number in range(1, 20)]
+        done = self.with_faults(faults, "apply", "--repo", self.main, "--id", identifier)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.proposal(identifier)["result"], "applied")
+        self.assertEqual(self.content(self.note), "first line\nb\n")
 
     def test_a_report_that_cannot_be_written_keeps_the_memory_files(self):
         identifier = self.accepted([self.add("b")])

@@ -12,7 +12,8 @@
     apply   --repo <path> --id <id>
     result  --repo <path> --id <id> --result applied|failed|listed [--link <url>]
 
-Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and nothing written.
+Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, with the reason on stderr and nothing written. One exception: when a write fails and a written file
+cannot be put back, that file stays changed and the reason names it.
 
 The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (spec 5.1, 5.2):
 
@@ -248,8 +249,9 @@ def missing_folders(folder):
 def all_or_none(writes, private=False):
     """Writes the files of `writes` ({path: (content, old content, None for a new file)}). A new file is private when `private`,
     else it has the mode of a new file. When a write or the block raises, each
-    file is as before. A file that cannot be put back stops no other one: the Refusal names it and the copy of its old content. Each new and each old content is written first, so a file is put back with a rename, which needs no space
-    on the disk. So a retry never finds a part of the edits."""
+    file is put back. A file that cannot be put back stays changed and stops no other one: the Refusal names it and the copy
+    of its old content. Each new and each old content is written first, so a file is put back with a rename, which needs no
+    space on the disk. So a retry finds a part of the edits only in a file that the Refusal names."""
     made, temporaries, staged, replaced = [], [], [], []
     try:
         try:
@@ -290,7 +292,7 @@ def all_or_none(writes, private=False):
             raise
         finally:
             for temporary in temporaries:
-                with contextlib.suppress(FileNotFoundError):
+                with contextlib.suppress(OSError):  # the writes stand: a temporary file that stays refuses nothing (spec 2)
                     os.unlink(temporary)
     except BaseException:
         for folder in made:
@@ -899,7 +901,8 @@ def old_content(path):
 
 
 def store(path, state, report_path, text):
-    """Writes the report, when there is one, and the state file, or neither (spec 2). All reports stay (spec 9.1)."""
+    """Writes the report, when there is one, and the state file, or neither (spec 2), except a file that cannot be put back
+    (see `all_or_none`). All reports stay (spec 9.1)."""
     folder = os.path.dirname(path)
     content = json.dumps(state)
     made = []
@@ -1069,7 +1072,7 @@ def command_apply(args):
         return stored("listed", [], f"the edit is not inside the memory/ folder: {', '.join(outside)}")
     try:
         changed, writes = planned(proposal["text"])
-        with all_or_none(writes):  # a state or a report that cannot be written leaves the memory files as they were (spec 2)
+        with all_or_none(writes):  # a state or a report that cannot be written puts the memory files back (spec 2)
             return stored("listed" if changed else "applied", changed, None)
     except (OSError, ValueError) as problem:  # `save` raises a Refusal, so this is a file of the memory folder
         return stored("failed", [], str(problem))  # a later call tries each edit again
