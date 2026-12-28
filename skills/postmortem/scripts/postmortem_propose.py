@@ -292,9 +292,13 @@ def closed_issue(problem, earlier, states):
     return next((item["issue"] for item in reversed(earlier) if item.get("issue") and states.get(item["id"]) == "closed"), None)
 
 
+# The fragment of a comment link on GitHub, GitLab and Linear. Another `#` is a part of the link.
+COMMENT_FRAGMENT = re.compile(r"#(?:issuecomment-|note_|comment-)\w+$")
+
+
 def issue_of(link):
     """The link of the issue: the link of a comment, which 5.8 stores as the issue link, names it with a fragment."""
-    return link.partition("#")[0].rstrip("/")
+    return COMMENT_FRAGMENT.sub("", link.rstrip("/")).rstrip("/")
 
 
 def github_issue(link):

@@ -184,6 +184,20 @@ class AnswerTest(AnswerCase):
         self.assertIn(f"### {second}:", self.proposal_part())
         self.assertNotIn("r0-p1", self.proposal_part())
 
+    def test_each_command_writes_the_report_of_the_run_of_the_proposal(self):
+        earlier, = self.pending(self.correction("first"))
+        self.answer(earlier)
+        self.run_of()
+        later, = self.propose(self.correction("second"))
+        reports = [glob.glob(os.path.join(self.state_folder, f"*-r{number}.md"))[0] for number in (1, 2)]
+        untouched = self.content(reports[1])
+        self.command("result", "--id", earlier, "--result", "listed")
+        self.assertIn("result: listed", self.content(reports[0]))
+        self.assertEqual(self.content(reports[1]), untouched)
+        self.answer(later)
+        self.assertIn("answer: accept", self.content(reports[1]))
+        self.assertNotIn(f"### {later}:", self.content(reports[0]))
+
     def test_a_state_with_a_wrong_form_of_the_checks_refuses(self):
         for value in ([], {"r1-p1": "x"}):
             with self.subTest(value=value):
