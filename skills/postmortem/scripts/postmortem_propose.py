@@ -221,10 +221,10 @@ def checked_text(action, text, targets, place):
 
 def held_name(text, names, allowed):
     """The first private name that `text` holds, without regard to case, else None (spec 10.5). A name inside an allowed name that
-    stands alone in the text is not held."""
+    stands alone in the text is not held. The number of an issue or of a PR after the name is a part of it."""
     text = text.casefold()
     spans = [found.span() for name in allowed if name
-             for found in re.finditer(rf"(?<![\w./-]){re.escape(name.casefold())}(?![\w/-]|\.\w)", text)]
+             for found in re.finditer(rf"(?<![\w./-]){re.escape(name.casefold())}(?:/(?:issues|pull)/\d+)?(?![\w/-]|\.\w)", text)]
     for name in names:
         for found in re.finditer(rf"(?={re.escape(name.casefold())})", text):
             start, end = found.start(), found.start() + len(name.casefold())

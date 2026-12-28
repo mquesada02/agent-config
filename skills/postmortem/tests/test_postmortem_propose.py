@@ -821,6 +821,26 @@ class PrivateNameTest(ProposeCase):
         made = self.propose(problem, repo=self.config)
         self.assertEqual([item["action"] for item in made.values()], ["new-issue"])
 
+    def test_a_config_run_allows_its_owner_inside_the_url_of_the_repo(self):  # 11.10: its public URL holds the owner
+        self.track("docs/a.md", "The docs use sphinx.\n", repo=self.config)
+        self.session("s9", [typed(0, "go", origin="peer", cwd=self.config, gitBranch="cfg")])  # a private name in the owner
+        out = self.out_folder()
+        self.assertEqual(self.script("collect", "--repo", self.config, "--out", out, "--since", date_ago(3)).returncode, 0)
+        self.out = out
+
+        def problem(body):
+            return self.problem(kind="correction", texts=[os.path.join(self.config, "docs", "a.md")],
+                                quotes=["The docs use sphinx."], target="docs/a.md", text=self.issue_text(body))
+
+        for body in ("otherorg/cfg-owner", "cfg-owner/cfg-tools-private", "cfg-owner/other"):
+            with self.subTest(body=body):
+                done = self.script("propose", "--repo", self.config, "--out", out, "--problems", self.file_of([problem(body)]))
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn("holds a private name: cfg", done.stderr)
+        made = self.propose(problem("See cfg-owner/cfg-tools#5, https://github.com/cfg-owner/cfg-tools/issues/5 and "
+                                    "github.com/cfg-owner/cfg-tools/pull/6."), repo=self.config)
+        self.assertEqual([item["action"] for item in made.values()], ["new-issue"])
+
 
 ORIGIN_URL = "https://github.com/acme-org/widget-app.git"
 

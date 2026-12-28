@@ -532,15 +532,17 @@ def worktree_folders(path, parents, checkouts):
     return names
 
 
-def owners_and_repos(repo):
-    """The owner, with each group of a nested one, and the repo name of each remote."""
-    found = set()
+def remote_paths(repo):
+    """The path of each remote: the owner and the repo when it is hosted, only the repo name when it is a local path."""
     for url in repo.remote_urls:
         trimmed = url.rstrip("/").removesuffix(".git")
         host = None if trimmed.startswith("file://") else REMOTE_HOST.match(trimmed)  # a file URL is a local path
-        # A hosted path is the owner and the repo. A local path gives only the repo name.
-        found.update(trimmed[host.end():].split("/") if host else [os.path.basename(trimmed)])
-    return found
+        yield trimmed[host.end():] if host else os.path.basename(trimmed)
+
+
+def owners_and_repos(repo):
+    """The owner, with each group of a nested one, and the repo name of each remote."""
+    return {part for path in remote_paths(repo) for part in path.split("/")}
 
 
 def allowed_names(repo):
@@ -548,6 +550,9 @@ def allowed_names(repo):
     allowed = {*ALLOWED_NAMES, os.path.basename(config_folder())}
     if os.path.realpath(repo.main) == config_folder():  # a run on the config repo
         allowed.update(owners_and_repos(repo))
+        for path in remote_paths(repo):  # the public URL of the repo holds its owner (spec 11.10)
+            if "/" in path:
+                allowed.update((path, f"github.com/{path}", f"https://github.com/{path}"))
         allowed.update(tracked_files(repo.main) or ())
     return allowed
 
