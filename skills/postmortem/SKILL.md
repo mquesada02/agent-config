@@ -27,7 +27,9 @@ Run each command in this form, with one command per Bash call. `<skill>` is the 
 python3 -I <skill>/scripts/postmortem.py <command> --repo <repo> ...
 ```
 
-Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, the reason is on stderr, and nothing was written (one exception is in [report.md](report.md), "Apply"). After a refusal that no step of this skill handles, show the reason to the owner and stop.
+Each command prints one JSON object. Exit code 0: it ran. Exit code 2: it refused, the reason is on stderr, and nothing was written. After a refusal that no step of this skill handles, show the reason to the owner and stop.
+
+One exception, after two faults of the file system: a file can stay changed. The reason then names each such file and the copy of its old content. Put the old content back, and remove a new file that it names, before the next call.
 
 Keep your own files (answers, the problems file, notes, texts) in a work folder in the scratchpad of this session.
 
@@ -46,7 +48,7 @@ Do the steps in this order.
 1. **Start date.** When `marker` is null, this is the first run. Ask the owner for the start date, in the form YYYY-MM-DD, before you run `collect`. Pass it as `--since`. With a marker, pass no `--since`.
 2. **Collect.** Make a new, empty folder in the scratchpad of this session, and run `collect --out <folder>`. Each later `collect` gets a new folder, because `collect` refuses a folder that is not empty.
 3. **Worktree parents.** The output lists the sessions that it did not attribute, under `unattributed`, with one entry per parent folder. Ask the owner only about the entries with `question` true: does this parent folder hold worktrees of this repo? Name the folder and its count of sessions, with at most 4 questions per set. Name no other session outside the repo. When the owner says yes for one or more folders, run `collect` again with a new `--out` folder and one `--worktree-parent <folder>` for each of them. A "no" is not stored, so a new session there brings the question again.
-4. **Readers.** Follow [readers.md](readers.md). With no batch, there are no readers.
+4. **Readers.** Follow [readers.md](readers.md). With no event batch there is no first reader, but still run `texts` and the text readers.
 5. **Problems file.** Merge the problems and search the issues. See [report.md](report.md), "Problems file" and "Issue search".
 6. **Propose.** Run `propose --out <folder> --problems <file>`. Always run it, also when there is no session, no event or no problem. The problems file is then an empty list, and the marker moves. When it refuses, see [report.md](report.md), "Refusals of propose".
 7. **Ask.** Tell the owner the path of the report. Run `status` and ask the owner each proposal of `pending.open`. See [report.md](report.md), "Ask".

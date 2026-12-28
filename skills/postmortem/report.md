@@ -3,8 +3,8 @@
 ## Names
 
 - **Config folder:** `CLAUDE_CONFIG_DIR`, else `~/.claude`.
-- **Config repo:** the config folder, when it is the main checkout of a git repo whose `origin` is on GitHub. Its issue tracker is that GitHub repo. With no such repo, there is no config repo.
-- **Product repo:** the repo of this run, when it is not the config repo. It has a tracker when its `docs/agents/issue-tracker.md` names one.
+- **Config repo:** the config folder, when it is the main checkout of a git repo whose `origin` is on GitHub. Its issue tracker is that GitHub repo. With no such repo, there is no config repo, and a change to a file of the config folder is `list`.
+- **Product repo:** the repo of this run, when its main checkout is not the config folder. It has a tracker when its `docs/agents/issue-tracker.md` names one.
 - **Memory folder:** `<config folder>/projects/<name>/memory/`, where `<name>` is the path of the main checkout with each character that is no letter and no digit replaced by `-`.
 
 ## Problems file
@@ -32,7 +32,7 @@ The form of `text` follows from the first line of this table that fits:
 | Every other target | `list` | a string: the change in plain words |
 
 - **Memory edits.** `old` is the exact text that the file holds now, and `new` is the text in its place. An empty `old` is an addition at the end of the file, and a file that does not exist is created. An empty `new` removes. For an addition at another place, `old` is the line before it and `new` holds that line and the addition. When the change needs it, add the edit of the index line in `MEMORY.md`.
-- **Comment.** A comment names only new cases. `status` shows in `dead_targets` and `statements` what each earlier proposal holds. Leave a dead target or a statement of the same text out of the comment when that proposal is rejected, is not applied yet, has the result `listed`, or has an issue that is open or unknown. In every other case it came back, and it is a new case. Two statements are the same when one quote contains the other.
+- **Comment.** A comment names only new cases. `status` shows in `dead_targets` and `statements` what each earlier proposal holds. Leave a dead target or a statement of the same text out of the comment when that proposal is rejected, is not applied yet, has the result `listed`, or has an issue that is open or unknown. In every other case it came back, and it is a new case. Two statements are the same when one quote contains the other after white space is reduced to one space.
 - **New issue after a closed one.** When the match or an earlier issue is closed, the body links that issue.
 - **Ignored file.** When the change makes a new file in the config repo that its `.gitignore` ignores (`git -C <config folder> check-ignore <path>`), the text says that the change also needs a line there.
 
@@ -81,7 +81,7 @@ Add these flags only when they fit:
 - `--target <path>` only when the note asks for another target.
 - `--issue <url>` when the note names another issue, or when the action becomes `comment` and the proposal has no issue link.
 
-`replace` refuses a private name and an action that does not fit the target: fix the text or the flags, and run it again. After `replace`, the proposal is open again.
+When `replace` refuses, fix the text or the flags as the reason says, and run it again. A private name, a closed issue that the body does not link and a `#<n>` of another issue are handled as in "Refusals of propose", with `replace` in place of `propose`. An edit must stay inside the memory folder, the text must have the form of its action, and the action must fit the target. After `replace`, the proposal is open again.
 
 ## Apply
 
@@ -107,9 +107,9 @@ Do these checks in this order, in the tracker of the target (for a config text t
 2. **Duplicate?** Search the open and closed issues. When an open issue matches and is not the issue link of the proposal, write nothing and run `result --id <id> --result listed --link <its url>`. Do not propose a comment on it: the report has the link, and the next case is proposed there.
 3. **Search failed?** When one of these searches fails, write nothing, and run `result --id <id> --result failed`, so the next call tries again.
 
-Then write:
+Then write. Never type a title or a text into a command: the shell would expand it, and the sent text would differ from the stored one.
 
-- **Config repo:** follow section 16 of the global `CLAUDE.md`. A new issue: `gh issue create -R <owner>/<repo> --title "<title>" --label needs-triage --label <bug or enhancement> --body-file <body file>`. A comment: `gh issue comment <issue url> --body-file <file>`. Use `bug` when the current behavior is wrong, else `enhancement`.
+- **Config repo:** follow section 16 of the global `CLAUDE.md`. A new issue: `gh issue create -R <owner>/<repo> --title "$(head -n 1 <file>)" --label needs-triage --label <bug or enhancement> --body-file <body file>`. A comment: `gh issue comment <issue url> --body-file <file>`. Use `bug` when the current behavior is wrong, else `enhancement`.
 - **Product repo:** create the issue or the comment as its `docs/agents/issue-tracker.md` says.
 
 Store what happened: `result --id <id> --result applied --link <url>`, or `result --id <id> --result failed` when the write fails.
