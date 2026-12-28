@@ -20,7 +20,8 @@ The stored state is `<config>/projects/<main checkout>/postmortem/state.json` (s
     marker            an ISO time, or null before the first finished run
     worktree_parents  folders
     sessions          {session id: {"from": ISO time, "skipped": true for a skipped session}}
-    proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null)
+    proposals         the proposals of all runs, each with the keys of PROPOSAL_FIELDS (a missing key is null); `apply` adds
+                      `changed` (the numbers of the changed edits) and `reason`
     pending           null, or {"run": id, "sessions": {...}, "marker": ISO time}
     private_names     {run id: the private names of the run}
     rewrite_checks    {proposal id: the kind of its target and the closed issue of `propose`, which `replace` checks again}
