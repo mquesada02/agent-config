@@ -211,19 +211,78 @@ def read_state(path):
     return state
 
 
-def write_file(path, content, mode=None):
-    """Writes a temporary file in the folder of `path` and then replaces `path` with it (spec 5.5). The file is private, else it has
-    the permissions `mode`."""
+def temporary_file(path, content, mode=None):
+    """A new file in the folder of `path` that holds `content`. It is private, else it has the permissions `mode`."""
     descriptor, temporary = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".new-")
     try:
         with open(descriptor, "w", encoding="utf-8", errors="replace", newline="") as handle:
             handle.write(content)
         if mode is not None:
             os.chmod(temporary, mode)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+    return temporary
+
+
+def write_file(path, content):
+    """Writes a temporary file in the folder of `path` and then replaces `path` with it (spec 5.5)."""
+    temporary = temporary_file(path, content)
+    try:
         os.replace(temporary, path)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
+
+
+def missing_folders(folder):
+    """The folders that do not exist on the way to `folder`, the deepest first."""
+    found = []
+    while absent(folder):
+        found.append(folder)
+        folder = os.path.dirname(folder)
+    return found
+
+
+@contextlib.contextmanager
+def all_or_none(writes):
+    """Writes the files of `writes` ({path: (content, old content, None for a new file)}). When a write or the block raises, each
+    file is as before. Each new and each old content is written first, so a file is put back with a rename, which needs no space
+    on the disk. So a retry never finds a part of the edits."""
+    made, temporaries, staged, replaced = [], [], [], []
+    try:
+        try:
+            for path, (content, old) in writes.items():
+                folder = os.path.dirname(path)
+                made[:0] = missing_folders(folder)
+                os.makedirs(folder, exist_ok=True)
+                mode = new_file_mode() if old is None else stat.S_IMODE(os.stat(path).st_mode)
+                temporaries.append(temporary_file(path, content, mode))
+                back = None
+                if old is not None:
+                    back = temporary_file(path, old, mode)
+                    temporaries.append(back)
+                staged.append((path, temporaries[-1 if back is None else -2], back))
+            for path, new, back in staged:
+                os.replace(new, path)
+                replaced.append((path, back))
+            yield
+        except BaseException:
+            for path, back in replaced:
+                if back is None:
+                    os.unlink(path)
+                else:
+                    os.replace(back, path)
+            raise
+        finally:
+            for temporary in temporaries:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temporary)
+    except BaseException:
+        for folder in made:
+            with contextlib.suppress(OSError):
+                os.rmdir(folder)
+        raise
 
 
 def move_marker(state):
@@ -820,11 +879,9 @@ def store(path, state, report_path, text):
     """Writes the report, when there is one, and then the state file, or neither."""
     folder = os.path.dirname(path)
     content = json.dumps(state)
-    made, missing = [], folder
+    made = []
     try:
-        while absent(missing):
-            made.append(missing)  # the deepest first
-            missing = os.path.dirname(missing)
+        made = missing_folders(folder)
         os.makedirs(folder, exist_ok=True)
         os.chmod(folder, 0o700)  # spec 5.1: also a folder that is there already
         before = None
@@ -975,31 +1032,24 @@ def new_file_mode():
     return 0o666 & ~mask
 
 
-def apply_edits(edits, targets):
-    """(result, changed edits, reason) of the memory edits of one proposal (spec 10.1 and 10.6)."""
-    outside = [edit["file"] for edit in edits if not targets.in_memory(edit["file"])]
-    if outside:
-        return "listed", [], f"the edit is not inside the memory/ folder: {', '.join(outside)}"
-    changed = []
-    try:
-        changed, writes = planned(edits)
-        for path, (content, there) in writes.items():
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            write_file(path, content, stat.S_IMODE(os.stat(path).st_mode) if there else new_file_mode())
-    except (OSError, ValueError) as problem:
-        return "failed", changed, str(problem)
-    return ("listed" if changed else "applied"), changed, None
-
-
 def command_apply(args):
     repo, path, state, proposal = proposal_to_apply(args, True)
-    report_of(path, state, proposal.get("run"))  # a report that cannot be read refuses before any memory file is written
     targets = Targets(repo.main, repo.worktrees, state["worktree_parents"], os.path.join(repo.project_folder(), "memory"),
                       config_folder(), None, tracked_files)
-    outcome, changed, reason = apply_edits(proposal["text"], targets)
-    proposal.update(result=outcome, changed=changed, reason=reason)
-    written = save(path, state, proposal)
-    return {"id": args.id, "result": outcome, "changed": changed, "reason": reason, "report": written}
+
+    def stored(outcome, changed, reason):
+        proposal.update(result=outcome, changed=changed, reason=reason)
+        return {"id": args.id, "result": outcome, "changed": changed, "reason": reason, "report": save(path, state, proposal)}
+
+    outside = [edit["file"] for edit in proposal["text"] if not targets.in_memory(edit["file"])]
+    if outside:
+        return stored("listed", [], f"the edit is not inside the memory/ folder: {', '.join(outside)}")
+    try:
+        changed, writes = planned(proposal["text"])
+        with all_or_none(writes):  # a state or a report that cannot be written leaves the memory files as they were (spec 2)
+            return stored("listed" if changed else "applied", changed, None)
+    except (OSError, ValueError) as problem:  # `save` raises a Refusal, so this is a file of the memory folder
+        return stored("failed", [], str(problem))  # a later call tries each edit again
 
 
 def command_result(args):

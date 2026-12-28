@@ -61,7 +61,7 @@ def edited(content, old, new):
 
 
 def planned(edits):
-    """(the numbers of the changed edits, {resolved file: (content, the file is there)} for each file to write). Each edit gets its state before
+    """(the numbers of the changed edits, {resolved file: (content, old content, None for a new file)} for each file to write). Each edit gets its state before
     any write, on the content that the edits before it leave, so two edits of one text do not write twice. Raises OSError or
     ValueError for a file that cannot be read."""
     contents, found, changed = {}, {}, []
@@ -79,5 +79,5 @@ def planned(edits):
             changed.append(number)
         elif state == "write":
             contents[path] = edited(contents[path], edit["old"], edit["new"])
-    writes = {path: (content, found[path] is not None) for path, content in contents.items() if content != (found[path] or "")}
+    writes = {path: (content, found[path]) for path, content in contents.items() if content != (found[path] or "")}
     return changed, writes

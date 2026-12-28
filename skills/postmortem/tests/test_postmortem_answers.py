@@ -50,6 +50,20 @@ class AnswerCase(ProposeCase):
         self.assertIn(reason, done.stderr)
         self.assertEqual(self.snapshot(), before)
 
+    def limited(self, size, name, *arguments):
+        """The command, when it cannot write a file larger than `size` bytes."""
+        def limit():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+        return subprocess.run([sys.executable, "-I", SCRIPT, name, "--repo", self.main, *arguments], env=self.env,
+                              capture_output=True, text=True, preexec_fn=limit, timeout=120)
+
+    def large_state(self):
+        """Makes the state much larger than the report and returns a size that the report fits and the state does not."""
+        state = self.stored()
+        state["private_names"]["r0"] = ["x" * 20000]
+        self.state(json.dumps(state))
+        return len(self.report_text().encode()) + 2000
+
     def note_file(self, content):
         return self.write(os.path.join(self.root, "note.txt"), content)
 
@@ -198,17 +212,9 @@ class AnswerTest(AnswerCase):
 
     def test_a_state_that_cannot_be_written_keeps_the_report(self):
         first, _ = self.two()
-        state = self.stored()
-        state["private_names"]["r0"] = ["x" * 20000]  # the state is much larger than the report
-        self.state(json.dumps(state))
-        size = len(self.report_text().encode()) + 2000
-
-        def limit():
-            resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))  # the report fits, the state does not
-
+        size = self.large_state()
         before = self.snapshot()
-        done = subprocess.run([sys.executable, "-I", SCRIPT, "answer", "--repo", self.main, "--id", first, "--answer", "accept"],
-                              env=self.env, capture_output=True, text=True, preexec_fn=limit, timeout=120)
+        done = self.limited(size, "answer", "--id", first, "--answer", "accept")
         self.assertEqual(done.returncode, 2, done.stdout)
         self.assertIn("cannot be written", done.stderr)
         self.assertEqual(self.snapshot(), before)
@@ -546,6 +552,7 @@ class ApplyTest(AnswerCase):
         self.addCleanup(os.chmod, folder, 0o700)
         output = self.apply(identifier)
         self.assertEqual(output["result"], "failed")
+        self.assertEqual(self.content(self.note), "first line\n")  # all files or none
         self.assertIn("reason:", self.proposal_part())
         self.assertEqual([item["id"] for item in self.command("status")["to_apply"]], [identifier])
         os.chmod(folder, 0o700)
@@ -553,6 +560,43 @@ class ApplyTest(AnswerCase):
         self.assertEqual(self.content(self.note), "first line\nb\n")
         self.assertEqual(self.content(other), "x\ny\n")
         self.assertNotIn("reason:", self.proposal_part())
+
+    def test_a_retry_of_edits_that_build_on_each_other(self):
+        folder = os.path.join(self.memory, "locked")
+        os.makedirs(folder)
+        other = self.write(os.path.join(folder, "other.md"), "x\n")
+        identifier = self.accepted([self.add("first line\nA", old="first line"), self.add("first line\nB", old="first line"),
+                                    self.add("C", old="A"), self.add("y", file=other)])
+        os.chmod(folder, 0o500)
+        self.addCleanup(os.chmod, folder, 0o700)
+        self.assertEqual(self.apply(identifier)["result"], "failed")
+        os.chmod(folder, 0o700)
+        output = self.apply(identifier)
+        self.assertEqual((output["result"], output["changed"]), ("applied", []))
+        self.assertEqual(self.content(self.note), "first line\nB\nC\n")
+
+    def test_a_rename_that_fails_puts_back_the_files_before_it(self):
+        first = os.path.join(self.memory, "made")
+        identifier = self.accepted([self.add("b"), self.add("c", file=first),
+                                    self.add("d", file=os.path.join(first, "below.md"))])
+        before = self.snapshot()
+        self.assertEqual(self.apply(identifier)["result"], "failed")
+        after = self.snapshot()
+        self.assertEqual({path: value for path, value in after.items() if path.startswith(self.memory)},
+                         {path: value for path, value in before.items() if path.startswith(self.memory)})
+
+    def test_a_state_that_cannot_be_written_keeps_the_memory_files(self):
+        new = os.path.join(self.memory, "new", "fact.md")
+        deeper = os.path.join(self.memory, "new", "sub", "other.md")
+        identifier = self.accepted([self.add("b"), self.add("c", file=new), self.add("d", file=deeper)])
+        size = self.large_state()
+        os.chmod(self.note, 0o640)
+        before = self.snapshot()
+        done = self.limited(size, "apply", "--id", identifier)
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn("cannot be written", done.stderr)
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(stat.S_IMODE(os.stat(self.note).st_mode), 0o640)
 
     def test_a_file_that_cannot_be_read_fails(self):
         identifier = self.accepted([self.add("b")])
