@@ -60,6 +60,15 @@ def edited(content, old, new):
     return content + before + new + ("" if new.endswith("\n") else "\n")
 
 
+def old_content(path):
+    """The content of the file that a write replaces, or None when there is none."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
+
+
 def planned(edits):
     """(the numbers of the changed edits, {resolved file: (content, old content, None for a new file)} for each file to write). Each edit gets its state before
     any write, on the content that the edits before it leave, so two edits of one text do not write twice. Raises OSError or
@@ -68,11 +77,7 @@ def planned(edits):
     for number, edit in enumerate(edits, 1):
         path = os.path.realpath(edit["file"])
         if path not in contents:
-            try:
-                with open(path, encoding="utf-8", newline="") as handle:
-                    found[path] = handle.read()
-            except FileNotFoundError:
-                found[path] = None
+            found[path] = old_content(path)
             contents[path] = found[path] or ""
         state = state_of(contents[path], edit["old"], edit["new"])
         if state == "changed":

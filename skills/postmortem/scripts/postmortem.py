@@ -43,7 +43,7 @@ import tempfile
 
 sys.dont_write_bytecode = True  # an import must not write a cache file into the config repo
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from postmortem_apply import file_form, fits, from_file_form, planned  # noqa: E402
+from postmortem_apply import file_form, fits, from_file_form, old_content, planned  # noqa: E402
 from postmortem_check import check_answer, read_answer, read_problems  # noqa: E402
 from postmortem_events import AUDIT, Refusal, find_events, iso, parse_time, within  # noqa: E402
 from postmortem_propose import (Targets, add_cases, check_sent, checked_text, finished_before, judge, marker_of,  # noqa: E402
@@ -170,6 +170,12 @@ def tracked_files(repo):
     return None if listing is None else [name for name in listing.split("\0") if name]
 
 
+def targets_of(repo, parents, config=None):
+    """The `Targets` of a run on `repo` with the worktree parents `parents`."""
+    return Targets(repo.main, repo.worktrees, parents, os.path.join(repo.project_folder(), "memory"), config_folder(), config,
+                   tracked_files)
+
+
 # ---- the stored state ----
 
 def _need(condition, what):
@@ -264,12 +270,13 @@ def all_or_none(writes, private=False):
                     mode = stat.S_IMODE(os.stat(path).st_mode)
                 else:
                     mode = None if private else new_file_mode()
-                temporaries.append(temporary_file(path, content, mode))
+                new = temporary_file(path, content, mode)
+                temporaries.append(new)
                 back = None
                 if old is not None:
                     back = temporary_file(path, old, mode)
                     temporaries.append(back)
-                staged.append((path, temporaries[-1 if back is None else -2], back))
+                staged.append((path, new, back))
             for path, new, back in staged:
                 os.replace(new, path)
                 replaced.append((path, back))
@@ -869,7 +876,7 @@ def command_propose(args):
     texts = read_texts(args.out)
     shown = read_files(args.out, [*run["batches"], *texts["files"]])
     config = config_repo()
-    targets = Targets(repo.main, repo.worktrees, run["worktree_parents"], os.path.join(repo.project_folder(), "memory"), config_folder(), config, tracked_files)
+    targets = targets_of(repo, run["worktree_parents"], config)
     identifier = run_id(state)
     entries, proposals, added, unreadable = judge(problems, run, shown, state["proposals"], targets,
                                       (Repo(config).pair if config else None, repo.pair), allowed_names(repo), identifier)
@@ -891,15 +898,6 @@ def command_propose(args):
     written = os.path.join(os.path.dirname(path), f"{report_date(run)}-{identifier}.md")
     store(path, state, written, text)
     return {"run": identifier, "report": written, "proposals": [item["id"] for item in proposals], "pending": bool(proposals)}
-
-
-def old_content(path):
-    """The content of the file that a write replaces, or None when there is none."""
-    try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except FileNotFoundError:
-        return None
 
 
 def store(path, state, report_path, text):
@@ -1011,8 +1009,7 @@ def command_replace(args):
     if action == "comment" and not issue:
         raise Refusal(f"{place} has no issue link, so the action comment needs --issue")
     config = config_repo()
-    targets = Targets(repo.main, repo.worktrees, state["worktree_parents"], os.path.join(repo.project_folder(), "memory"),
-                      config_folder(), config, tracked_files)
+    targets = targets_of(repo, state["worktree_parents"], config)
     # The stored kind of a target that stays: a new file that was made since would now be of no repo.
     checks = state["rewrite_checks"].get(args.id, {})
     kind = None if args.target else checks.get("target_kind")
@@ -1062,8 +1059,7 @@ def new_file_mode():
 
 def command_apply(args):
     repo, path, state, proposal = proposal_to_apply(args, True)
-    targets = Targets(repo.main, repo.worktrees, state["worktree_parents"], os.path.join(repo.project_folder(), "memory"),
-                      config_folder(), None, tracked_files)
+    targets = targets_of(repo, state["worktree_parents"])
 
     def stored(outcome, changed, reason):
         proposal.update(result=outcome, changed=changed, reason=reason)
