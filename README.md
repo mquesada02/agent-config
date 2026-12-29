@@ -54,7 +54,9 @@ The `.gitignore` file ignores everything and then allows these files:
 | `skills/testing/*.md` | The `testing` skill: the router (`SKILL.md`) and its Markdown modules |
 | `skills/testing/scripts/*` | The `testing` skill scripts (Python 3.11 or newer, for `tomllib`) |
 | `skills/testing/tests/*` | The `testing` skill unit tests. The declared test command runs them |
-| `skills/postmortem/scripts/*` | The `postmortem` skill script: `status` prints the stored state of the postmortems of a repo, and `collect` finds the sessions of the repo since the last postmortem and writes the run data. It changes no stored state |
+| `skills/postmortem/*.md` | The `postmortem` skill, which only the owner starts with `/postmortem`: the steps (`SKILL.md`), the reader subagents (`readers.md`), and the report, the questions and the targets (`report.md`) |
+| `skills/postmortem/evals/**` | The `postmortem` skill eval cases, their synthetic data and the run procedure. The evals run by hand, outside the test command |
+| `skills/postmortem/scripts/*` | The `postmortem` skill script: `status` prints the stored state of the postmortems of a repo, and `collect` finds the sessions of the repo since the last postmortem, finds their denied calls, repeated failed commands, stopped workers, inputs of the owner, failed audits, review caps, failed and repeated test runs and discarded work (closed pull requests included), scans the texts of the repo for dead paths, links and commands, and writes the run data, the list of the texts in scope and masked event batches; `texts` writes the batches of the used and contradicted texts, and `check` accepts or refuses the answer of a reader. `propose` turns the merged problems of the readers into proposals: it counts the new cases and the minutes, applies the limits, refuses an edit outside the `memory/` folder and a private name in a text for the config repo, writes the report and stores the pending run, or moves the marker when the run has no proposal. `answer` stores the answer of the owner and moves the marker with the last one, `replace` stores the new text of a proposal to rewrite, with the same checks, `text` writes the text of a proposal to a file, `apply` makes the edits of an accepted memory change, and `result` stores what happened to another accepted proposal. `answer`, `replace`, `apply` and `result` update the report. The stored state is changed by `propose`, `answer`, `replace`, `apply` and `result`, and the edits of a memory change are made by `apply`. `text` writes whatever file `--to` names, with no check of that path, so it can also overwrite a memory file or the state file. The dead-link scan needs the Python package `markdown-it-py` (version 3, imported as `markdown_it`) |
 | `skills/postmortem/tests/*` | The `postmortem` skill unit tests. The declared test command runs them |
 | `README.md`, `LICENSE`, `THIRD_PARTY_NOTICES.md` | This file and the license texts |
 
@@ -80,6 +82,8 @@ other hook scripts, and `skills/synced/` (skills that claude.ai syncs).
    - Python (`python3`). The runtime scripts in `hooks/` (the hooks and their
      commands, not the tests) need 3.11 or newer. The tests
      (`python3 scripts/run-tests.py`) need 3.11 or newer too.
+   - The Python package `markdown-it-py` (version 3), for the dead-link scan of
+     the `postmortem` skill and its tests.
    - bash 4.4 or newer, git 2.32 or newer, `tar`, `grep`, `awk` and GNU coreutils
      (for `sort -V`). The hooks and the update script use them.
 4. Start Claude Code and run `/plugin` to install any plugin from

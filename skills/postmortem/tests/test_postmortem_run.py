@@ -39,7 +39,7 @@ class RefusalTest(PostmortemCase):
         out = self.folder("empty")
         result = self.script("collect", "--repo", self.main, "--out", out, "--since", date_ago(2))
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(os.listdir(out), ["run.json"])
+        self.assertEqual(sorted(os.listdir(out)), ["run.json", "texts-in-scope.txt"])
 
     def test_the_run_data_is_private(self):
         out = self.out_folder()
@@ -244,7 +244,9 @@ class ExportTest(PostmortemCase):
     def test_a_repo_with_a_remote_outside_github_is_not_a_repo_with_no_remote(self):
         self.git(self.main, "remote", "set-url", "origin", "https://git.invalid/acme-org/widget-app.git")
         self.session("one", [row(self.main, branch="feat/a")])
-        self.assertNotIn("pull requests", self.sources(self.collect()))
+        data = self.collect()
+        self.assertEqual([item["reason"] for item in data["unavailable"] if item["source"] == "pull requests"],
+                         ["the repo is not on GitHub"])
 
     def test_the_branches_are_private_when_the_export_fails(self):
         folder = os.path.join(self.tmp, "claude-workflow-audit")

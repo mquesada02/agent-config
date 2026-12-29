@@ -177,13 +177,20 @@ class CommandVariantTest(VariantCase):
         self.assertEqual(self.output["read"], ["one"])
         self.assertEqual(data["worktrees"], [self.main, self.linked])
 
-    def test_the_script_imports_the_standard_library_only(self):
-        with open(SCRIPT) as handle:
-            tree = ast.parse(handle.read())
-        names = [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
-        names += [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    def test_the_script_imports_one_package_besides_the_standard_library(self):
+        # The other files of the script, the one set of masking rules (spec 7.3) and the one reader of Bash commands.
+        modules = ("apply", "check", "events", "links", "propose", "report", "reviews", "texts")
+        own = {f"postmortem_{name}" for name in modules} | {"redact_rules", "bash_reader"}
+        names = []
+        others = (os.path.join(os.path.dirname(SCRIPT), f"postmortem_{name}.py") for name in modules)
+        for path in (SCRIPT, *others):
+            with open(path) as handle:
+                tree = ast.parse(handle.read())
+            names += [alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names]
+            names += [node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
         self.assertTrue(names)
-        self.assertEqual([name for name in names if name.split(".")[0] not in sys.stdlib_module_names], [])
+        # spec 1.3: the one package is `markdown_it`, and only the dead-link scan uses it
+        self.assertEqual(sorted({name.split(".")[0] for name in names} - sys.stdlib_module_names - own), ["markdown_it"])
 
     def test_the_test_runner_and_the_readme_name_the_new_folders(self):
         with open(os.path.join(ROOT, "scripts", "run-tests.py")) as handle:
@@ -225,7 +232,8 @@ class PrivateNameVariantTest(VariantCase):
     def test_a_repo_with_only_a_remote_of_another_name_has_a_remote(self):
         self.git(self.main, "remote", "rename", "origin", "upstream")
         self.session("one", [row(self.main, branch="feat/a")])
-        self.assertNotIn("pull requests", [entry["source"] for entry in self.collect()["unavailable"]])
+        reasons = [entry["reason"] for entry in self.collect()["unavailable"] if entry["source"] == "pull requests"]
+        self.assertNotIn("the repo has no remote", reasons)
 
     def test_a_file_url_gives_the_repo_name_and_no_folder_of_its_path(self):
         for url in ("file:///srv-hosted/group-folder/repo-name.git", "file://localhost/srv-hosted/group-folder/repo-name"):
@@ -259,8 +267,10 @@ class ExportAnswerVariantTest(VariantCase):
 
     def collect_with(self, answer, code=0, stub=None):
         script = os.path.join(self.root, "copy", "skills", "postmortem", "scripts", "postmortem.py")
-        os.makedirs(os.path.dirname(script), exist_ok=True)
-        shutil.copy(SCRIPT, script)
+        shutil.copytree(os.path.dirname(SCRIPT), os.path.dirname(script), dirs_exist_ok=True)
+        for rules, content in (("redact-secrets/redact_rules.py", "def redact(text):\n    return text\n"),
+                               ("bash-reader/bash_reader.py", "")):  # the sessions of these tests run no command
+            self.write(os.path.join(self.root, "copy", "hooks", *rules.split("/")), content)
         self.write(os.path.join(self.root, "copy", "hooks", "workflow-audit", "audit"),
                    stub or f"import sys\nprint({answer!r})\nsys.exit({code})\n")
         out = self.out_folder()
