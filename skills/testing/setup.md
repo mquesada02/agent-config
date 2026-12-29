@@ -208,7 +208,7 @@ State what was written: the path, and "new file", or the number of changed value
 
 1. Take the groups that count. For the pattern of the language or of a present kind: the groups of the language without an added kind. A group of an added kind, such as a `contract` group, never counts there, also when its command selects those files. For the pattern of an added kind: the groups of the same kind, and the groups with no `kind`. So a group of a present kind does not count for a pattern of an added kind.
 2. When a group that counts is unreadable (for example its command is `make integration`), write no line for this pattern, because that group might select the file.
-3. A command with no selector selects what the config of its runner collects. Read that config before you decide.
+3. A command with no selector selects what its runner collects, by its default file patterns and its config. Read that config before you decide. A k6 command with no script is different: it selects each file at the recorded `load` pattern, else at the default path ([large.md](large.md), "k6").
 4. When no group that counts selects a file at the pattern, write the line `No group selects <pattern>.` Write it also when no group counts at all.
 
 ## File layout
