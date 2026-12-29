@@ -428,7 +428,12 @@ class FileNameTextTest(unittest.TestCase):
         text = read(SETUP_MD)
         self.assertIn("Ask six questions", text)
         self.assertIn("6. **File names.**", text)
-        self.assertIn("`No group selects <pattern>.`", text)
+        report = "\n".join(section(text, "## Step 7: Report"))
+        self.assertIn("one result line for each recorded pattern", report)
+        for line in ("`<pattern> is selected by group <name>.`", "`No group selects <pattern>.`",
+                     "`Check unconfirmed for <pattern>: group <name> is unreadable.`"):
+            with self.subTest(line):
+                self.assertIn(line, report)
 
 
 WRITE_MARKERS = ("Scope", "Intake", "General", "Entries", "Write")

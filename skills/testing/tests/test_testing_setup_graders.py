@@ -336,6 +336,18 @@ class FileNameCaseTest(unittest.TestCase):
         self.assertTrue(matches(case, "no-warning-for-the-language-pattern",
                                 "No group selects `tests/<subdir>/<stem>.test.<ext>`."))
 
+    def test_only_a_real_warning_line_fails_the_kind_config_case(self):
+        case = "setup-pattern-kind-config-reply"
+        for right in ("`e2e/<stem>.flow.<ext>` is selected by group e2e.",
+                      "The `e2e` group counts, so no `No group selects` line is needed.",
+                      "So the `No group selects <pattern>.` check needs no line."):
+            with self.subTest(right):
+                self.assertFalse(matches(case, "no-warning", right))
+        for wrong in ("No group selects e2e/<stem>.flow.<ext>.",
+                      "Written.\n- **No group selects `e2e/<stem>.flow.<ext>`:** read the config."):
+            with self.subTest(wrong):
+                self.assertTrue(matches(case, "no-warning", wrong))
+
 
 if __name__ == "__main__":
     unittest.main()

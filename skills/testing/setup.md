@@ -198,11 +198,17 @@ State what was written: the path, and "new file", or the number of changed value
 - each key that was skipped;
 - each key that is not handled;
 - each unknown id;
-- for each recorded pattern that no group that counts for it selects, the line `No group selects <pattern>.` Not every recorded group counts: a group of an added kind, such as a `contract` group, never counts for the pattern of the language or of a present kind, also when its command selects those files. Do this check for each recorded pattern before you write the report. Read "Size and group of a test case" and "Groups and the present rules" in [general.md](general.md) first.
+- one result line for each recorded pattern, so that no check is left out without a trace. The line is one of these:
+  - `<pattern> is selected by group <name>.`
+  - `No group selects <pattern>.`
+  - `Check unconfirmed for <pattern>: group <name> is unreadable.`
+
+  Not every recorded group counts: a group of an added kind, such as a `contract` group, never counts for the pattern of the language or of a present kind, also when its command selects those files. Do this check for each recorded pattern before you write the report. Read "Size and group of a test case" and "Groups and the present rules" in [general.md](general.md) first.
   1. Take the groups that count. For the pattern of the language or of a present kind: the groups of the language without an added kind. For the pattern of an added kind: the groups of the same kind, and the groups with no `kind`. So a group of a present kind does not count for a pattern of an added kind.
-  2. When a group that counts is unreadable (for example its command is `make integration`), write no line for this pattern, because that group might select the file.
-  3. A command with no selector selects what its runner collects, by its default file patterns and its config. Read that config before you decide, and write no line before you have read it. A k6 command with no script is different: it selects each file at the recorded `load` pattern, else at the default path ([large.md](large.md), "k6").
-  4. When no group that counts selects a file at the pattern, write the line. Write it also when no group counts at all. For example, the only recorded group is a `contract` group: no group counts for the pattern of the language, so write the line for that pattern.
+  2. A command with no selector selects what its runner collects, by its default file patterns and its config. Read that config before you decide, and write no result line before you have read it. A k6 command with no script is different: it selects each file at the recorded `load` pattern, else at the default path ([large.md](large.md), "k6").
+  3. When a group that counts selects a file at the pattern, write the "is selected by" line.
+  4. When no group that counts is known to select it, and a group that counts is unreadable (for example its command is `make integration`), write the "Check unconfirmed" line, because that group might select the file.
+  5. In each other case, write the "No group selects" line. Write it also when no group counts at all. For example, the only recorded group is a `contract` group: no group counts for the pattern of the language, so write "No group selects" for that pattern.
 - each fact that detection could not find (name the language of the expected gap once);
 - for an added language with no test command, the open step: record `commands.<language>.test` by hand;
 - when no language was detected, that no language was detected;
