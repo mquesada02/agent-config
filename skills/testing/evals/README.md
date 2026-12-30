@@ -264,7 +264,7 @@ Each folder holds one case:
 | `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
 | `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`, and warns `No group selects <pattern>.` for the pattern of the language, because the only group has an added kind. |
 
-The `write-propose-*` cases and `write-accept-proposal` use `node --test` or no test run, and need no install. `write-propose-openapi` and `write-propose-migration` write no test: their `expect-write.json` holds the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
+The `write-propose-*` cases and `write-accept-proposal` use `node --test` or no test run, and need no install. In a hand-run of `write-accept-proposal`, the run put the intake script, `ls` and `cat` in one compound command, and the narrow grants deny it. So this case needs the grant `"Bash"` in `--allow-tools`: run it alone with `--case write-accept-proposal`, and add `"Bash"` to the list above. `write-propose-openapi` and `write-propose-migration` write no test: their `expect-write.json` holds the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
 
 The `write-large-*` cases that give no file hold in `expect-write.json` the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
 
