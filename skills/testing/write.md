@@ -1,6 +1,6 @@
 # Write module
 
-`/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract"). The one exception is a `contract` run whose only groups of the kind run Schemathesis or oasdiff ("A tool with no test file"): its report names the files in the title only.
+`/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract"). The one exception is the tool-only `contract` run of "No tool, no group": its report names the files in the title only.
 
 Write creates a test of an added kind (`e2e-browser`, `e2e-service`, `contract` or `load`, [general.md](general.md)) only when the user names the kind. Then "Tests of an added kind" applies to these tests, and it wins over a step below that says something else. A run with no named kind only proposes such a test ("Proposals").
 
@@ -115,7 +115,7 @@ A derived or pattern path belongs to its own product file. When the file already
 
 The kind is the first argument of `/testing write`, or the added kind that the request names. An argument that is both a kind name and an existing path is the kind. With a named kind, write creates tests of that kind only, for the product files in scope. Without a named kind, write creates no test of an added kind.
 
-The user can also accept a row of the latest report in plain words (for example "yes, add the service test"). That names the kind of the row. Run `/testing write <kind> <files>` with the kind and the files of the row, also when the Command cell starts with `/testing setup` or is `none`: then "No tool, no group" gives the reason.
+The user can also accept a row of the latest report in plain words (for example "yes, add the service test"). That names the kind of the row. Run `/testing write <kind> <files>` with the kind and the files of the row (step 1 of the write flow in [SKILL.md](SKILL.md)), also when the Command cell starts with `/testing setup` or is `none`: then "No tool, no group" gives the reason.
 
 ### No tool, no group
 

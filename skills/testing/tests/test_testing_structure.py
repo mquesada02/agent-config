@@ -946,13 +946,23 @@ class LargeWriteTextTest(unittest.TestCase):
                    "When it has a proposal or a `Not written:` line, the report has the title with these files",
                    "the title holds the product files, and each interface file that a `Not written:` line names.",
                    "no product file, no interface file and no test file of this report is named nowhere",
-                   "The one exception is a `contract` run whose only groups of the kind run Schemathesis or oasdiff")
+                   "The one exception is the tool-only `contract` run of \"No tool, no group\"")
         self.holds(SKILL_MD, "the interface files (each file with the role `interface`",
-                   "load for it the entry of the language that \"Interface files\"",
+                   "An interface file can have any `entries` value: load for it the entry of the language that "
+                   "\"Interface files\"",
+                   "in place of the entry of that value.",
+                   "The files of an accepted row are the named files of the run",
                    "also when the run writes no test and only proposes one.",
                    "Write also loads [large.md](large.md) for a proposal",
                    "Write also loads it for a proposal.",
                    "Load it again before you apply a reply to a `testing review` or `testing write` report.")
+
+    def test_the_openapi_proposal_case_has_the_entries_value_general(self):
+        """Edge case R5-B3: the interface file of the case has the `entries` value `general`."""
+        repo = os.path.join(helper.SKILL, "evals", "write-propose-openapi", "repo")
+        done = subprocess.run([sys.executable, helper.SCRIPT, repo, "openapi.yaml"], capture_output=True,
+                              text=True, check=True)
+        self.assertEqual(json.loads(done.stdout)["detected"]["entries"], {"openapi.yaml": "general"})
 
     def test_write_md_holds_each_rule_of_a_group_run(self):
         self.holds(WRITE_MD, "`/testing write contract <files>` creates no file for them.",

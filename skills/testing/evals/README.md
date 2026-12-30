@@ -229,7 +229,7 @@ Each folder holds one case:
 | `write-propose-service` | A change of a database query in a repo with a Testcontainers group: one `e2e-service` row in `## Proposed large tests` and no large test file. |
 | `write-propose-none` | A change of a pure function: no `## Proposed large tests` section. |
 | `write-propose-covered` | An existing `e2e-service` test covers the changed behavior: write reads it and proposes nothing. |
-| `write-propose-openapi` | A change of only an OpenAPI document: a `contract` row and no file. The first detected language is TypeScript and the `contract` group is a Python group, so write loads the Python entry (edge case R5-B3). |
+| `write-propose-openapi` | A change of only an OpenAPI document: a `contract` row and no file. No language root holds the document, so its `entries` value is `general`. The first detected language is TypeScript and the `contract` group is a Python group, so write loads the Python entry (edge case R5-B3). |
 | `write-propose-migration` | A change of only a migration: an `e2e-service` row, the title with the migration and a Result line of zeros. |
 | `write-propose-service-keys` | An `e2e-service` group with service keys and no Testcontainers: the command is `/testing write e2e-service <files>`, and no service starts. |
 | `write-propose-uncovered` | The repo has Artillery for load tests and a speed goal: the command is `none (tool artillery is not covered)`. |

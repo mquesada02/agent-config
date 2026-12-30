@@ -3,7 +3,7 @@
 ```toml
 [[languages]]
 name = "typescript"
-root = "."
+root = "web"
 
 [[languages]]
 name = "python"
