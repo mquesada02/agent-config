@@ -884,6 +884,8 @@ def python_words(command):
 def python_unreadable(command):
     """Whether a pytest or unittest command holds a token that the Python entry does not read."""
     tokens = python_words(command)
+    if tokens is None:  # The command does not parse.
+        return True
     pytest = tokens[:1] == ["pytest"]
     discover = tokens[1:2] == ["discover"]
     flat = flat_tokens(tokens[1 + (discover and not pytest):], PYTEST_FIXED_FLAGS if pytest else ())

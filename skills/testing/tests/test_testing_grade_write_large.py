@@ -337,6 +337,10 @@ class AddedKindGroupTest(WriteGraderCase):
                    product=("src/users.rs",))
 
 
+    def test_a_group_command_that_does_not_parse_is_unreadable(self):
+        groups = [group("script", 'npm run e2e -- "users')]
+        self.check(groups, "script", True)
+
     def test_the_size_cell_is_the_size_of_the_group(self):
         groups = [group("service", "node --test tests/service", kind="contract")]
         self.check(groups, "service", True, kind="contract", size="large")
