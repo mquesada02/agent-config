@@ -168,6 +168,31 @@ class GroupRunTest(WriteGraderCase):
                 oasdiff = group_run("breaking", OASDIFF, result=result)
                 self.assert_fail("run result", self.report(oasdiff, counts=NOT_RUN_COUNTS))
 
+    def test_each_command_form_of_a_tool_is_read_as_that_tool(self):
+        for command in ("st run openapi.yaml", "uvx schemathesis run openapi.yaml",
+                        "docker run schemathesis/schemathesis run openapi.yaml", "npm run fuzz"):
+            with self.subTest(command):
+                run = group_run(command=command, result="not run (remote target)")
+                self.assert_pass(self.report(run, counts=NOT_RUN_COUNTS))
+        image = "docker run tufin/oasdiff breaking a.yaml openapi.yaml"
+        for reason in ("remote target", "no operation tested"):
+            with self.subTest(reason):
+                run = group_run("breaking", image, result=f"not run ({reason})")
+                self.assert_fail("run result", self.report(run, counts=NOT_RUN_COUNTS))
+
+    def test_an_oasdiff_group_run_has_no_service_reason(self):
+        for reason in ("no start command for group breaking", "start failed: port taken",
+                       "service not ready after 60 s"):
+            with self.subTest(reason):
+                run = group_run("breaking", OASDIFF, result=f"not run ({reason})")
+                self.assert_fail("run result", self.report(run, counts=NOT_RUN_COUNTS))
+        run = group_run("breaking", OASDIFF, result="not run (the command cannot start)")
+        self.assert_pass(self.report(run, counts=NOT_RUN_COUNTS))
+
+    def test_the_start_command_reason_names_the_group_of_its_section(self):
+        run = group_run(result="not run (no start command for group breaking)")
+        self.assert_fail("run result", self.report(run, counts=NOT_RUN_COUNTS))
+
     def test_only_a_schemathesis_run_tests_no_operation(self):
         oasdiff = group_run("breaking", OASDIFF, result="not run (no operation tested)")
         self.assert_fail("run result", self.report(oasdiff, counts=NOT_RUN_COUNTS))

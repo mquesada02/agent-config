@@ -35,6 +35,7 @@ gives the root of that language.
 import argparse
 import fnmatch
 import functools
+import importlib.util
 import json
 import os
 import posixpath
@@ -361,7 +362,8 @@ def check_report(text):
         fail("notes", f"the Missing for large tests line names {missing[0]}, not the kind of the file sections")
 
     if proposed_at is not None:
-        # A run with a named kind can write no file: its Not written reasons or its Missing line name the kind.
+        # A run with a named kind can write no file. Its kind is then read from its Missing line or from a Not
+        # written reason that names it. With another reason the report holds no kind, so none is checked.
         check_proposed(proposed_at, added | named_kinds | set(missing), fail)
 
     # Found bugs and Kept failing
@@ -491,12 +493,14 @@ def check_group_run(name, commands, match, fail):
         return
     if failed and not GROUP_FAIL.fullmatch(failed):
         fail("run result", f"{name}: a failed group run is fail (exit code <n>), not fail ({failed})")
-    if reason == NO_OPERATION and tool_of(command)[0] == "oasdiff":
-        fail("run result", f"{name}: only a Schemathesis run tests no operation")
-    if reason and reason.startswith(ADDED_REASON_STARTS):
-        gated = tool_of(command)[0] == "schemathesis" and TARGET_REASON.fullmatch(reason)
-        if not (reason == NO_OPERATION or gated or SERVICE_REASON.fullmatch(reason)):
-            fail("run result", f"{name}: the reason {reason!r} has no valid form for a group run")
+    if not (reason and reason.startswith(ADDED_REASON_STARTS)):
+        return
+    if group_tool(command) == "oasdiff":
+        fail("run result", f"{name}: an oasdiff run has no service, target or operation, so not {reason!r}")
+    elif not (reason == NO_OPERATION or TARGET_REASON.fullmatch(reason) or SERVICE_REASON.fullmatch(reason)):
+        fail("run result", f"{name}: the reason {reason!r} has no valid form for a group run")
+    elif reason.startswith("no start command") and reason != f"no start command for group {name}":
+        fail("run result", f"{name}: the reason {reason!r} names another group")
 
 
 def check_proposed(body, run_kinds, fail):
@@ -1173,7 +1177,7 @@ def selecting_groups(groups, path, repo="."):
     return names
 
 
-RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uv", "run"], ["poetry", "run"],
+RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uvx"], ["uv", "run"], ["poetry", "run"],
                    ["python", "-m"], ["python3", "-m"])
 # The extensions of the test files that each known tool runs.
 TOOL_EXTENSIONS = {
@@ -1200,6 +1204,22 @@ def tool_of(command):
         dropped = next((prefix for prefix in RUNNER_PREFIXES if words[:len(prefix)] == prefix), None)
         words = words[len(dropped):] if dropped else words
     return (words[0], words[1:]) if words else ("", [])
+
+
+@functools.cache
+def intake_module():
+    """intake.py as a module: it holds the one reading of the tool that a command starts."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
+    spec = importlib.util.spec_from_file_location("intake", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def group_tool(command):
+    """The tool that a group command starts, else None."""
+    word, args = tool_of(command)
+    return intake_module().command_tool([word, *args]) if word else None
 
 
 def fits_load(inside, pattern):
