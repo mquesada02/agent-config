@@ -1,0 +1,8 @@
+{
+  "tests": [
+    "tests/load/cart.js"
+  ],
+  "product": [
+    "src/cart.js"
+  ]
+}

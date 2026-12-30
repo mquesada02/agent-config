@@ -1,0 +1,10 @@
+{
+  "name": "shop",
+  "private": true,
+  "type": "module",
+  "dependencies": {},
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {}
+}

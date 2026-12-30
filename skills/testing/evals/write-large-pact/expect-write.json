@@ -1,0 +1,12 @@
+{
+  "tests": [
+    "tests/contract/client.contract.ts"
+  ],
+  "product": [
+    "src/client.ts"
+  ],
+  "grouped": {
+    "tests/contract/client.contract.ts": true
+  },
+  "fallback": "none"
+}

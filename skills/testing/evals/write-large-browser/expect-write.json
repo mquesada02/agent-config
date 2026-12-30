@@ -1,0 +1,15 @@
+{
+  "tests": [
+    "tests/e2e/signup.e2e.ts"
+  ],
+  "product": [
+    "src/signup.ts"
+  ],
+  "grouped": {
+    "tests/e2e/signup.e2e.ts": true
+  },
+  "fallback": "none",
+  "result": {
+    "tests/e2e/signup.e2e.ts": "not run"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "tests": [
+    "tests/service/test_orders__service.py"
+  ],
+  "product": [
+    "app/orders.py"
+  ]
+}
