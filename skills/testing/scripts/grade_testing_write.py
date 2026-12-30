@@ -435,8 +435,6 @@ def check_added(path, rows, commands, word, reason, fail):
         fail("command", f"{path}: the Command line holds the command with no backticks")
     kind = added_kind(rows)
     if kind is None:
-        if any(cells[2] in ADDED_KINDS for cells in rows):
-            fail("tables", f"{path}: the rows of one file have one added kind")
         if reason and reason.startswith(ADDED_REASON_STARTS):
             fail("run result", f"{path}: the reason {reason!r} is only for a test of an added kind")
         return
@@ -456,7 +454,7 @@ def check_added(path, rows, commands, word, reason, fail):
         if "--reporter=list" not in command.split():
             fail("command", f"{path}: a Playwright run holds --reporter=list")
     if kind == "load" and re.search(r"\bk6 run\b", command):
-        scripts = [t for t in (command_tokens(command) or []) if t.endswith((".js", ".ts")) and "=" not in t]
+        scripts = k6_scripts(command_tokens(command) or [])
         if (ran or scripts) and (len(scripts) != 1 or not (path == scripts[0] or path.endswith("/" + scripts[0].removeprefix("./")))):
             fail("command", f"{path}: the Command line of a k6 script names that one script")
 
@@ -911,52 +909,22 @@ def python_words(command):
     return tokens
 
 
-def python_unreadable(command):
-    """Whether a pytest or unittest command holds a token that the Python entry does not read."""
-    tokens = python_words(command)
-    if tokens is None:  # The command does not parse.
-        return True
-    pytest = tokens[:1] == ["pytest"]
-    discover = tokens[1:2] == ["discover"]
-    flat = flat_tokens(tokens[1 + (discover and not pytest):], PYTEST_FIXED_FLAGS if pytest else ())
-    fixed = PYTEST_FIXED_FLAGS if pytest else UNITTEST_FIXED_FLAGS
-    if pytest:
-        valued = PYTEST_FIXED_VALUE_FLAGS
-    else:
-        valued = ("-k", "-s", "--start-directory") if discover else ("-k",)
-    index = 0
-    while index < len(flat):
-        token = flat[index]
-        if token in valued:
-            index += 2
-        elif token in fixed:
-            index += 1
-        elif pytest and token in ("-k", "-m"):  # One plain name or marker is readable, an expression is not.
-            value = flat[index + 1] if index + 1 < len(flat) else ""
-            if value in ("and", "or", "not") or re.search(r"[\s()\[\]]", value):
-                return True
-            index += 2
-        elif token.startswith("-"):
-            return True
-        else:
-            index += 1
-    return False
-
-
 def python_group_selects(command, path, repo):
     """Whether a pytest or unittest group command selects a file for write (the write column of the
-    Python entry). Returns None for any other command, so the caller keeps the old reading."""
+    Python entry). Returns None for any other command, so the caller keeps the old reading, and UNREADABLE
+    for a command that does not parse, a wrapper or a token that the entry does not read."""
     tokens = python_words(command)
     if tokens is None:
-        return False
+        return UNREADABLE
     if tokens[:1] not in (["pytest"], ["unittest"]):
         return None
     if has_wrapper_marker(command):
-        return False
+        return UNREADABLE
     if tokens[0] == "unittest":
         return unittest_selects(tokens[1:], path, repo)
     flat = flat_tokens(tokens[1:], PYTEST_FIXED_FLAGS)
     operands = []
+    no_file = False  # A readable token selects no file; a later unreadable token still wins.
     index = 0
     while index < len(flat):
         token = flat[index]
@@ -964,12 +932,19 @@ def python_group_selects(command, path, repo):
             index += 2
         elif token in PYTEST_FIXED_FLAGS:
             index += 1
-        elif token.startswith("-") or "::" in token:
-            return False
+        elif token in ("-k", "-m"):  # One plain name or marker is readable, an expression is not.
+            value = flat[index + 1] if index + 1 < len(flat) else ""
+            if value in ("and", "or", "not") or re.search(r"[\s()\[\]]", value):
+                return UNREADABLE
+            no_file = True
+            index += 2
+        elif token.startswith("-"):
+            return UNREADABLE
         else:
+            no_file = no_file or "::" in token
             operands.append(token)
             index += 1
-    return not operands or any(path_below(operand, path) for operand in operands)
+    return not no_file and (not operands or any(path_below(operand, path) for operand in operands))
 
 
 def in_packages(repo, start, path):
@@ -983,6 +958,7 @@ def unittest_selects(words, path, repo):
     discover = words[:1] == ["discover"]
     flat = flat_tokens(words[1:] if discover else words)
     operands, start = [], None
+    no_file = False  # A readable token selects no file; a later unreadable token still wins.
     index = 0
     while index < len(flat):
         token = flat[index]
@@ -991,11 +967,16 @@ def unittest_selects(words, path, repo):
         elif discover and token in ("-s", "--start-directory") and index + 1 < len(flat):
             start = flat[index + 1]
             index += 2
+        elif token == "-k":
+            no_file = True
+            index += 2
         elif token.startswith("-"):
-            return False
+            return UNREADABLE
         else:
             operands.append(token)
             index += 1
+    if no_file:
+        return False
     if discover:  # One operand is the start folder. A second one is a pattern, which write does not read.
         if len(operands) > 1 or (operands and start):
             return False
@@ -1008,23 +989,32 @@ def unittest_selects(words, path, repo):
     return any(operand in (path, module) for operand in operands)
 
 
-def python_root(repo):
-    """The language root of Python, "" for the repo root."""
-    return language_root(repo, "python")
+def language_root(repo, language):
+    """The root of a language, "" for the repo root: a group with no root key runs there."""
+    roots = [found["root"] for found in detected_languages(repo) if found["name"] == language]
+    return roots[0] if roots and roots[0] != "." else ""
 
 
 @functools.lru_cache(maxsize=None)
-def language_root(repo, language):
-    """The root of a language, "" for the repo root: a group with no root key runs there.
-    intake.py decides it, so it is read through its command line."""
+def detected_languages(repo):
+    """The languages of a repo. intake.py decides them, so they are read through its command line."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
     done = subprocess.run([sys.executable, "-I", script, repo], capture_output=True, text=True, encoding="utf-8")
     try:
-        languages = json.loads(done.stdout)["detected"]["languages"]
+        return json.loads(done.stdout)["detected"]["languages"]
     except (ValueError, KeyError, TypeError):
         raise Usage(f"intake.py gave no languages: {done.stderr.strip()}")
-    roots = [found["root"] for found in languages if found["name"] == language]
-    return roots[0] if roots and roots[0] != "." else ""
+
+
+def js_selects(command, path):
+    """What the first JavaScript reader that knows the command returns, or None when none does."""
+    results = (reader(command, path) for reader in (vitest_group_selects, jest_group_selects, node_group_selects))
+    return next((selected for selected in results if selected is not None), None)
+
+
+def k6_scripts(tokens):
+    """The script operands of a k6 command."""
+    return [t for t in tokens if t.endswith((".js", ".ts")) and "=" not in t]
 
 
 def selecting_groups(groups, path, repo="."):
@@ -1042,15 +1032,13 @@ def selecting_groups(groups, path, repo="."):
             continue
         selected = None
         if language == "python":
-            root = python_root(repo)
+            root = language_root(repo, "python")
             if root and not path.startswith(root + "/"):
                 continue
             inside = path[len(root) + 1:] if root else path
             selected = python_group_selects(group["command"], inside, os.path.join(repo, root))
-        for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
-            if selected is not None:
-                break
-            selected = reader(group["command"], path)
+        if selected is None:
+            selected = js_selects(group["command"], path)
         if selected is not None:
             if selected:
                 names.append(group["name"])
@@ -1075,7 +1063,13 @@ def selecting_groups(groups, path, repo="."):
 
 RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uv", "run"], ["poetry", "run"],
                    ["python", "-m"], ["python3", "-m"])
-JS_TOOLS = ("playwright", "cypress", "vitest", "jest", "node", "k6")
+# The extensions of the test files that each known tool runs.
+TOOL_EXTENSIONS = {
+    "pytest": ("py",),
+    "unittest": ("py",),
+    "cargo": ("rs",),
+    **dict.fromkeys(("playwright", "cypress", "vitest", "jest", "node", "k6"), ("js", "ts", "tsx", "jsx", "mjs", "cjs")),
+}
 SIZE_RANK = {size: rank for rank, size in enumerate(SIZES)}
 # The flags of each browser runner that take the next word, and the ones that take none.
 BROWSER_VALUE_FLAGS = {
@@ -1090,16 +1084,17 @@ def tool_of(command):
     words = command_tokens(command) or []
     dropped = True
     while dropped:
+        words = [os.path.basename(words[0]), *words[1:]] if words else words  # A runner can have a folder.
         dropped = next((prefix for prefix in RUNNER_PREFIXES if words[:len(prefix)] == prefix), None)
         words = words[len(dropped):] if dropped else words
-    return (os.path.basename(words[0]), words[1:]) if words else ("", [])
+    return (words[0], words[1:]) if words else ("", [])
 
 
 def fits_load(inside, pattern):
     """Whether a path, from the group root, is at the recorded load pattern, else at the default path."""
     if not pattern:
         return re.fullmatch(r"tests/load/[^/]+\.js", inside) is not None
-    regex = re.escape(pattern)
+    regex = re.escape(posixpath.normpath(pattern))  # As intake.py reads a recorded pattern.
     for name in ("stem", "ext"):
         regex = regex.replace(re.escape(f"<{name}>"), "[^/]+")
     for name in ("dir", "subdir", "package"):
@@ -1122,7 +1117,7 @@ def added_reads(command, inside, folder, ignored, load_pattern):
     if tool == "k6":
         if flat[:1] != ["run"]:
             return None
-        scripts = [t for t in flat[1:] if t.endswith((".js", ".ts")) and "=" not in t]
+        scripts = k6_scripts(flat[1:])
         if not scripts:
             return fits_load(inside, load_pattern)
         return any(path_below(posixpath.dirname(script), inside) for script in scripts)
@@ -1151,11 +1146,8 @@ def added_reads(command, inside, folder, ignored, load_pattern):
         except re.error:
             return None
     selected = python_group_selects(command, inside, folder)
-    if selected is not None:
-        return None if selected is False and python_unreadable(command) else selected
-    for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
-        if selected is None:
-            selected = reader(command, inside)
+    if selected is None:
+        selected = js_selects(command, inside)
     return None if selected == UNREADABLE else selected
 
 
@@ -1188,9 +1180,7 @@ def added_group(repo, path, kind, size, languages):
             continue
         inside = path[len(root) + 1:] if root else path
         tool = tool_of(group["command"])[0]
-        extensions = ("py",) if tool in ("pytest", "unittest") else ("rs",) if tool == "cargo" else None
-        if tool in JS_TOOLS:
-            extensions = ("js", "ts", "tsx", "jsx", "mjs", "cjs")
+        extensions = TOOL_EXTENSIONS.get(tool)
         if extensions and inside.rsplit(".", 1)[-1] not in extensions:
             continue
         layout = data.get("layout", {}).get(language, {})
