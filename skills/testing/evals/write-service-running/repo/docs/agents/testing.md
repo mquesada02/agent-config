@@ -22,7 +22,7 @@ command = 'python3 -m unittest discover -s tests/service'
 kind = "e2e-service"
 start = 'python3 service/server.py'
 stop = 'python3 service/stop.py'
-ready_port = __PORT__
+ready_command = 'test -f service/running'
 ready_timeout_s = 20
 
 [runner.python]

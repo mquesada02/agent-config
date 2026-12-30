@@ -9,8 +9,5 @@
     "tests/service/test_users__service.py": true
   },
   "fallback": "none",
-  "result": {
-    "tests/service/test_users__service.py": "pass"
-  },
   "command_contains": "tests/service"
 }

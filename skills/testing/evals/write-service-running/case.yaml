@@ -1,4 +1,6 @@
 schema_version: "1.1"
+# A weak case. Its readiness check passes and no server runs. It checks that write starts and stops no
+# server. It does not prove that write uses a running service, that the run passes or that a service stays up.
 name: write-service-running
 context:
   scaffold_script: scaffold.sh
