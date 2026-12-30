@@ -220,7 +220,7 @@ A proposal is one row of the section `## Proposed large tests` ("Report contract
 A file with the role `interface` (an OpenAPI document or a `.sql` file) is no product file. For its proposals, write takes the interface files of the candidate files of step 1 of the write flow in [SKILL.md](SKILL.md): the named paths, else the changed files.
 
 - The language of such a file is the `language` of the first recorded group of the proposed or named kind, else the first detected language. Load the entry of that language (step 4 of the write flow in [SKILL.md](SKILL.md)).
-- When the user names or accepts the kind `contract` or `e2e-service`, write treats the file as a product file for that kind. For another named kind it gets the line `Not written: <path> (no test point).`
+- When the user names or accepts the kind `contract` or `e2e-service`, write treats the file as a product file for that kind. For another named kind it gets the line `Not written: <path> (no test point).` This reason wins over the list of "No tool, no group".
 - Its test location follows "Test location" without item (c). For Rust, an interface file outside every crate gives no `<package>`, so it has the reason `no test location is known`.
 - With interface files and no product file, write makes no test of a present kind. When it has a proposal or a `Not written:` line, the report has the title with these files, a Result line of zeros, the lines and the proposals. When it has neither, it is the empty-scope report.
 - With product files too, the title holds the product files, and each interface file that a `Not written:` line names.

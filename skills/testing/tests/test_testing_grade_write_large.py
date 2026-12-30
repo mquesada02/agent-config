@@ -294,7 +294,8 @@ class AddedKindGroupTest(WriteGraderCase):
     def test_a_tool_group_is_known_by_the_program_that_it_starts(self):
         path = "tests/contract/a.contract.ts"
         for command in ("st run openapi.yaml", "docker run schemathesis/schemathesis run openapi.yaml",
-                        "uvx schemathesis run openapi.yaml", "cd api && schemathesis run openapi.yaml"):
+                        "uvx schemathesis run openapi.yaml", "cd api && schemathesis run openapi.yaml",
+                        "timeout 600 schemathesis run openapi.yaml", "timeout -k 5 10m st run openapi.yaml"):
             with self.subTest(command):
                 groups = [group("fuzz", command, kind="contract", size="medium")]
                 self.check(groups, "fuzz", False, path=path, kind="contract", size="medium")

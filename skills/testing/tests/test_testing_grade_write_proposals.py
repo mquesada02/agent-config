@@ -180,6 +180,11 @@ class GroupRunTest(WriteGraderCase):
                 run = group_run("breaking", image, result=f"not run ({reason})")
                 self.assert_fail("run result", self.report(run, counts=NOT_RUN_COUNTS))
 
+    def test_an_oasdiff_behind_a_time_limit_is_read_as_oasdiff(self):
+        run = group_run("breaking", "timeout 60 oasdiff breaking a.yaml openapi.yaml",
+                        result="not run (remote target)")
+        self.assert_fail("run result", self.report(run, counts=NOT_RUN_COUNTS))
+
     def test_an_oasdiff_group_run_has_no_service_reason(self):
         for reason in ("no start command for group breaking", "start failed: port taken",
                        "service not ready after 60 s"):

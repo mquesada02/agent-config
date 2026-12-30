@@ -362,8 +362,8 @@ def check_report(text):
         fail("notes", f"the Missing for large tests line names {missing[0]}, not the kind of the file sections")
 
     if proposed_at is not None:
-        # A run with a named kind can write no file. Its kind is then read from its Missing line or from a Not
-        # written reason that names it. With another reason the report holds no kind, so none is checked.
+        # A run with a named kind can write no file. Its kind is then read from its group runs, its Missing line
+        # or a Not written reason that names it. When none of these holds a kind, no kind is checked.
         check_proposed(proposed_at, added | named_kinds | set(missing), fail)
 
     # Found bugs and Kept failing
@@ -1208,7 +1208,7 @@ def tool_of(command):
 
 @functools.cache
 def intake_module():
-    """intake.py as a module: it holds the one reading of the tool that a command starts."""
+    """intake.py as a module, for its reading of the programs that a command line starts."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
     spec = importlib.util.spec_from_file_location("intake", script)
     module = importlib.util.module_from_spec(spec)

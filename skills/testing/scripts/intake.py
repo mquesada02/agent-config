@@ -1728,8 +1728,10 @@ COMMAND_TOOLS = {
 
 # The words that start another program: the program is the next word that is no flag.
 COMMAND_WRAPPERS = {
-    "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "uvx", "poetry", "python", "python3", "env",
+    "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "uvx", "poetry", "python", "python3", "env", "timeout",
 }
+# The time limit that `timeout` takes before its program.
+DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
 ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 TOOL_IMAGES = {
     "grafana/k6": "k6", "artilleryio/artillery": "artillery", "locustio/locust": "locust",
@@ -1743,7 +1745,8 @@ def command_tool(words):
         images = (TOOL_IMAGES.get(word.split(":")[0]) for word in words[1:])
         return next((tool for tool in images if tool), None)
     for word in words:
-        if not (word.startswith("-") or ENV_ASSIGNMENT.match(word) or word in COMMAND_WRAPPERS):
+        if not (word.startswith("-") or ENV_ASSIGNMENT.match(word) or DURATION.match(word)
+                or word in COMMAND_WRAPPERS):
             return COMMAND_TOOLS.get(tool_name(word))
     return None
 

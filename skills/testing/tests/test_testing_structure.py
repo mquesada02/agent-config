@@ -987,6 +987,7 @@ class LargeWriteTextTest(unittest.TestCase):
                    'apply too.',
                    'Read the tests of the kind before you decide',
                    'where `<files>` are the files in scope that need the test, separated by spaces.',
+                   'This reason wins over the list of "No tool, no group".',
                    'is no product file. For its proposals, write takes the interface files of the candidate files of step 1 '
                    'of the write flow in [SKILL.md](SKILL.md): the named paths, else the changed files.',
                    'Its test location follows "Test location" without item (c).',
