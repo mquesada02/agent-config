@@ -976,7 +976,12 @@ class LargeWriteTextTest(unittest.TestCase):
                    'Test files of other `contract` groups are written as usual.',
                    'Each one counts as one file in the Result line.',
                    'with `CI=true` and the 10-minute stop.',
-                   'A Schemathesis group needs a service, so "Service run" applies to it.',
+                   'Before the run of a Schemathesis group, read its target from the group command, the environment that '
+                   'the command sets and the config file of the tool.',
+                   'A target that is not loopback gives `not run (remote target)`, unless the user names that target '
+                   'for this run. A target that write cannot read gives `not run (target unknown)`. These two results '
+                   'come before `no start command for group <name>`.',
+                   'With a loopback target the group needs a service, so "Service run" applies to it.',
                    'The `Run result` is `pass` for exit code 0.',
                    'It is `fail (exit code <n>)` for any other exit code that is not 0.',
                    'apply too.',

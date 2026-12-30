@@ -153,12 +153,20 @@ class GroupRunTest(WriteGraderCase):
                        "no start command for group fuzz", "the command cannot start"):
             with self.subTest(reason):
                 self.assert_pass(self.report(group_run(result=f"not run ({reason})"), counts=NOT_RUN_COUNTS))
-        for reason in ("start failed", "remote target", "no operation tested: 0 selected"):
+        for reason in ("start failed", "no CPU limit available", "no operation tested: 0 selected"):
             with self.subTest(reason):
                 self.assert_fail("run result",
                                  self.report(group_run(result=f"not run ({reason})"), counts=NOT_RUN_COUNTS))
         self.assert_fail("run result", large_report(section("contract", result="not run (no operation tested)"),
                                                     counts=NOT_RUN_COUNTS))
+
+    def test_only_a_schemathesis_group_run_has_the_target_reasons(self):
+        for reason in ("remote target", "target unknown"):
+            with self.subTest(reason):
+                result = f"not run ({reason})"
+                self.assert_pass(self.report(group_run(result=result), counts=NOT_RUN_COUNTS))
+                oasdiff = group_run("breaking", OASDIFF, result=result)
+                self.assert_fail("run result", self.report(oasdiff, counts=NOT_RUN_COUNTS))
 
     def test_only_a_schemathesis_run_tests_no_operation(self):
         oasdiff = group_run("breaking", OASDIFF, result="not run (no operation tested)")

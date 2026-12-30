@@ -76,7 +76,9 @@ MISSING = re.compile(rf"^Missing for large tests: ({ADDED})\. Run /testing setup
 STOP_FAILED = re.compile(r"^Stop failed for group (.+?): .+ \(.+\)\.$")
 # The not run reasons of a test of an added kind. A reason that starts like one of them must have its form.
 SERVICE_REASON = re.compile(r"start failed: .+|service not ready after \d+ s|no start command for group .+")
-LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
+# The not run reasons of the target gate, of a load run and of a Schemathesis run.
+TARGET_REASON = re.compile(r"remote target|target unknown")
+LOAD_REASON = re.compile(rf"no CPU limit available|{TARGET_REASON.pattern}")
 # The fail form of a group run: an exit code that is not 0.
 GROUP_FAIL = re.compile(r"exit code -?[1-9]\d*")
 # The not run reason that only a Schemathesis run has.
@@ -492,7 +494,8 @@ def check_group_run(name, commands, match, fail):
     if reason == NO_OPERATION and tool_of(command)[0] == "oasdiff":
         fail("run result", f"{name}: only a Schemathesis run tests no operation")
     if reason and reason.startswith(ADDED_REASON_STARTS):
-        if not (reason == NO_OPERATION or SERVICE_REASON.fullmatch(reason)):
+        gated = tool_of(command)[0] == "schemathesis" and TARGET_REASON.fullmatch(reason)
+        if not (reason == NO_OPERATION or gated or SERVICE_REASON.fullmatch(reason)):
             fail("run result", f"{name}: the reason {reason!r} has no valid form for a group run")
 
 
