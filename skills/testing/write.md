@@ -171,7 +171,7 @@ Write removes only the containers and volumes that its run created. It never run
 
 ### Load run
 
-- A write run of k6 is short and local: at most 2 virtual users and at most 10 seconds, limited to 2 CPU cores by the operating system ("k6" in [large.md](large.md)). When no such limit is available, the result is `not run (no CPU limit available)`.
+- A write run of k6 is short and local: at most 2 virtual users and at most 10 seconds of load (an iteration in flight can end later), limited to 2 CPU cores by the operating system ("k6" in [large.md](large.md)). When no such limit is available, the result is `not run (no CPU limit available)`.
 - Before the run, read the target from the script, its imports and the environment that the group command sets. A target that is not loopback gives `not run (remote target)`, unless the user names that target for this run. A target that write cannot read gives `not run (target unknown)`.
 - The first of these that applies gives the result: the target, then `no start command for group <name>`, then the CPU limit. Settle all three before the service run, so write starts no service for a run that it does not make.
 - A full load run is for the user to start.

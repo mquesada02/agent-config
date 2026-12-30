@@ -96,7 +96,7 @@ The role from a command is read from the usual command forms of the known test t
 ## Modules
 
 - [general.md](general.md): the always-loaded general file. It holds the rule catalogue, the rule text of each checked rule id, and three sections of rule text without an id (kinds of tests, test points, design topics).
-- [large.md](large.md): the tool facts and the how-to of the added kinds, and the how-to of `LRG-01` and `LRG-02`. Setup loads it always. Review and write load it for a recorded group of the size `large` or an added kind, or a file of an added kind.
+- [large.md](large.md): the tool facts and the how-to of the added kinds, and the how-to of `LRG-01` and `LRG-02`. Setup loads it always. Review and write load it for an added kind that the user names, for a recorded group of the size `large` or an added kind, or a file of an added kind.
 - [entries/rust.md](entries/rust.md): the Rust entry. It holds the Rust commands, the group selector table, the confirmed runner facts, the layout and path derivation, the library how-to, and the how-to and check details of each rule id.
 - [entries/typescript.md](entries/typescript.md): the TypeScript/Node entry (Vitest, Jest and `node:test` runners). It holds the command forms of each runner, the group selector tables, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to TypeScript.
 - [entries/python.md](entries/python.md): the Python entry (pytest, and `unittest` in a short section). It holds the commands, the group selector table, the confirmed runner facts, the test location for write, the library how-to, and the how-to and check details of each rule id that applies to Python.

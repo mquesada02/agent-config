@@ -166,6 +166,7 @@ For `ASSERT-01`, a threshold or a check is an assertion of a k6 script.
 **A run of write**:
 
 - `--vus 2 --duration 10s` sets the virtual users and the duration. A command-line flag has precedence over the script ([options](https://grafana.com/docs/k6/latest/using-k6/k6-options/how-to/)). These flags can replace the scenarios of the script with a `default` scenario ([reference](https://grafana.com/docs/k6/latest/using-k6/k6-options/reference/)), so a script that write creates exports a `default` function and records no `scenarios`.
+- `--duration` is how long k6 starts new iterations. An iteration in flight can end up to 30 s later, the default `gracefulStop` of a scenario ([graceful stop](https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/graceful-stop/)). `k6 run` has no flag that changes it ([options](https://grafana.com/docs/k6/latest/using-k6/k6-options/reference/)).
 - For the CPU limit, start k6 under `taskset -c 0,1` on Linux ([taskset](https://man7.org/linux/man-pages/man1/taskset.1.html)): `taskset -c 0,1 k6 run --vus 2 --duration 10s <script>`. When the system has no `taskset`, or it cannot set the two cores, no limit is available.
 
 ## Cypress

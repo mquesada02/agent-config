@@ -828,9 +828,11 @@ class LargeWriteTextTest(unittest.TestCase):
 
     def test_write_gives_the_service_run_and_the_load_limits(self):
         self.holds(WRITE_MD, "Always run `stop`, also after a failed start, a failed run or a stopped run.",
-                   "Never end a process that write did not start.", "at most 2 virtual users and at most 10 seconds",
+                   "Never end a process that write did not start.", "at most 2 virtual users and at most 10 seconds of load (an iteration in "
+                   "flight can end later)",
                    "It never runs a prune command.")
-        self.holds(LARGE_MD, "taskset -c 0,1 k6 run --vus 2 --duration 10s <script>")
+        self.holds(LARGE_MD, "taskset -c 0,1 k6 run --vus 2 --duration 10s <script>",
+                   "An iteration in flight can end up to 30 s later, the default `gracefulStop` of a scenario")
 
     def test_the_service_cases_use_each_readiness_check(self):
         rules = "".join(read(os.path.join(EVALS, case, "repo", "docs", "agents", "testing.md"))
@@ -863,6 +865,24 @@ class LargeWriteTextTest(unittest.TestCase):
             "k6 takes one script, so each script is one run, one after the other",
             "Set `CI=true` and stop a run that lasts more than 10 minutes.",
             "Write adds the reporter argument that [large.md](large.md) names for Playwright (`--reporter=list`)")
+
+    def test_write_md_holds_the_not_written_reasons_in_their_order(self):
+        text = read(WRITE_MD)
+        self.holds(WRITE_MD, "In a reason, `<path>` is the path of the test file. The reason is the first of these "
+                   "that applies:")
+        reasons = ["1. `no tool for kind <kind>`: the repo has no tool for the kind.",
+                   "2. `tool <name> is not covered`:", "3. `no group for kind <kind>`:",
+                   "4. `no test location is known`",
+                   "5. `no group of kind <kind> selects <path>`: each group of the kind can be read, and none selects "
+                   "the path.", "6. `the tool does not collect <path>`: the config of the tool leaves the path out",
+                   "7. `<name> would also run it`:", "8. `no test point`"]
+        places = [text.find(reason) for reason in reasons]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
+
+    def test_the_modules_text_names_each_load_of_large_md(self):
+        self.holds(SKILL_MD, "Review and write load it for an added kind that the user names, for a recorded group of "
+                   "the size `large` or an added kind, or a file of an added kind.")
 
     def test_write_md_holds_each_step_of_the_service_run(self):
         self.holds(
