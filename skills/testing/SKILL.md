@@ -11,7 +11,7 @@ This skill helps write and judge runnable tests: fast, isolated, safe to run in 
 
 - `/testing setup`: detect the repo test facts, ask a short interview and write the repo rules file. See [setup.md](setup.md) and the setup flow below.
 - `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. Review knows the kind of each test file, checks large tests and reports a new or renamed test file that breaks a recorded path pattern. It never runs a "test that review does not run" ([general.md](general.md)). See [review.md](review.md) and the review flow below.
-- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. `/testing write <kind> <files>` creates the tests of one added kind (`e2e-browser`, `e2e-service`, `contract` or `load`): it starts the service of the group when it is not up, runs only the new files with the command of the group, stops what it started and reports. When something is missing, it creates no file and says why. See [write.md](write.md) and the write flow below.
+- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. `/testing write <kind> <files>` creates the tests of one added kind (`e2e-browser`, `e2e-service`, `contract` or `load`): it starts the service of the group when it is not up, runs only the test files that it wrote, with the command of the group, stops what it started and reports. When something is missing, it creates no file and says why. See [write.md](write.md) and the write flow below.
 
 ## Setup flow
 

@@ -29,7 +29,8 @@ is required. The other keys are optional, and an absent key means no check:
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
 Exit code: 0 pass, 1 fail, 2 usage error or unreadable input.
 The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). For a
-grouped check of a Python file it also runs intake.py, which gives the language root of Python.
+grouped check of a Python file, and for a group of an added kind with no `root` key, it also runs intake.py, which
+gives the root of that language.
 """
 import argparse
 import fnmatch

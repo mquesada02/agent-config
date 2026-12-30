@@ -221,7 +221,7 @@ Each folder holds one case:
 | `write-large-browser` | A new browser test in a Playwright repo with no service keys and no `webServer`: the file and the report only, `not run (no start command for group browser)`. |
 | `write-large-k6` | Load tests for two product files: two scripts with thresholds, one `Command:` line each. The files and the report only, no k6 run. |
 | `write-large-pact` | A contract test with Pact: the file and the report only. |
-| `write-large-group-no-kind` | A large group with no `kind` runs the new browser test, and the file is at the recorded pattern of its kind. |
+| `write-large-group-no-kind` | A large group with no `kind` is the group of the new browser test, and the file is at the recorded pattern of its kind. Nothing runs: the result is `not run`. |
 | `write-large-missing-group` | No group of the kind: no file, `Not written` and the `Missing for large tests:` line. |
 | `write-large-default-command` | The default command would also run the new test: no file and `Not written`. |
 | `write-large-contract-tools-only` | The only `contract` groups run Schemathesis and oasdiff: no file and `no group for kind contract`. |
