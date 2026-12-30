@@ -49,22 +49,40 @@ RESULT = re.compile(
 EMPTY_SCOPE = "No product file in scope. Name the files to test."
 FAILED_INTAKE = re.compile(r"^Intake failed: \S.*\.$")
 INVALID_SETTINGS = re.compile(r"^Invalid settings, ignored: .+ \(.+\)\.$")
-# The note lines in report order: the fallback, invalid settings, No group and Not written lines.
-NOTE_ORDER = "aibc"
-NOTE_NAMES = {"a": "fallback", "i": "invalid settings", "b": "No group"}
+# The note lines in report order: the fallback, invalid settings, No group, Not written, Missing for
+# large tests and Stop failed lines.
+NOTE_ORDER = "aibcms"
+NOTE_NAMES = {"a": "fallback", "i": "invalid settings", "b": "No group", "m": "Missing for large tests"}
+ADDED_KINDS = ("e2e-browser", "e2e-service", "contract", "load")
+ADDED = "|".join(ADDED_KINDS)
 NO_GROUP = re.compile(
     r"^No group: (rust|typescript|python|general)(?:, (?:rust|typescript|python|general))*\. "
     r"Tests are placed at the named, pattern or derived path\.$"
 )
 NOT_WRITTEN = re.compile(
     r"^Not written: (\S+) \((no test location is known|no test point|"
-    r"no test case has a source for its expected value)\)\.$"
+    r"no test case has a source for its expected value|"
+    rf"no tool for kind (?:{ADDED})|tool \S+ is not covered|no group for kind (?:{ADDED})|"
+    rf"no group of kind (?:{ADDED}) selects \S+|the tool does not collect \S+|"
+    r"(?:the default command|group .+) would also run it)\)\.$"
+)
+# The Not written reasons that need the Missing for large tests line. The group captures the kind, if named.
+NEEDS_MISSING = re.compile(
+    rf"^(?:no tool for kind|no group for kind|no group of kind) ({ADDED})\b|would also run it$"
+)
+MISSING = re.compile(rf"^Missing for large tests: ({ADDED})\. Run /testing setup\.$")
+STOP_FAILED = re.compile(r"^Stop failed for group (.+?): .+ \(.+\)\.$")
+# The not run reasons of a test of an added kind. A reason that starts like one of them must have its form.
+SERVICE_REASON = re.compile(r"start failed: .+|service not ready after \d+ s|no start command for group .+")
+LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
+ADDED_REASON_STARTS = (
+    "start failed", "service not ready", "no start command", "no CPU limit", "remote target", "target unknown",
 )
 FALLBACK_PREFIXES = ("Detected for this run: ", "Rules file error: ")
 FILE_COLUMNS = ["Test", "Point", "Kind", "Size", "Group", "Reason"]
 BUG_COLUMNS = ["File", "Test", "Where", "Expected", "Source"]
 KEPT_COLUMNS = ["File", "Test", "Reason"]
-KINDS = ("unit", "integration", "property", "snapshot")
+KINDS = ("unit", "integration", "property", "snapshot") + ADDED_KINDS
 SIZES = ("small", "medium", "large")
 PLACE = re.compile(r"\S+:\d+")
 RUN_RESULT = re.compile(r"^Run result: (pass|fail \((.+)\)|not run \((.+)\))$")
@@ -98,9 +116,13 @@ ASSERTION = re.compile(r"\b((debug_)?assert(_\w+)?|expect|should)\s*[(.!]|\bt\.(
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
 # A plain Python test asserts with a statement, a unittest method or a pytest call.
 PYTHON_ASSERTION = re.compile(
-    r"(?:^|[:;])[ \t]*assert\b|\bself\.assert\w+\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(",
+    r"(?:^|[:;])[ \t]*assert\b|\bself\.assert\w+\(|\bpytest\.(?:raises|warns|fail)\(|\.assert_\w+\(|"
+    r"\bexpect\(.*\)\.(?:not_)?to_\w+\(",
     re.MULTILINE,
 )
+# A k6 script asserts with a check or a threshold.
+K6_IMPORT = re.compile(r"""(?:from\s+|require\()['"]k6(?:/[\w-]+)*['"]""")
+K6_ASSERTION = re.compile(r"\bcheck\s*\(|\bthresholds\s*:")
 PYTHON_STRING_OR_COMMENT = re.compile(
     r"""("{3}|'{3})(?:\\.|(?!\1).)*?\1|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*""", re.DOTALL
 )
@@ -183,6 +205,10 @@ def check_report(text):
             notes.append(("b", stripped))
         elif NOT_WRITTEN.match(stripped):
             notes.append(("c", stripped))
+        elif MISSING.match(stripped):
+            notes.append(("m", stripped))
+        elif STOP_FAILED.match(stripped):
+            notes.append(("s", stripped))
         else:
             fail("notes", f"unknown line between the Result line and the first section: {stripped!r}")
     names = [name for name, _ in notes]
@@ -191,7 +217,8 @@ def check_report(text):
             fail("notes", f"the {label} line appears more than once")
     order = [NOTE_ORDER.index(name) for name in names if name != "form"]
     if order != sorted(order):
-        fail("notes", "the note lines are not in the order fallback, invalid settings, No group, Not written")
+        fail("notes", "the note lines are not in the order fallback, invalid settings, No group, Not written, "
+                      "Missing for large tests, Stop failed")
     not_written = [NOT_WRITTEN.match(line).group(1) for name, line in notes if name == "c"]
     for path in dict.fromkeys(not_written):
         if not_written.count(path) > 1:
@@ -199,6 +226,19 @@ def check_report(text):
     for path in not_written:
         if scope is not None and path not in scope:
             fail("notes", f"Not written names {path}, which is not in the title scope")
+    stopped = [STOP_FAILED.match(line).group(1) for name, line in notes if name == "s"]
+    if len(set(stopped)) != len(stopped):
+        fail("notes", "the Stop failed line appears more than once for one group")
+    needs = [found for found in (NEEDS_MISSING.search(NOT_WRITTEN.match(line).group(2))
+                                 for name, line in notes if name == "c") if found]
+    missing = [MISSING.match(line).group(1) for name, line in notes if name == "m"]
+    if needs and not missing:
+        fail("notes", "a Not written reason needs the Missing for large tests line")
+    if missing and not needs:
+        fail("notes", "no Not written reason asks for the Missing for large tests line")
+    named_kinds = {found.group(1) for found in needs if found.group(1)}
+    if missing and named_kinds and named_kinds != {missing[0]}:
+        fail("notes", f"the Missing for large tests line names {missing[0]}, not {', '.join(sorted(named_kinds))}")
     forms = [line for name, line in notes if name == "form"]
     if scope is not None and not scope:
         if len(forms) != 1 or len(notes) != 1:
@@ -211,11 +251,11 @@ def check_report(text):
     if forms and scope is not None:
         fail("forms", "the empty-scope and failed-intake lines need the scope none")
 
-    # the one mention of the setup command
+    # the one mention of the setup command, beside the Missing for large tests line
     for index, line in enumerate(lines):
-        if SETUP_MENTION in line and not line.strip().startswith(FALLBACK_PREFIXES):
+        if SETUP_MENTION in line and not line.strip().startswith(FALLBACK_PREFIXES) and not MISSING.match(line.strip()):
             fail("notes", f"line {index + 1} mentions {SETUP_MENTION}, which only the fallback line may")
-    if sum(line.count(SETUP_MENTION) for line in lines) > 1:
+    if sum(line.count(SETUP_MENTION) for line in lines if not MISSING.match(line.strip())) > 1:
         fail("notes", f"{SETUP_MENTION} is mentioned more than once")
 
     # sections
@@ -283,12 +323,18 @@ def check_report(text):
                 fail("run result", f"{path}: {name!r} has the suffix {EXISTING.strip()!r} but is a new test")
             elif not (name in new_names or name.endswith(EXISTING) or name == path or re.fullmatch(r"(exit code )?-?\d+", name)):
                 fail("run result", f"{path}: the fail result names {name!r}, which is no row, existing test or file path")
+        check_added(path, rows, commands, word, match.group(3) if match else None, fail)
         model["files"][path] = {
             "rows": rows,
             "command": commands[0][len("Command:"):].strip() if len(commands) == 1 else None,
             "word": word,
             "held": held,
         }
+
+    added = {cells[2] for entry in model["files"].values() for cells in entry["rows"]
+             if len(cells) == len(FILE_COLUMNS) and cells[2] in ADDED_KINDS}
+    if added and (len(added) > 1 or any(added_kind(entry["rows"]) is None for entry in model["files"].values())):
+        fail("tables", "a report with a test of an added kind holds tests of that one kind only")
 
     # Found bugs and Kept failing
     bug_rows, kept_rows = [], []
@@ -370,6 +416,44 @@ def check_report(text):
     return failures, model
 
 
+def added_kind(rows):
+    """The added kind of the rows of one file section, or None."""
+    kinds = {cells[2] for cells in rows if len(cells) == len(FILE_COLUMNS)}
+    return next(iter(kinds)) if len(kinds) == 1 and kinds <= set(ADDED_KINDS) else None
+
+
+def check_added(path, rows, commands, word, reason, fail):
+    """The checks of one file section that depend on its kind: cells, not run reason and Command line."""
+    rows = [cells for cells in rows if len(cells) == len(FILE_COLUMNS)]
+    kind = added_kind(rows)
+    if kind is None:
+        if any(cells[2] in ADDED_KINDS for cells in rows):
+            fail("tables", f"{path}: the rows of one file have one added kind")
+        if reason and reason.startswith(ADDED_REASON_STARTS):
+            fail("run result", f"{path}: the reason {reason!r} is only for a test of an added kind")
+        return
+    for cells in rows:
+        sizes = ("medium", "large") if kind == "contract" else ("large",)
+        if cells[3] not in sizes:
+            fail("tables", f"{path}: the Size cell of a {kind} test is {' or '.join(sizes)}")
+        if cells[4] == "none":
+            fail("tables", f"{path}: a {kind} test has a group, not none")
+    if kind == "load" and (len(rows) != 1 or rows[0][0] != posixpath.basename(path)):
+        fail("tables", f"{path}: a k6 script is one test case, named by its file name")
+    if reason and reason.startswith(ADDED_REASON_STARTS):
+        if not (SERVICE_REASON.fullmatch(reason) or (kind == "load" and LOAD_REASON.fullmatch(reason))):
+            fail("run result", f"{path}: the reason {reason!r} has no valid form for a {kind} test")
+    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
+    ran = word in ("pass", "fail")
+    if (ran or (reason or "").startswith("start failed")) and re.search(r"\bplaywright test\b", command):
+        if "--reporter=list" not in command.split():
+            fail("command", f"{path}: a Playwright run holds --reporter=list")
+    if ran and kind == "load" and re.search(r"\bk6 run\b", command):
+        scripts = [t for t in (command_tokens(command) or []) if t.endswith((".js", ".ts")) and "=" not in t]
+        if len(scripts) != 1 or not (path == scripts[0] or path.endswith("/" + scripts[0].removeprefix("./"))):
+            fail("command", f"{path}: the Command line of a k6 script names that one script")
+
+
 def read_report(path):
     if path == "-":
         return sys.stdin.buffer.read().decode("utf-8")
@@ -426,6 +510,12 @@ def read_lines(path):
 
 def toml_groups(repo):
     """The groups of the first toml block of the rules file, or None when it cannot be read."""
+    groups = toml_data(repo).get("groups")
+    return groups if isinstance(groups, list) else None
+
+
+def toml_data(repo):
+    """The first toml block of the rules file, or an empty table when it cannot be read."""
     try:
         import tomllib
     except ImportError:
@@ -433,26 +523,25 @@ def toml_groups(repo):
     try:
         lines = read_lines(os.path.join(repo, RULES_FILE))
     except (OSError, UnicodeDecodeError):
-        return None
+        return {}
     start = next((i for i, line in enumerate(lines) if re.match(r"^```toml(?:\s.*)?$", line)), None)
     if start is None:
-        return None
+        return {}
     end = next((i for i in range(start + 1, len(lines)) if re.match(r"^```\s*$", lines[i])), None)
     if end is None:
-        return None
+        return {}
     try:
-        data = tomllib.loads("\n".join(lines[start + 1:end]))
+        return tomllib.loads("\n".join(lines[start + 1:end]))
     except tomllib.TOMLDecodeError:
-        return None
-    groups = data.get("groups")
-    return groups if isinstance(groups, list) else None
+        return {}
 
 
-def rust_group_selects(command, path):
+def rust_group_selects(command, path, ignored=False):
     """Whether a Rust group command selects a file for write (the Write rule of the Rust entry).
 
     A group selects a file when it has no crate scope, doc flag, unreadable selector or name filter,
-    and it has no --test target or one of its targets holds the file."""
+    and it has no --test target or one of its targets holds the file. With ignored, the file holds ignored
+    test cases, so the command needs a flag that runs them."""
     try:
         tokens = shlex.split(command)
     except ValueError:
@@ -477,6 +566,7 @@ def rust_group_selects(command, path):
         else:
             flat.append(token)
     targets = []
+    runs_ignored = False
     index = 0
     while index < len(flat):
         token = flat[index]
@@ -484,12 +574,17 @@ def rust_group_selects(command, path):
             index += 1
         elif token in ("-p", "--package", "--doc") or token in RUST_UNREADABLE:
             return False
-        elif token == "--ignored":
-            # It runs only ignored test cases, and write writes none of a present kind.
-            return False
-        elif token == "--run-ignored":
-            if (flat[index + 1] if index + 1 < len(flat) else "") not in RUN_IGNORED:
+        elif token in ("--ignored", "--include-ignored"):
+            # --ignored runs only ignored test cases, and write writes none of a present kind.
+            if token == "--ignored" and not ignored:
                 return False
+            runs_ignored = True
+            index += 1
+        elif token == "--run-ignored":
+            value = flat[index + 1] if index + 1 < len(flat) else ""
+            if value not in RUN_IGNORED and not (ignored and value == "only"):
+                return False
+            runs_ignored = runs_ignored or value != "default"
             index += 2
         elif token == "--test":
             if index + 1 < len(flat):
@@ -501,6 +596,8 @@ def rust_group_selects(command, path):
             index += 1
         else:
             return False
+    if ignored and not runs_ignored:
+        return False
     return not targets or any(
         re.search(r"(^|/)tests/" + re.escape(target) + r"(\.rs$|/)", path) for target in targets
     )
@@ -830,9 +927,14 @@ def unittest_selects(words, path, repo):
     return any(operand in (path, module) for operand in operands)
 
 
-@functools.lru_cache(maxsize=None)
 def python_root(repo):
-    """The language root of Python, "" for the repo root: a group with no root key runs there.
+    """The language root of Python, "" for the repo root."""
+    return language_root(repo, "python")
+
+
+@functools.lru_cache(maxsize=None)
+def language_root(repo, language):
+    """The root of a language, "" for the repo root: a group with no root key runs there.
     intake.py decides it, so it is read through its command line."""
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intake.py")
     done = subprocess.run([sys.executable, "-I", script, repo], capture_output=True, text=True, encoding="utf-8")
@@ -840,7 +942,7 @@ def python_root(repo):
         languages = json.loads(done.stdout)["detected"]["languages"]
     except (ValueError, KeyError, TypeError):
         raise Usage(f"intake.py gave no languages: {done.stderr.strip()}")
-    roots = [language["root"] for language in languages if language["name"] == "python"]
+    roots = [found["root"] for found in languages if found["name"] == language]
     return roots[0] if roots and roots[0] != "." else ""
 
 
@@ -890,6 +992,130 @@ def selecting_groups(groups, path, repo="."):
     return names
 
 
+# The flags that select no test file. A command with another flag, that a reader refuses, is unreadable.
+FIXED_FLAGS = (
+    "--run", "--silent", "--ci", "--runInBand", "--test", "--workers", "--maxWorkers", "--test-concurrency",
+    "--reporter", "--test-reporter", "--project", "--runTestsByPath", "--dir", "-n", "-v", "-vv", "-q",
+    "--passWithNoTests", "-s", "--start-directory", "--durations",
+)
+RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uv", "run"], ["poetry", "run"],
+                   ["python", "-m"], ["python3", "-m"])
+JS_TOOLS = ("playwright", "cypress", "vitest", "jest", "node", "k6")
+SIZE_RANK = {size: rank for rank, size in enumerate(SIZES)}
+
+
+def tool_of(command):
+    """(tool word, words after it) of a command, with the runner prefixes dropped."""
+    words = command_tokens(command) or []
+    dropped = True
+    while dropped:
+        dropped = next((prefix for prefix in RUNNER_PREFIXES if words[:len(prefix)] == prefix), None)
+        words = words[len(dropped):] if dropped else words
+    return (os.path.basename(words[0]), words[1:]) if words else ("", [])
+
+
+def fits_load(inside, pattern):
+    """Whether a path, from the group root, is at the recorded load pattern, else at the default path."""
+    if not pattern:
+        return re.fullmatch(r"tests/load/[^/]+\.js", inside) is not None
+    regex = re.escape(pattern)
+    for name in ("stem", "ext"):
+        regex = regex.replace(re.escape(f"<{name}>"), "[^/]+")
+    for name in ("dir", "subdir", "package"):
+        regex = regex.replace(re.escape(f"<{name}>") + "/", "(?:.*/)?").replace(re.escape(f"<{name}>"), ".*")
+    return re.fullmatch(regex, inside) is not None
+
+
+def added_reads(command, inside, folder, ignored, load_pattern):
+    """Whether a group command selects a test of an added kind: True, False, or None when it cannot be read.
+    inside is the path from the folder where the command runs."""
+    tool, args = tool_of(command)
+    if has_wrapper_marker(command):
+        return None
+    if tool == "cargo":
+        if rust_group_selects(command, inside, ignored):
+            return True
+        return False if "--test" in args or "--ignored" not in args else None
+    flat = flat_tokens(args)
+    if tool == "k6":
+        if flat[:1] != ["run"]:
+            return None
+        scripts = [t for t in flat[1:] if t.endswith((".js", ".ts")) and "=" not in t]
+        if not scripts:
+            return fits_load(inside, load_pattern)
+        return any(path_below(posixpath.dirname(script), inside) for script in scripts)
+    if tool in ("playwright", "cypress"):
+        if flat[:1] != ["test" if tool == "playwright" else "run"]:
+            return None
+        operands, index = [], 1
+        while index < len(flat):
+            token = flat[index]
+            if token == "--spec" and tool == "cypress" and index + 1 < len(flat):
+                operands.extend(flat[index + 1].split(","))
+                index += 2
+            elif token in FIXED_FLAGS:
+                index += 2
+            elif token.startswith("-"):
+                return None
+            else:
+                operands.append(token)
+                index += 1
+        if tool == "cypress":
+            return not operands or any(re.search(glob_regex(o.removeprefix("./")), inside) for o in operands)
+        try:
+            return not operands or any(re.search(operand, inside) for operand in operands)
+        except re.error:
+            return None
+    selected = python_group_selects(command, inside, folder)
+    for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
+        if selected is None:
+            selected = reader(command, inside)
+    if selected is False and any(t.startswith("-") and t not in FIXED_FLAGS and t != "-m" for t in flat):
+        return None
+    return selected
+
+
+def added_group(repo, path, kind):
+    """The group that write uses for a test of an added kind, or None: the readable group that selects
+    the file with the smallest size, then the first one; else the first unreadable group of the kind."""
+    data = toml_data(repo)
+    groups = data.get("groups") if isinstance(data.get("groups"), list) else []
+    try:
+        with open(os.path.join(repo, path), encoding="utf-8") as handle:
+            ignored = "#[ignore" in handle.read()
+    except (OSError, UnicodeDecodeError):
+        ignored = False
+    selecting, unreadable = [], []
+    for index, group in enumerate(groups):
+        if not isinstance(group, dict) or not isinstance(group.get("command"), str):
+            continue
+        if group.get("kind", kind) != kind or re.search(r"\b(schemathesis|oasdiff)\b", group["command"]):
+            continue
+        language = str(group.get("language"))
+        root = group.get("root") or language_root(repo, language)
+        root = "" if root == "." else root.rstrip("/")
+        if root and not path.startswith(root + "/"):
+            continue
+        inside = path[len(root) + 1:] if root else path
+        tool = tool_of(group["command"])[0]
+        extensions = ("py",) if tool in ("pytest", "unittest") else ("rs",) if tool == "cargo" else None
+        if tool in JS_TOOLS:
+            extensions = ("js", "ts", "tsx", "jsx", "mjs", "cjs")
+        if extensions and inside.rsplit(".", 1)[-1] not in extensions:
+            continue
+        layout = data.get("layout", {}).get(language, {})
+        pattern = layout.get("kind_path_patterns", {}).get("load")
+        reads = added_reads(group["command"], inside, os.path.join(repo, root), ignored, pattern)
+        size = group.get("size")
+        if reads is True and size in SIZE_RANK:
+            selecting.append((SIZE_RANK[size], index, group))
+        elif (reads is None or (reads and size not in SIZE_RANK)) and group.get("kind") == kind:
+            unreadable.append(group)
+    if selecting:
+        return min(selecting, key=lambda item: item[:2])[2]
+    return unreadable[0] if unreadable else None
+
+
 def check_repo(repo, before, expect, model):
     failures = []
 
@@ -909,8 +1135,9 @@ def check_repo(repo, before, expect, model):
             found = PYTHON_ASSERTION.search(PYTHON_STRING_OR_COMMENT.sub('""', content))
             forms = "assert, pytest.raises, pytest.warns, pytest.fail, self.assert* or mock assertion"
         else:
-            found = ASSERTION.search(COMMENT.sub("", content))
-            forms = "assert, expect, should, t.Error or t.Fatal"
+            code = COMMENT.sub("", content)
+            found = ASSERTION.search(code) or (K6_IMPORT.search(code) and K6_ASSERTION.search(code))
+            forms = "assert, expect, should, t.Error or t.Fatal, or in a k6 script a check or a threshold"
         if not found:
             fail("tests", f"{path}: the file holds no {forms}")
     for path in expect.get("product", []):
@@ -946,7 +1173,17 @@ def check_repo(repo, before, expect, model):
                 fail("grouped", f"{path}: the report has no ## File: section for it")
                 continue
             cells = {row[4] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
-            if want:
+            kind = added_kind(entry["rows"])
+            if want and kind:
+                group = added_group(repo, path, kind)
+                sizes = {row[3] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
+                if group is None:
+                    fail("grouped", f"{path}: no recorded group of the kind {kind} selects it or is unreadable")
+                elif cells != {group.get("name")}:
+                    fail("grouped", f"{path}: the Group cells {sorted(cells)} are not {group.get('name')!r}")
+                elif sizes != {group.get("size")}:
+                    fail("grouped", f"{path}: the Size cells {sorted(sizes)} are not the size of the group")
+            elif want:
                 selecting = selecting_groups(groups, path, repo)
                 if not selecting:
                     fail("grouped", f"{path}: no recorded group of the rules file selects it")
@@ -985,7 +1222,7 @@ def check_fallback(lines, expect):
     failures = []
     detected = [line for line in lines if line.strip().startswith("Detected for this run: ")]
     errors = [line.strip() for line in lines if line.strip().startswith("Rules file error: ")]
-    mentions = sum(line.count(SETUP_MENTION) for line in lines)
+    mentions = sum(line.count(SETUP_MENTION) for line in lines if not MISSING.match(line.strip()))
     want = expect["fallback"]
 
     def fail(message):

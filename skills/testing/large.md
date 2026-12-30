@@ -91,8 +91,9 @@ A large Rust test, and a medium `contract` test that needs a service, have the a
 - **Named files**: `npx playwright test <files>` ([CLI](https://playwright.dev/docs/test-cli)).
 - **2 workers**: `--workers=2` ([CLI](https://playwright.dev/docs/test-cli)).
 - **Free port**: start the server on port 0 and let `webServer.wait.stdout` read the port from its output into an environment variable through a named group ([web server](https://playwright.dev/docs/test-webserver)).
-- **Executed test**: with `--reporter=list`, one line per test with its title ([reporters](https://playwright.dev/docs/test-reporters)).
+- **Executed test**: with `--reporter=list`, one line per test with its title ([reporters](https://playwright.dev/docs/test-reporters)). Each run of write has this argument.
 - **Collects**: the `testDir` and `testMatch` of the config; with no `testMatch`, `**/*.@(spec|test).?(c|m)[jt]s?(x)` ([config](https://playwright.dev/docs/test-configuration)).
+- **A config with `webServer`**: write runs a group with no service keys and such a config without `CI=true` and with `--reporter=list`, so that the usual form `reuseExistingServer: !process.env.CI` uses a service that already runs ([web server](https://playwright.dev/docs/test-webserver)). When Playwright still refuses the port, the result is `not run (start failed: <reason>)`, with no fix try and no `## Kept failing` row.
 
 ## pytest-playwright
 
@@ -161,6 +162,11 @@ A run whose answers are mostly 4xx can pass. `fail-on` under `[warnings]` in `sc
 - **Collects**: no files; the command names the script.
 
 For `ASSERT-01`, a threshold or a check is an assertion of a k6 script.
+
+**A run of write**:
+
+- `--vus 2 --duration 10s` sets the virtual users and the duration. A command-line flag has precedence over the script ([options](https://grafana.com/docs/k6/latest/using-k6/k6-options/how-to/)). These flags can replace the scenarios of the script with a `default` scenario ([reference](https://grafana.com/docs/k6/latest/using-k6/k6-options/reference/)), so a script that write creates exports a `default` function and records no `scenarios`.
+- For the CPU limit, start k6 under `taskset -c 0,1` on Linux ([taskset](https://man7.org/linux/man-pages/man1/taskset.1.html)): `taskset -c 0,1 k6 run --vus 2 --duration 10s <script>`. When the system has no `taskset`, or it cannot set the two cores, no limit is available.
 
 ## Cypress
 

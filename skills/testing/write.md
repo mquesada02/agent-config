@@ -2,6 +2,8 @@
 
 `/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract").
 
+Write creates a test of an added kind (`e2e-browser`, `e2e-service`, `contract` or `load`, [general.md](general.md)) only when the user names the kind. Then "Tests of an added kind" applies to these tests, and it wins over a step below that says something else.
+
 The flow in [SKILL.md](SKILL.md) has already found the product files and run the intake script. Its output is the input of this module. The general file ([general.md](general.md)) is loaded.
 
 Write edits no product file. It adds test cases, and in an existing test file it adds only test cases, helpers and import lines and changes no existing test case.
@@ -15,7 +17,7 @@ Take each setting from `rules.settings`. A missing section (see `rules.missing_s
 For each product file, in the order of the files:
 
 1. Pick the test points from `## Test points` of [general.md](general.md).
-2. Pick the kind from `## Kinds of tests` of [general.md](general.md).
+2. Pick the kind from `## Kinds of tests` of [general.md](general.md). When the user names an added kind, the kind is that kind.
 3. Pick the size and the group as "Group and size" says.
 4. When a loaded entry exists for the language, use its how-to for each rule.
 5. Give each test case a one-line reason.
@@ -29,7 +31,7 @@ Put each test case at its test location (see "Test location"), under the rule at
 
 ## Step 4: Self-check
 
-Read each new test case against the checked rule text of [general.md](general.md): `## Rules`, `## Sizes and groups`, `## Doubles and seams`, `## Parallel safety` and `## Flakiness`, and check each new test file against the patterns of `NAME-01`. Change the test case until none of those rules would flag it. The sections `## Kinds of tests`, `## Test points` and `## Design topics` are followed while you write, not flagged. The exceptions are `GRP-01` in the no-group states of "Group and size", `GRP-01` for a test location that no readable group selects, `NAME-01` for a path that the user names (write keeps that path, and review can report it), and `RS-01`, `TS-01` and `LRG-01` (repository settings, not test-case rules: write does not change the repo command).
+Read each new test case against the checked rule text of [general.md](general.md): `## Rules`, `## Sizes and groups`, `## Doubles and seams`, `## Parallel safety` and `## Flakiness`, check each new test file against the patterns of `NAME-01`, and check each new test of an added kind against `LRG-02`. Change the test case until none of those rules would flag it. The sections `## Kinds of tests`, `## Test points` and `## Design topics` are followed while you write, not flagged. The exceptions are `GRP-01` in the no-group states of "Group and size", `GRP-01` for a test location that no readable group selects, `NAME-01` for a path that the user names (write keeps that path, and review can report it), and `RS-01`, `TS-01` and `LRG-01` (repository settings, not test-case rules: write does not change the repo command).
 
 ## Step 5: Run
 
@@ -38,7 +40,7 @@ Run the new test files. Step 6 may run again, with the same rules.
 - The command is the `commands.<language>.test` setting, else the detected fact.
 - Build it as steps 2 to 4 of "Timed run" in [review.md](review.md) say, with the files that write wrote to as the in-scope test files to narrow to: set 2 workers with the worker flag, use no watch command and no update mode.
 - Set the environment variable `CI=true` and stop a run that lasts more than 10 minutes, as step 5 of "Timed run" says. Write does not run `git status`, because it writes files on purpose.
-- The run is one per language. The result of each file follows "Run result rule", so it is never `pass` for tests that did not run.
+- The run is one per language. A file of an added kind is not part of it: it runs as "Tests of an added kind" says. The result of each file follows "Run result rule", so it is never `pass` for tests that did not run.
 - The run result of a file is that of the last run that completed. When a re-run cannot complete, the fix loop ends and the Reason of the test case says so.
 
 ## Step 6: Fix
@@ -72,7 +74,7 @@ The size of a test case is what "Size and group of a test case" in [general.md](
 - A readable group selects the test location: the wanted size is the size of that group (the smallest, when several select it). Write writes the test cases to fit it, with the double rule of `## Kinds of tests` in [general.md](general.md), so that review gives no `GRP-01` for them. The Reason cell says `size of group <name>`.
 - No readable group selects it: the wanted size comes from `## Kinds of tests` in [general.md](general.md), and the Reason cell says why the Group is `none`. Review can report `GRP-01` there. That is a defined exception: review can report `GRP-01` for a written test case there. It holds when the language has no group, every group is unreadable, the rules file is missing or malformed, or the test location is outside every group. Review checks no `GRP-01` where [general.md](general.md) says it is not checked.
 - The Group and Size cells hold what review's sizing gives for the file as written: the smallest-size readable group that selects it, else Group `none` and the wanted size.
-- Write never writes a test case that needs more than medium. A large group size is only the Size cell value that review gives.
+- Write never writes a test case that needs more than medium. A large group size is only the Size cell value that review gives. The one exception is a test of an added kind that the user accepted by naming the kind ("Tests of an added kind").
 
 ## Libraries and conventions
 
@@ -105,6 +107,85 @@ The placeholders of a pattern are those of "Optional keys" in [SKILL.md](SKILL.m
 
 A derived or pattern path belongs to its own product file. When the file already exists, write adds its test cases to it and changes no existing test case. An inline test module in the product file is never a location, because write edits no product file.
 
+## Tests of an added kind
+
+[general.md](general.md) holds the added kinds, their sizes, their default paths and when a group needs a service. [large.md](large.md) holds the tool facts.
+
+### The kind that the user names
+
+The kind is the first argument of `/testing write`, or the added kind that the request names. An argument that is both a kind name and an existing path is the kind. With a named kind, write creates tests of that kind only, for the product files in scope. Without a named kind, write creates no test of an added kind.
+
+### No tool, no group
+
+Write creates no file when something that the test needs is missing. It adds the line `Not written: <path> (<reason>).` for each file in scope, where the path is the product file. In a reason, `<path>` is the path of the test file. The reason is the first of these that applies:
+
+1. `no tool for kind <kind>`: the repo has no tool for the kind.
+2. `tool <name> is not covered`: [large.md](large.md) does not cover the tool of the repo (for example Locust, Artillery, thirtyfour or fantoccini).
+3. `no group for kind <kind>`: the rules file records no group of the kind for the language of the product file.
+4. `no test location is known` ("Test location").
+5. `no group of kind <kind> selects <path>`: each group of the kind can be read, and none selects the path.
+6. `the tool does not collect <path>`: the config of the tool leaves the path out ("Collects" in [large.md](large.md)).
+7. `<name> would also run it`: the test is large by kind, and a command whose selection can be read includes the path. The name is `the default command` or `group <name>` (a small or medium group).
+8. `no test point`, else `no test case has a source for its expected value` ("Step 2: Choose").
+
+- **The tool of the kind** is what the commands of the recorded groups of the kind run. When no such command names a tool, it is `detected.large_tools.<kind>`. Reason 1 applies when both are empty. Reason 2 applies when none of them is covered. For `e2e-service`, a recorded group with service keys counts as a covered tool: write uses the test runner of the language and a plain client, with no Testcontainers. Write adds no tool.
+- **A group of the kind** has this `kind`, or has no `kind` and selects the test path. For `contract`, a group counts only when its size is at least the size of the test: medium when both sides run locally, large when the test calls a remote service. A group that runs Schemathesis or oasdiff runs no test file, so it never counts.
+- **A medium `contract` test that calls a provider outside its test process** is left out of the default command too: when the default command would run it, the reason is `the default command would also run it`. In Rust, write creates it with the `#[ignore = "<reason>"]` attribute of a large test ("Ignored tests in Rust" in [large.md](large.md)), so the default command does not run it and this reason does not apply.
+
+With reason 1, 3, 5 or 7, the report also gets the note line `Missing for large tests: <kind>. Run /testing setup.`
+
+### Group
+
+- When several readable groups of the kind select the file, it runs in one: the group with the smallest size, then the first one in the rules file. The `Group` cell holds its name, the `Size` cell its size, and only its service keys are used.
+- When no readable group of the kind selects the file and one or more groups of the kind cannot be read, write uses the first of these in the rules file, and runs only its command. The `Group` cell holds its name, the `Size` cell its recorded size, and there is no `No group:` line for the file. The run shows if the command executes the test.
+
+### Test data
+
+Each test makes its own data (`PAR-02`). A seed command is a part of `start`. The tests read the address of the service from the config of the tool or from the environment.
+
+### Command
+
+- A file of an added kind runs with the command of its group, in the `root` of the group (default: the root of its language), narrowed to the files that write wrote to, with 2 workers ("Named files" and "2 workers" in [large.md](large.md)).
+- There is one run for each group. A failure that names no test case counts only for the files of that run.
+- k6 takes one script, so each script is one run, one after the other, and each file section has its own `Command:` line with its script.
+- Set `CI=true` and stop a run that lasts more than 10 minutes. The one exception to `CI=true` is in "Playwright" of [large.md](large.md).
+- Write adds the reporter argument that [large.md](large.md) names for Playwright (`--reporter=list`), else the one that the loaded entry names.
+
+### Service run
+
+A group that needs a service ("Services" in [general.md](general.md)), has no service keys and has nothing else that starts the service gives `not run (no start command for group <name>)`.
+
+For a group with service keys, do these steps in this order. Run each command in the `root` of the group.
+
+1. Run the readiness check. When it passes, the service was running: use it, and skip steps 2, 3 and 5.
+2. Run `start` in the background, and keep its process id or task id.
+3. Repeat the readiness check until it passes, `ready_timeout_s` is over, or `start` exits with an error. An exit of `start` with code 0 is no error.
+4. Run the group command, with the 10-minute stop. When the check did not pass, do not run it.
+5. Always run `stop`, also after a failed start, a failed run or a stopped run. Then end the `start` process and the processes that it started, when they still run. Never end a process that write did not start.
+
+A readiness check passes when: `ready_url` answers with a status from 200 to 399 (follow no redirect); `ready_port` accepts a TCP connection on `127.0.0.1`; `ready_command` exits with 0.
+
+With several runs for one group (k6 scripts, or a run again after a fix), steps 1 to 3 come once before the first run, and step 5 comes once after the last one.
+
+Write removes only the containers and volumes that its run created. It never runs a prune command.
+
+### Load run
+
+- A write run of k6 is short and local: at most 2 virtual users and at most 10 seconds, limited to 2 CPU cores by the operating system ("k6" in [large.md](large.md)). When no such limit is available, the result is `not run (no CPU limit available)`.
+- Before the run, read the target from the script, its imports and the environment that the group command sets. A target that is not loopback gives `not run (remote target)`, unless the user names that target for this run. A target that write cannot read gives `not run (target unknown)`.
+- The first of these that applies gives the result: the target, then `no start command for group <name>`, then the CPU limit. Settle all three before the service run, so write starts no service for a run that it does not make.
+- A full load run is for the user to start.
+
+### Result of an added kind
+
+The "Run result rule" applies, with these additions:
+
+- `not run (start failed: <reason>)`: `start` exits with an error, for example because its port is taken.
+- `not run (service not ready after <n> s)`: the readiness check does not pass in time. `<n>` is `ready_timeout_s`.
+- A `not run` result gets no fix try and no `## Kept failing` row.
+- A k6 script is one test case, named by its file name, so its table has one row with the file name in the `Test` cell. It is shown as executed when the summary has at least one iteration. A crossed threshold is a failure of this test case: `fail (<file name>)`. The `Expected` cell of `## Found bugs`, or the `Reason` cell of `## Kept failing`, names the threshold.
+- A failed `stop` adds the note line `Stop failed for group <name>: <command> (<exit code or reason>).`, one for each group.
+
 ## Criterion for test wrong or product wrong
 
 Before a fix, name the source of the expected value of the failing assertion: a spec or ticket line, documentation, a doc comment, a type or interface contract, or the words of the user. The source must exist before the run. An observed value of the code under test is never a source. Then:
@@ -123,16 +204,18 @@ The report is your final message. It has these parts, in this order.
 1. The title `# testing write: <scope>`. The scope is the product files, joined with a comma and a space. It is `none` for an empty scope and for a failed intake.
 2. The line `**Result: N files, N pass, N fail, N not run, N bugs.**` The counts are test files by run result, and found bugs. An empty scope and a failed intake have all zeros.
 3. The note lines, each at most once, in this order. The empty-scope report has only the line `No product file in scope. Name the files to test.` The failed-intake report has only the line `Intake failed: <message>.` Neither has a file section or another note. Otherwise:
-   - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`.
+   - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`, with one exception: the `Missing for large tests:` line.
    - The line `Invalid settings, ignored: <path> (<message>)[; ...].` Write it only when `rules.invalid_settings` is not empty. Each entry is one `path` and its `message`.
    - The line `No group: <languages>. Tests are placed at the named, pattern or derived path.` The languages are each entry value (`rust`, `typescript`, `python` or `general`) that has a test case with Group `none`.
    - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files. A report whose every product file is not written has no file section and a Result line of zeros.
+   - The line `Missing for large tests: <kind>. Run /testing setup.`, as "No tool, no group" says.
+   - One line `Stop failed for group <name>: <command> (<exit code or reason>).` for each group whose `stop` failed. These are the last note lines.
 4. One section per test file, `## File: <path>`, in the order of the files. It holds the table with the header `| Test | Point | Kind | Size | Group | Reason |`, then the line `Command: ...`, then the line `Run result: ...`.
-   - One table row for each new test case. `Kind` is `unit`, `integration`, `property` or `snapshot`. `Size` is `small`, `medium` or `large`. `Group` is a group name or `none`.
+   - One table row for each new test case. `Kind` is `unit`, `integration`, `property`, `snapshot`, `e2e-browser`, `e2e-service`, `contract` or `load`. `Size` is `small`, `medium` or `large`. `Group` is a group name or `none`.
    - The `Point` cell names the public interface or the system boundary that the test goes through.
    - In the Reason cell, the one-line why comes first, then `; wanted <size>` or the no-group explanation when "Group and size" requires it.
    - The `Command` line is `Command: <command as run, with the worker flag>`. A known command that was not started is `Command: <command>`. A command that started and was then stopped is written as run. `Command: none` means no command is known. `CI=true` is not part of the line.
-   - The `Run result` line is `Run result: pass`, `Run result: fail (<names>)` or `Run result: not run (<reason>)`. The files of a language share one command. The result is per file ("Run result rule"). A name of a failing existing test case has the suffix ` (existing)`. Names are separated by a comma and a space. When the command runs as it is (step 2 of "Timed run" in [review.md](review.md)), only in-scope test cases are kept, so no existing test case is listed.
+   - The `Run result` line is `Run result: pass`, `Run result: fail (<names>)` or `Run result: not run (<reason>)`. The files of a language share one command, except the files of an added kind ("Command" in "Tests of an added kind"). The result is per file ("Run result rule"). A name of a failing existing test case has the suffix ` (existing)`. Names are separated by a comma and a space. When the command runs as it is (step 2 of "Timed run" in [review.md](review.md)), only in-scope test cases are kept, so no existing test case is listed.
    - A test case is matched by its file path and its name, so two files may hold the same name.
 5. The section `## Found bugs`, only when a test case is a found bug. Its header is `| File | Test | Where | Expected | Source |`. `Where` is the `file:line` of the failing assertion, else the call under test in the test file when the product code failed with an error, panic or crash. `Expected` is the expected value as the assertion writes it. Then the section `## Kept failing`, only when a test case is kept failing. Its header is `| File | Test | Reason |`. Both come after the file sections, in this order.
    - Every test case in them is a row of a file table and is named in the `fail` run result of that file. The one exception is a Kept failing row whose Test is `(file)`: it has no row in a file table and is named by its File cell in the `fail` run result of that file.

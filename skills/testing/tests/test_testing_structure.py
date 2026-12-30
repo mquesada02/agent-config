@@ -801,6 +801,33 @@ class LargeModuleTest(unittest.TestCase):
                     self.assertRegex(body, rf"(?m)^- \*\*{fact}\*\*: \S")
 
 
+class LargeWriteTextTest(unittest.TestCase):
+    """The rules of a write run for a test of an added kind, which the model reads and no script decides."""
+
+    def holds(self, path, *parts):
+        text = read(path)
+        for part in parts:
+            with self.subTest(part):
+                self.assertIn(part, text)
+
+    def test_large_md_runs_a_playwright_web_server_group_without_ci(self):
+        self.holds(LARGE_MD, "write runs a group with no service keys and such a config without `CI=true` and with "
+                   "`--reporter=list`", "`not run (start failed: <reason>)`, with no fix try and no `## Kept failing` row")
+
+    def test_write_creates_an_added_kind_only_on_its_name(self):
+        self.holds(WRITE_MD, "Without a named kind, write creates no test of an added kind.",
+                   "An argument that is both a kind name and an existing path is the kind.")
+        self.holds(GENERAL_MD, "The one exception is a test of an added kind that the user accepted by naming the kind",
+                   "A test of an added kind that the user accepted uses the real service.",
+                   "A test of an added kind that the user accepted can be large.")
+
+    def test_write_gives_the_service_run_and_the_load_limits(self):
+        self.holds(WRITE_MD, "Always run `stop`, also after a failed start, a failed run or a stopped run.",
+                   "Never end a process that write did not start.", "at most 2 virtual users and at most 10 seconds",
+                   "It never runs a prune command.")
+        self.holds(LARGE_MD, "taskset -c 0,1 k6 run --vus 2 --duration 10s <script>")
+
+
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
 CASE_NAME_AREAS = {"assert": "ASSERT", "run": "RUN", "par": "PAR", "dbl": "DBL", "grp": "GRP", "rs": "RS",
                    "lrg": "LRG", "name": "NAME", "ts": "TS", "jest": "TS", "node": "TS"}

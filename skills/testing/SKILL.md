@@ -11,7 +11,7 @@ This skill helps write and judge runnable tests: fast, isolated, safe to run in 
 
 - `/testing setup`: detect the repo test facts, ask a short interview and write the repo rules file. See [setup.md](setup.md) and the setup flow below.
 - `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. Review knows the kind of each test file, checks large tests and reports a new or renamed test file that breaks a recorded path pattern. It never runs a "test that review does not run" ([general.md](general.md)). See [review.md](review.md) and the review flow below.
-- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. See [write.md](write.md) and the write flow below.
+- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. `/testing write <kind> <files>` creates the tests of one added kind (`e2e-browser`, `e2e-service`, `contract` or `load`): it starts the service of the group when it is not up, runs only the new files with the command of the group, stops what it started and reports. When something is missing, it creates no file and says why. See [write.md](write.md) and the write flow below.
 
 ## Setup flow
 
@@ -28,14 +28,14 @@ For `/testing review`, follow these steps in order:
 1. Scope. Take the candidate files, without a name filter: the paths the user names (a directory means the files below it that git does not ignore), else the changed files (`git diff --name-only` against the default branch, plus the working-tree changes).
 2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Then keep the files in scope by `detected.roles`: each file with the role `test`, and each file with the role `support` that fits the name-only rule (a path part is `test`, `tests` or `__tests__`, or the file name matches `*.test.<ext>`, `*.spec.<ext>`, `test_*` or `*_test.<ext>`). A path that does not exist is not kept. A path that the user names must be kept: "Scope" in [review.md](review.md) checks it and stops with a question when it fails. When no file is kept, stop and ask the user which files to review. Exit code 0 and exit code 1 both print the JSON, and you continue (exit code 1 with the JSON on stdout means that `rules.error` is set: this is a fallback, not a failed command). Exit code 1 with no JSON is a failed command: report the output and stop. Exit code 2 is a usage error: report the message, run no check and stop.
 3. General. Load [general.md](general.md). It is always loaded.
-4. Entries. For each distinct `entries` value of the files in scope, other than `general`, load `entries/<value>.md` when that file exists. When it does not exist, or when every file is `general`, use the general guidance only. Load [large.md](large.md) too when a recorded group has the size `large` or an added kind, or when a file in scope has an added kind ("Kind of a file" in [general.md](general.md)).
+4. Entries. For each distinct `entries` value of the files in scope, other than `general`, load `entries/<value>.md` when that file exists. When it does not exist, or when every file is `general`, use the general guidance only. Load [large.md](large.md) too when the user names an added kind, when a recorded group has the size `large` or an added kind, or when a file in scope has an added kind ("Kind of a file" in [general.md](general.md)).
 5. Review. Load [review.md](review.md) and follow it.
 
 ## Write flow
 
 For `/testing write`, follow these steps in order:
 
-1. Scope. Take the candidate files of the change, without a name filter, as step 1 of the review flow.
+1. Scope. When the first argument is an added kind, or the request names one, that is the kind of the run, and the argument is no candidate file. An argument that is both a kind name and an existing path is the kind. Take the candidate files of the change, without a name filter, as step 1 of the review flow.
 2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Exit codes 0 and 1 are read as in step 2 of the review flow. When intake fails (exit code 2, or exit code 1 with no JSON), ask nothing: write the failed-intake report (see "Report contract" in [write.md](write.md)) and stop. Then keep the product files by `detected.roles`: each file with the role `product`. A file that the user names is a product file unless its role is `test` or `interface`. A path that does not exist is not a product file. A candidate that is not kept is not in the title of the report and gets no `Not written:` line. When no product file is kept, ask nothing: write the empty-scope report (see "Report contract" in [write.md](write.md)) and stop.
 3. General. Load [general.md](general.md). It is always loaded.
 4. Entries. As step 4 of the review flow.
