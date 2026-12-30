@@ -495,7 +495,7 @@ def check_group_run(name, commands, match, fail):
         fail("run result", f"{name}: a failed group run is fail (exit code <n>), not fail ({failed})")
     if not (reason and reason.startswith(ADDED_REASON_STARTS)):
         return
-    if group_tool(command) == "oasdiff":
+    if "oasdiff" in group_tools(command):
         fail("run result", f"{name}: an oasdiff run has no service, target or operation, so not {reason!r}")
     elif not (reason == NO_OPERATION or TARGET_REASON.fullmatch(reason) or SERVICE_REASON.fullmatch(reason)):
         fail("run result", f"{name}: the reason {reason!r} has no valid form for a group run")
@@ -1177,7 +1177,7 @@ def selecting_groups(groups, path, repo="."):
     return names
 
 
-RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uvx"], ["uv", "run"], ["poetry", "run"],
+RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uv", "run"], ["poetry", "run"],
                    ["python", "-m"], ["python3", "-m"])
 # The extensions of the test files that each known tool runs.
 TOOL_EXTENSIONS = {
@@ -1216,10 +1216,11 @@ def intake_module():
     return module
 
 
-def group_tool(command):
-    """The tool that a group command starts, else None."""
-    word, args = tool_of(command)
-    return intake_module().command_tool([word, *args]) if word else None
+def group_tools(command):
+    """The tools that the simple commands of a group command start."""
+    intake = intake_module()
+    parts = intake.command_parts(command)
+    return {intake.command_tool(words) for words in parts if isinstance(words, list)}
 
 
 def fits_load(inside, pattern):
@@ -1299,7 +1300,7 @@ def added_group(repo, path, kind, size, languages):
     for index, group in enumerate(groups):
         if not isinstance(group, dict) or not isinstance(group.get("command"), str):
             continue
-        if group.get("kind", kind) != kind or re.search(r"\b(schemathesis|oasdiff)\b", group["command"]):
+        if group.get("kind", kind) != kind or group_tools(group["command"]) & {"schemathesis", "oasdiff"}:
             continue
         language = str(group.get("language"))
         if languages and language not in languages:

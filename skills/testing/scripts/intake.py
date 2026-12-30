@@ -1728,7 +1728,7 @@ COMMAND_TOOLS = {
 
 # The words that start another program: the program is the next word that is no flag.
 COMMAND_WRAPPERS = {
-    "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "poetry", "python", "python3", "env",
+    "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "uvx", "poetry", "python", "python3", "env",
 }
 ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 TOOL_IMAGES = {
