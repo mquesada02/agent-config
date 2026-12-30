@@ -634,25 +634,33 @@ def vitest_launcher_form(command):
     return False
 
 
+# What a JavaScript reader returns for a command that it cannot read. It is falsy (no file is selected), and
+# added_reads tells it apart from a readable command that selects another file.
+UNREADABLE = ""
+
+
 def vitest_group_selects(command, path):
     """Whether a plain Vitest group command selects a file for write (the write column of the TypeScript entry).
 
     Returns None when the command has no Vitest launcher word, so the caller keeps the old reading.
-    Returns False for a shell marker and for a launcher form that is not an exec form.
-    A launcher form that is not an exec form is a wrapper and selects no file.
+    Returns UNREADABLE for a token of the unreadable class and for a wrapper: a shell marker, or a
+    launcher form that is not an exec form.
     The write grader cannot read the Vitest config, so a project token narrows nothing."""
     words = command_words(command, VITEST_EXEC)
     if words is None:
-        return False if vitest_launcher_form(command) else None
+        return UNREADABLE if vitest_launcher_form(command) else None
     if has_wrapper_marker(command):
-        return False
+        return UNREADABLE
     flat = flat_tokens(words, VITEST_FIXED_FLAGS)
     subcommand = flat[0] if flat and flat[0] in VITEST_SUBCOMMANDS else None
-    if subcommand in ("watch", "dev", "related", "list", "bench"):
+    if subcommand == "related":
+        return UNREADABLE
+    if subcommand in ("watch", "dev", "list", "bench"):
         return False
     if subcommand is None and "--run" not in flat:
         return False
     operands, directories = [], []
+    no_file = False  # A readable token selects no file; a later unreadable token still wins.
     index = 1 if subcommand else 0
     while index < len(flat):
         token = flat[index]
@@ -663,26 +671,26 @@ def vitest_group_selects(command, path):
                 return False
             directories.append(flat[index + 1])
             index += 2
-        elif token in ("--watch", "-w"):
-            return False
         elif token in VITEST_UPDATE_FLAGS:
             if index + 1 < len(flat) and flat[index + 1] in VITEST_NO_UPDATE:
                 index += 2
             else:
-                return False
+                no_file = True
+                index += 1
         elif token in VITEST_NAME_FLAGS:
-            return False
+            no_file = True
+            index += 2
         elif token in VITEST_PROJECT_FLAGS or token in VITEST_FIXED_VALUE_FLAGS:
             index += 2
         elif token.split("=", 1)[0] in VITEST_FIXED_FLAGS:
             index += 1
         elif token.startswith("-") or re.search(r":\d+$", token):
-            return False
+            return UNREADABLE
         else:
             operands.append(token[2:] if token.startswith("./") else token)
             index += 1
     below = not directories or any(path_below(directory, path) for directory in directories)
-    return below and (not operands or any(operand in path for operand in operands))
+    return not no_file and below and (not operands or any(operand in path for operand in operands))
 
 
 def path_below(directory, path):
@@ -698,6 +706,7 @@ JEST_FIXED_FLAGS = (
 )
 JEST_FIXED_VALUE_FLAGS = ("--maxWorkers", "-w", "--outputFile", "--reporters")
 JEST_UPDATE_MODES = ("-u", "--updateSnapshot", "--updateSnapshot=true")
+JEST_NAME_FLAGS = ("-t", "--testNamePattern")
 
 
 def flat_tokens(words, boolean_flags=()):
@@ -743,16 +752,17 @@ def jest_group_selects(command, path):
     """Whether a plain Jest group command selects a file for write (the write column of the TypeScript entry).
 
     Returns None when the command is not an exec form of Jest, so the caller keeps the old reading.
-    A wrapper (a shell marker outside quotes) selects no file."""
+    Returns UNREADABLE for a token of the unreadable class and for a wrapper (a shell marker outside quotes)."""
     words = command_words(command, JEST_EXEC)
     if words is None:
         return None
     if has_wrapper_marker(command):
-        return False
+        return UNREADABLE
     if any(word in JEST_UPDATE_MODES for word in words):
         return False
     flat = flat_tokens(words, JEST_FIXED_FLAGS)
     patterns, operands = [], []
+    no_file = False  # A readable token selects no file; a later unreadable token still wins.
     by_path = any(token in ("--runTestsByPath", "--runTestsByPath=true") for token in flat)
     index = 0
     while index < len(flat):
@@ -766,25 +776,35 @@ def jest_group_selects(command, path):
             index += 2
         elif token in JEST_FIXED_VALUE_FLAGS:
             index += 2
+        elif token in JEST_NAME_FLAGS:
+            no_file = True
+            index += 2
+        elif token == "--selectProjects":  # Its values go up to the next flag.
+            no_file = True
+            index += 1
+            while index < len(flat) and not flat[index].startswith("-"):
+                index += 1
         elif token.split("=", 1)[0] in JEST_FIXED_FLAGS:
             index += 1
         elif token.startswith("-"):
-            return False
+            return UNREADABLE
         else:
             operands.append(token)
             index += 1
     selectors = [(pattern, False) for pattern in patterns] + [(operand, by_path) for operand in operands]
     if not selectors:
-        return True
+        return not no_file
     for selector, equal in selectors:
         if equal:
             continue
         if selector.startswith(("^", "/")):
-            return False
+            return UNREADABLE
         try:
             re.compile(selector)
         except re.error:
-            return False
+            return UNREADABLE
+    if no_file:
+        return False
     for selector, equal in selectors:
         if equal:
             if (selector[2:] if selector.startswith("./") else selector) == path:
@@ -801,6 +821,7 @@ NODE_FIXED_VALUE_FLAGS = (
     "--test-concurrency", "--test-reporter", "--test-reporter-destination", "--test-timeout",
     "--test-isolation", "--import", "--require", "-r", "--env-file",
 )
+NODE_NAME_FLAGS = ("--test-name-pattern", "--test-skip-pattern")
 
 
 def glob_regex(pattern):
@@ -830,14 +851,16 @@ def node_group_selects(command, path):
     """Whether a plain `node --test` group command selects a file for write (the write column of the TypeScript entry).
 
     Returns None when the command is not a `node` command, so the caller keeps the old reading.
-    A `node` command with no `--test` token is a wrapper (the TypeScript entry says so) and selects no file."""
+    A `node` command with no `--test` token is a wrapper (the TypeScript entry says so).
+    Returns UNREADABLE for a wrapper and for a token of the unreadable class."""
     words = command_words(command, (["node"],))
     if words is None:
         return None
     if "--test" not in re.split(r"[\s;|&<>`$()]+", command) or has_wrapper_marker(command):
-        return False
+        return UNREADABLE
     flat = flat_tokens(words)
     operands = []
+    no_file = False  # A readable token selects no file; a later unreadable token still wins.
     index = 0
     while index < len(flat):
         token = flat[index]
@@ -845,11 +868,19 @@ def node_group_selects(command, path):
             index += 2
         elif token in NODE_FIXED_FLAGS:
             index += 1
+        elif token == "--test-update-snapshots":
+            no_file = True
+            index += 1
+        elif token in NODE_NAME_FLAGS:
+            no_file = True
+            index += 2
         elif token.startswith("-"):
-            return False
+            return UNREADABLE
         else:
             operands.append(token)
             index += 1
+    if no_file:
+        return False
     if not operands:
         return True
     for operand in operands:
@@ -1043,20 +1074,14 @@ def selecting_groups(groups, path, repo="."):
     return names
 
 
-# The flags that select no test file. A command with another flag, that a reader refuses, is unreadable.
-FIXED_FLAGS = (
-    "--run", "--silent", "--ci", "--runInBand", "--test", "--workers", "--maxWorkers", "--test-concurrency",
-    "--reporter", "--test-reporter", "--project", "--runTestsByPath", "--dir", "-n", "-v", "-vv", "-q",
-    "--passWithNoTests", "-s", "--start-directory", "--durations",
-)
 RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uv", "run"], ["poetry", "run"],
                    ["python", "-m"], ["python3", "-m"])
 JS_TOOLS = ("playwright", "cypress", "vitest", "jest", "node", "k6")
 SIZE_RANK = {size: rank for rank, size in enumerate(SIZES)}
 # The flags of each browser runner that take the next word, and the ones that take none.
 BROWSER_VALUE_FLAGS = {
-    "playwright": ("--workers", "-j", "--reporter", "--project"),
-    "cypress": ("--reporter", "--project", "--workers"),
+    "playwright": ("--workers", "-j", "--reporter", "--project", "--output"),
+    "cypress": ("--reporter", "--reporter-options", "-o", "--project", "--workers"),
 }
 BROWSER_BOOLEAN_FLAGS = ("-q", "--quiet", "-x", "--silent", "--passWithNoTests", "--pass-with-no-tests")
 
@@ -1132,9 +1157,7 @@ def added_reads(command, inside, folder, ignored, load_pattern):
     for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
         if selected is None:
             selected = reader(command, inside)
-    if selected is False and any(t.startswith("-") and t not in FIXED_FLAGS for t in flat):
-        return None
-    return selected
+    return None if selected == UNREADABLE else selected
 
 
 def added_group(repo, path, kind, size, languages):

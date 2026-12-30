@@ -324,6 +324,26 @@ class AddedKindGroupTest(WriteGraderCase):
         self.check([group("other", "npx cypress run --workers=2 --spec tests/other/**", kind="e2e-browser")], "other",
                    False, path=path, kind="e2e-browser")
 
+    def test_a_readable_js_command_that_selects_elsewhere_does_not_count(self):
+        for command in ("npx jest --coverage tests/other", "npx jest --verbose tests/other", "npx jest -i tests/other",
+                        "npx jest -u tests/other", "npx jest -t smoke tests/service",
+                        "npx jest --selectProjects e2e tests/service", "npx vitest run --coverage tests/other",
+                        "npx vitest run --no-color tests/other", "npx vitest run --retry=2 tests/other",
+                        "npx vitest run -t smoke", "npx vitest run -u", "node --import tsx --test tests/other",
+                        "node --test --test-timeout=5000 tests/other", "node --test --test-update-snapshots",
+                        "node --test --test-name-pattern smoke tests/service"):
+            with self.subTest(command):
+                self.check([group("other", command)], "other", False)
+
+    def test_an_unreadable_js_command_can_run(self):
+        for command in ("npx jest --config e2e.config.js", "npx jest --bail tests/other", "npx jest /tests/other",
+                        "npx jest ^tests", "npx jest --project x tests/other", "npx jest -t smoke --bail",
+                        "npx vitest run --config x.ts", "npx vitest run -t smoke --shard=1/2",
+                        "npx vitest related tests/other/a.ts", "npx vitest run tests/other.ts:12",
+                        "npx --yes vitest run", "node --test --test-only tests/other", "node run-service-tests.js"):
+            with self.subTest(command):
+                self.check([group("run", command)], "run", True)
+
     def test_a_group_of_an_added_kind_does_not_count_for_a_present_kind(self):
         path = "src/users.test.ts"
         groups = [group("unit", "node --test", kind=None, size="small"), group("load", "k6 run", kind="load"),
@@ -345,6 +365,15 @@ class AddedKindGroupTest(WriteGraderCase):
                         "npx cypress run -s tests/e2e/users.e2e.ts"):
             with self.subTest(command):
                 self.check([group("e2e", command, kind="e2e-browser")], "e2e", True, path=path, kind="e2e-browser")
+
+    def test_an_output_option_selects_no_file(self):
+        path = "tests/e2e/users.e2e.ts"
+        for command in ("npx playwright test --output out tests/other",
+                        "npx cypress run --reporter-options out=x --spec tests/other/a.cy.ts",
+                        "npx cypress run -o out=x --spec tests/other/a.cy.ts"):
+            with self.subTest(command):
+                self.check([group("other", command, kind="e2e-browser")], "other", False,
+                           path=path, kind="e2e-browser")
 
     def test_a_cargo_group_with_an_unreadable_selector_can_run(self):
         path = "tests/users__service.rs"
