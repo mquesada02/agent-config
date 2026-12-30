@@ -212,7 +212,7 @@ A proposal is one row of the section `## Proposed large tests` ("Report contract
 1. The tool of the kind is not covered: `none (tool <name> is not covered)`.
 2. The repo has no tool for the kind, or no recorded group of the kind for the language of the files: `/testing setup, then /testing write <kind> <files>`.
 
-"The tool of the kind" is as "No tool, no group" says, so for `e2e-service` a recorded group with service keys counts as a covered tool. A recorded group of Schemathesis or oasdiff counts as a group of the kind `contract` here.
+"The tool of the kind" is as "No tool, no group" says, so for `e2e-service` a recorded group with service keys counts as a covered tool. A recorded group of Schemathesis or oasdiff counts as a group of the kind `contract` here, whatever its language and the language of the files.
 
 ## Interface files
 

@@ -931,6 +931,8 @@ class LargeWriteTextTest(unittest.TestCase):
                    "Load [large.md](large.md) before you fill the cell",
                    "1. The tool of the kind is not covered: `none (tool <name> is not covered)`.",
                    "`/testing setup, then /testing write <kind> <files>`.",
+                   "A recorded group of Schemathesis or oasdiff counts as a group of the kind `contract` here, "
+                   "whatever its language and the language of the files.",
                    "a recorded group with service keys counts as a covered tool",
                    "with two exceptions: the `Missing for large tests:` line and the `Command` cells of the proposals.",
                    "The user can also accept a row of the latest report in plain words")
