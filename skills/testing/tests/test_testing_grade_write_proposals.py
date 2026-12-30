@@ -69,6 +69,10 @@ class ProposedSectionTest(WriteGraderCase):
         self.assert_fail("proposals", plain(file_section() + proposed(("unit", "r", "/testing write unit src/a.js"))))
         self.assert_fail("proposals", plain(file_section() + proposed(("load", "", "/testing write load src/a.js"))))
         self.assert_fail("proposals", plain(file_section() + proposed(("load", "a speed goal"))))
+        for cells in (("load", "the `speed` goal", "/testing write load src/a.js"),
+                      ("load", "a speed goal", "none (tool `locust` is not covered)")):
+            with self.subTest(cells):
+                self.assert_fail("proposals", plain(file_section() + proposed(cells)))
 
     def test_the_kind_of_the_run_gets_no_proposal(self):
         self.assert_fail("proposals", large_report(section() + proposed()))

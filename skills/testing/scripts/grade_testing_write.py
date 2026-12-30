@@ -509,6 +509,8 @@ def check_proposed(body, run_kinds, fail):
             fail("proposals", f"a row has {len(cells)} cells, not {len(PROPOSED_COLUMNS)}")
             continue
         kind, reason, command = cells
+        if any("`" in cell for cell in cells):
+            fail("proposals", f"{kind}: the cells hold plain text, with no backticks")
         if kind not in ADDED_KINDS:
             fail("proposals", f"the Kind cell {kind!r} is not one of {', '.join(ADDED_KINDS)}")
             continue
