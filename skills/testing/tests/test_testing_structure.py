@@ -843,6 +843,58 @@ class LargeWriteTextTest(unittest.TestCase):
         self.holds(WRITE_MD, "also when a test then cannot connect: write starts no copy of the service",
                    "The command is plain text, with no backticks around it.")
 
+    def test_write_md_holds_each_group_and_command_rule_of_an_added_kind(self):
+        self.holds(
+            WRITE_MD,
+            "write creates tests of that kind only, for the product files in scope.",
+            "Write creates no file when something that the test needs is missing.",
+            "`no group for kind <kind>`: the rules file records no group of the kind for the language of the product",
+            "When no such command names a tool, it is `detected.large_tools.<kind>`.",
+            "a recorded group with service keys counts as a covered tool",
+            "Write adds no tool.",
+            "For `contract`, a group counts only when its size is at least the size of the test",
+            "A group that runs Schemathesis or oasdiff runs no test file, so it never counts.",
+            "With reason 1, 3, 5 or 7, the report also gets the note line",
+            "write uses the first of these in the rules file, and runs only its command.",
+            "there is no `No group:` line for the file.",
+            "The tests read the address of the service from the config of the tool or from the environment.",
+            "narrowed to the files that write wrote to, with 2 workers",
+            "There is one run for each group. A failure that names no test case counts only for the files of that run.",
+            "k6 takes one script, so each script is one run, one after the other",
+            "Set `CI=true` and stop a run that lasts more than 10 minutes.",
+            "Write adds the reporter argument that [large.md](large.md) names for Playwright (`--reporter=list`)")
+
+    def test_write_md_holds_each_step_of_the_service_run(self):
+        self.holds(
+            WRITE_MD,
+            "has nothing else that starts the service gives `not run (no start command for group <name>)`.",
+            "Run each command in the `root` of the group.",
+            "Run `start` in the background, and keep its process id or task id.",
+            "until it passes, `ready_timeout_s` is over, or `start` exits with an error. An exit of `start` with code 0",
+            "Run the group command, with the 10-minute stop. When the check did not pass, do not run it.",
+            "Then end the `start` process and the processes that it started, when they still run.",
+            "`ready_url` answers with a status from 200 to 399 (follow no redirect); `ready_port` accepts a TCP "
+            "connection on `127.0.0.1`; `ready_command` exits with 0.",
+            "steps 1 to 3 come once before the first run, and step 5 comes once after the last one.",
+            "Write removes only the containers and volumes that its run created.")
+
+    def test_write_md_holds_each_load_and_result_rule(self):
+        self.holds(
+            WRITE_MD,
+            "When no such limit is available, the result is `not run (no CPU limit available)`.",
+            "A target that is not loopback gives `not run (remote target)`, unless the user names that target",
+            "A target that write cannot read gives `not run (target unknown)`.",
+            "the target, then `no start command for group <name>`, then the CPU limit.",
+            "so write starts no service for a run that it does not make.",
+            "A full load run is for the user to start.",
+            "`not run (start failed: <reason>)`: `start` exits with an error",
+            "`not run (service not ready after <n> s)`: the readiness check does not pass in time.",
+            "A `not run` result gets no fix try and no `## Kept failing` row.",
+            "It is shown as executed when the summary has at least one iteration.",
+            "A crossed threshold is a failure of this test case: `fail (<file name>)`.",
+            "The `Expected` cell of `## Found bugs`, or the `Reason` cell of `## Kept failing`, names the threshold.",
+            "A failed `stop` adds the note line")
+
     def test_write_uses_the_keys_of_the_one_chosen_group(self):
         self.holds(WRITE_MD, "it runs in one: the group with the smallest size, then the first one in the rules file.",
                    "and only its service keys are used.")

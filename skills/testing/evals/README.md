@@ -49,7 +49,7 @@ Each folder holds one case:
 | `case.yaml` | The case name and its `scaffold.sh`. The `approve-*` and setup `-reply` cases also name `history.jsonl`, a recorded report or draft that the prompt replies to. A setup `-reply` case has no `repo/`: its scaffold runs the scaffold of its first turn. |
 | `scaffold.sh`, `repo/` | The synthetic fixture repo, copied into the workspace. |
 | `expect.json` | `expect`: rule ids that must appear. `forbid`: rule ids that must not appear. The setup cases and the write cases hold two empty lists. |
-| `expect-write.json` | Write cases only. The expectation of `grade_testing_write.py`, with the keys `tests` (required), `product`, `existing`, `grouped`, `fallback`, `error_line`, `result`, `bugs` and `command_contains`. |
+| `expect-write.json` | Write cases only. The expectation of `grade_testing_write.py`, with the keys `tests` (required), `product`, `existing`, `grouped`, `fallback`, `error_line`, `result`, `bugs`, `command_contains` and `test_size`. |
 | `expect-setup.json` | Setup `-reply` cases only. The expectation of `grade_testing_setup.py`, with the keys `set`, `unset`, `allow_missing`, `contains` and `absent`. |
 | `graders/*.md` | The in-run graders (plugin eval has no custom-code graders). |
 
