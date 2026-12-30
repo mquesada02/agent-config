@@ -74,6 +74,28 @@ class ProposedSectionTest(WriteGraderCase):
             with self.subTest(cells):
                 self.assert_fail("proposals", plain(file_section() + proposed(cells)))
 
+    def test_a_command_cell_holds_no_comma_between_its_files(self):
+        self.assert_pass(plain(file_section() + proposed(("load", "a speed goal", "/testing write load a.js b.js"))))
+        row = ("load", "a speed goal", "/testing write load a.js, b.js")
+        self.assert_fail("proposals", plain(file_section() + proposed(row)))
+
+    def test_a_reason_that_names_the_kind_stops_its_proposal(self):
+        note = "Not written: src/a.js (no tool for kind load).\n"
+        load = ("load", "a speed goal", "/testing write load src/a.js")
+        other = ("contract", "a new field", "/testing write contract src/a.js")
+        for row, check in ((load, self.assert_fail), (other, None)):
+            report = large_report(proposed(row), counts=NONE_COUNTS, scope="src/a.js",
+                                  notes=note + MISSING.format("load"))
+            if check:
+                check("proposals", report)
+            else:
+                self.assert_pass(report)
+
+    def test_a_table_before_the_proposals_has_no_exception_of_the_setup_rule(self):
+        section_text = file_section().replace("| adds two numbers |", "| run /testing setup |")
+        self.assertIn("/testing setup", section_text)
+        self.assert_fail("notes", plain(section_text + proposed()))
+
     def test_the_kind_of_the_run_gets_no_proposal(self):
         self.assert_fail("proposals", large_report(section() + proposed()))
         load = ("load", "a speed goal", "/testing write load src/users.ts")
@@ -154,6 +176,20 @@ class GroupRunTest(WriteGraderCase):
         self.assert_fail("run result", self.report(group_run().replace("Run result: pass\n", "")))
         self.assert_fail("sections", self.report(group_run() + "| Test |\n"))
         self.assert_fail("sections", self.report(group_run() + group_run(), counts=TWO_PASS))
+
+    def test_a_group_run_needs_a_name_and_a_valid_result_line(self):
+        self.assert_fail("sections", self.report(group_run(name="")))
+        self.assert_fail("run result", self.report(group_run(result="passed"), counts=NOT_RUN_COUNTS))
+        none = group_run(command="none", result="not run (the command cannot start)")
+        self.assert_pass(self.report(none, counts=NOT_RUN_COUNTS))
+        self.assert_fail("command", self.report(group_run(command="none", result="fail (exit code 1)"),
+                                                counts=FAIL_COUNTS))
+
+    def test_the_missing_line_of_a_group_run_names_contract(self):
+        note = "Not written: openapi.yaml (no group for kind contract).\n"
+        run = group_run(result="not run (the command cannot start)")
+        self.assert_pass(self.report(run, counts=NOT_RUN_COUNTS, notes=note + MISSING.format("contract")))
+        self.assert_fail("notes", self.report(run, counts=NOT_RUN_COUNTS, notes=note + MISSING.format("load")))
 
     def test_it_comes_after_the_file_sections_and_before_found_bugs(self):
         failed = section("contract", path="tests/contract/a.contract.ts", result="fail (adds a user)", size="medium")

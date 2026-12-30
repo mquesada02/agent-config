@@ -121,7 +121,7 @@ The user can also accept a row of the latest report in plain words (for example 
 
 A `contract` run with a recorded group of Schemathesis or oasdiff runs that group ("A tool with no test file"). When no other tool and no other group of the kind exists, the run creates no file and gets no `Not written:` line for the reasons below.
 
-Write creates no file when something that the test needs is missing. It adds the line `Not written: <path> (<reason>).` for each file in scope, where the path is the product file. In a reason, `<path>` is the path of the test file. The reason is the first of these that applies:
+Write creates no file when something that the test needs is missing. It adds the line `Not written: <path> (<reason>).` for each file in scope, where the path is the product file or the interface file. In a reason, `<path>` is the path of the test file. The reason is the first of these that applies:
 
 1. `no tool for kind <kind>`: the repo has no tool for the kind.
 2. `tool <name> is not covered`: [large.md](large.md) does not cover the tool of the repo (for example Locust, Artillery, thirtyfour or fantoccini).

@@ -76,10 +76,11 @@ MISSING = re.compile(rf"^Missing for large tests: ({ADDED})\. Run /testing setup
 STOP_FAILED = re.compile(r"^Stop failed for group (.+?): .+ \(.+\)\.$")
 # The not run reasons of a test of an added kind. A reason that starts like one of them must have its form.
 SERVICE_REASON = re.compile(r"start failed: .+|service not ready after \d+ s|no start command for group .+")
+LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
+# The fail form of a group run: an exit code that is not 0.
 GROUP_FAIL = re.compile(r"exit code -?[1-9]\d*")
 # The not run reason that only a Schemathesis run has.
 NO_OPERATION = "no operation tested"
-LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
 ADDED_REASON_STARTS = (
     "start failed", "service not ready", "no start command", "no CPU limit", "remote target", "target unknown",
     NO_OPERATION,
@@ -258,7 +259,7 @@ def check_report(text):
     if forms and scope is not None:
         fail("forms", "the empty-scope and failed-intake lines need the scope none")
 
-    # the one mention of the setup command, beside the Missing for large tests line and the proposals
+    # the one mention of the setup command, beside the Missing for large tests line and the Command cells of the proposals
     mentions = without_exceptions(lines)
     for index, line in enumerate(mentions):
         if SETUP_MENTION in line and not line.strip().startswith(FALLBACK_PREFIXES):

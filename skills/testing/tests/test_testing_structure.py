@@ -994,6 +994,44 @@ class LargeWriteTextTest(unittest.TestCase):
                    'Without a named kind, write creates no large test: it proposes one, with the reason and the command',
                    'When no product file and no interface file is kept, ask nothing')
 
+    def test_each_rule_with_a_condition_is_held_with_its_result(self):
+        self.holds(WRITE_MD,
+                   'The one exception is the tool-only `contract` run of "No tool, no group": its report names the files in the title only.',
+                   'A run with no named kind only proposes such a test ("Proposals").',
+                   'The flow in [SKILL.md](SKILL.md) has already found the product files and the interface files',
+                   'then "No tool, no group" gives the reason.',
+                   'A `contract` run with a recorded group of Schemathesis or oasdiff runs that group',
+                   'the run creates no file and gets no `Not written:` line for the reasons below.',
+                   'where the path is the product file or the interface file.',
+                   'A group that runs Schemathesis or oasdiff runs no test file, so it never counts. It is run as "A tool with no test file" says.',
+                   'Run the group command in the `root` of the group, with the flag of "2 workers" in [large.md](large.md) when the tool has one',
+                   'It is `not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code.',
+                   'The `not run` reasons of "Run result rule" and "Result of an added kind" apply too.',
+                   'It adds a proposal when it judges that the change needs one',
+                   'The first of these that applies replaces the command:',
+                   '2. The repo has no tool for the kind, or no recorded group of the kind for the language of the files: `/testing setup, then /testing write <kind> <files>`.',
+                   'A file with the role `interface` (an OpenAPI document or a `.sql` file) is no product file.',
+                   'Load the entry of that language',
+                   'When the user names or accepts the kind `contract` or `e2e-service`, write treats the file as a product file for that kind.',
+                   'For another named kind it gets the line `Not written: <path> (no test point).`',
+                   'With interface files and no product file, write makes no test of a present kind.',
+                   'the report has the title with these files, a Result line of zeros, the lines and the proposals.',
+                   'With product files too, the title holds the product files',
+                   'The scope is the product files ("Interface files" says when it holds interface files)',
+                   '(the exception is the tool-only `contract` run of "No tool, no group")',
+                   'A report whose every product file is not written has no file section and, with no group run, a Result line of zeros.',
+                   'One section `## Group run: <group name>` for each group run',
+                   'Both come after the file sections and the group runs, in this order.',
+                   'The section `## Proposed large tests`, only when there is a proposal. It is the last section.',
+                   'Its header is `| Kind | Reason | Command |`, with one row for each proposed kind.')
+        self.holds(SKILL_MD,
+                   'or the user accepts a proposed row of the latest write report, that is the kind of the run, and the argument is no candidate file.',
+                   'also for a change of only an OpenAPI document or a `.sql` file.')
+        self.holds(GENERAL_MD,
+                   'Write proposes a test of an added kind when it judges that the change needs one',
+                   'crosses pages or needs the server, and no lower level shows it.',
+                   'a real dependency (a database query, a queue, a migration).')
+
     def test_write_md_holds_each_rule_of_a_group_run(self):
         self.holds(WRITE_MD, "`/testing write contract <files>` creates no file for them.",
                    "`## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table.",
