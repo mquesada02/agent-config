@@ -655,12 +655,9 @@ def vitest_group_selects(command, path):
     subcommand = flat[0] if flat and flat[0] in VITEST_SUBCOMMANDS else None
     if subcommand == "related":
         return UNREADABLE
-    if subcommand in ("watch", "dev", "list", "bench"):
-        return False
-    if subcommand is None and "--run" not in flat:
-        return False
     operands, directories = [], []
-    no_file = False  # A readable token selects no file; a later unreadable token still wins.
+    # A readable token or a command that runs no test selects no file; a later unreadable token still wins.
+    no_file = subcommand in ("watch", "dev", "list", "bench") or (subcommand is None and "--run" not in flat)
     index = 1 if subcommand else 0
     while index < len(flat):
         token = flat[index]
@@ -758,17 +755,18 @@ def jest_group_selects(command, path):
         return None
     if has_wrapper_marker(command):
         return UNREADABLE
-    if any(word in JEST_UPDATE_MODES for word in words):
-        return False
     flat = flat_tokens(words, JEST_FIXED_FLAGS)
     patterns, operands = [], []
-    no_file = False  # A readable token selects no file; a later unreadable token still wins.
+    # A readable token or an update mode selects no file; a later unreadable token still wins.
+    no_file = any(word in JEST_UPDATE_MODES for word in words)
     by_path = any(token in ("--runTestsByPath", "--runTestsByPath=true") for token in flat)
     index = 0
     while index < len(flat):
         token = flat[index]
-        if token == "--updateSnapshot":
-            index += 2
+        if token == "-u":
+            index += 1
+        elif token == "--updateSnapshot":  # Bare, or with the value that flat_tokens split off.
+            index += 2 if flat[index + 1:index + 2] in (["true"], ["false"]) else 1
         elif token == "--testPathPatterns":
             if index + 1 >= len(flat):
                 return False

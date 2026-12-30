@@ -340,7 +340,11 @@ class AddedKindGroupTest(WriteGraderCase):
                         "npx jest ^tests", "npx jest --project x tests/other", "npx jest -t smoke --bail",
                         "npx vitest run --config x.ts", "npx vitest run -t smoke --shard=1/2",
                         "npx vitest related tests/other/a.ts", "npx vitest run tests/other.ts:12",
-                        "npx --yes vitest run", "node --test --test-only tests/other", "node run-service-tests.js"):
+                        "npx --yes vitest run", "node --test --test-only tests/other", "node run-service-tests.js",
+                        "npx jest -u --config x.js tests/other", "npx jest --updateSnapshot --config x.js",
+                        "npx vitest watch --config x.ts tests/other", "npx vitest dev --config x.ts",
+                        "npx vitest list --config x.ts", "npx vitest bench --config x.ts",
+                        "npx vitest --config x.ts tests/other", "npx vitest --changed"):
             with self.subTest(command):
                 self.check([group("run", command)], "run", True)
 
