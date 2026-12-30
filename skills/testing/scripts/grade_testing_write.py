@@ -4,8 +4,8 @@
 Usage: grade_testing_write.py REPORT [--repo DIR] [--expect FILE] [--before DIR]
 
 REPORT is a path, or - for stdin. The report checks always run: title, result line, notes,
-sections, tables, Command and Run result lines, counts, Found bugs, Kept failing, and the
-empty-scope and failed-intake forms.
+sections, tables, Command and Run result lines, group runs, counts, Found bugs, Kept failing,
+Proposed large tests, and the empty-scope and failed-intake forms.
 --repo and --expect are given together. They add the repo checks on the folder after the run.
 --before is the fixture repo as it was before the run. It is needed when --expect holds the key
 product or existing.
@@ -76,14 +76,19 @@ MISSING = re.compile(rf"^Missing for large tests: ({ADDED})\. Run /testing setup
 STOP_FAILED = re.compile(r"^Stop failed for group (.+?): .+ \(.+\)\.$")
 # The not run reasons of a test of an added kind. A reason that starts like one of them must have its form.
 SERVICE_REASON = re.compile(r"start failed: .+|service not ready after \d+ s|no start command for group .+")
+GROUP_FAIL = re.compile(r"exit code -?\d+")
+# The one not run reason of a run of a tool with no test file.
+NO_OPERATION = "no operation tested"
 LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
 ADDED_REASON_STARTS = (
     "start failed", "service not ready", "no start command", "no CPU limit", "remote target", "target unknown",
+    NO_OPERATION,
 )
 FALLBACK_PREFIXES = ("Detected for this run: ", "Rules file error: ")
 FILE_COLUMNS = ["Test", "Point", "Kind", "Size", "Group", "Reason"]
 BUG_COLUMNS = ["File", "Test", "Where", "Expected", "Source"]
 KEPT_COLUMNS = ["File", "Test", "Reason"]
+PROPOSED_COLUMNS = ["Kind", "Reason", "Command"]
 KINDS = ("unit", "integration", "property", "snapshot") + ADDED_KINDS
 SIZES = ("small", "medium", "large")
 PLACE = re.compile(r"\S+:\d+")
@@ -253,38 +258,50 @@ def check_report(text):
     if forms and scope is not None:
         fail("forms", "the empty-scope and failed-intake lines need the scope none")
 
-    # the one mention of the setup command, beside the Missing for large tests line
-    for index, line in enumerate(lines):
-        if SETUP_MENTION in line and not line.strip().startswith(FALLBACK_PREFIXES) and not MISSING.match(line.strip()):
+    # the one mention of the setup command, beside the Missing for large tests line and the proposals
+    mentions = without_exceptions(lines)
+    for index, line in enumerate(mentions):
+        if SETUP_MENTION in line and not line.strip().startswith(FALLBACK_PREFIXES):
             fail("notes", f"line {index + 1} mentions {SETUP_MENTION}, which only the fallback line may")
-    if sum(line.count(SETUP_MENTION) for line in lines if not MISSING.match(line.strip())) > 1:
+    if sum(line.count(SETUP_MENTION) for line in mentions) > 1:
         fail("notes", f"{SETUP_MENTION} is mentioned more than once")
 
     # sections
-    file_sections, bug_at, kept_at, ranks = [], None, None, []
+    file_sections, run_sections, bug_at, kept_at, proposed_at, ranks = [], [], None, None, None, []
     for position, (i, heading) in enumerate(headings):
         end = headings[position + 1][0] if position + 1 < len(headings) else len(lines)
         body = lines[i + 1:end]
         if heading.startswith("## File: ") and len(heading) > len("## File: "):
             file_sections.append((heading[len("## File: "):].strip(), body))
             ranks.append(0)
+        elif heading.startswith("## Group run: ") and len(heading) > len("## Group run: "):
+            run_sections.append((heading[len("## Group run: "):].strip(), body))
+            ranks.append(1)
+        elif heading == "## Proposed large tests":
+            if proposed_at is not None:
+                fail("sections", "## Proposed large tests appears twice")
+            proposed_at = body
+            ranks.append(4)
         elif heading == "## Found bugs":
             if bug_at is not None:
                 fail("sections", "## Found bugs appears twice")
             bug_at = body
-            ranks.append(1)
+            ranks.append(2)
         elif heading == "## Kept failing":
             if kept_at is not None:
                 fail("sections", "## Kept failing appears twice")
             kept_at = body
-            ranks.append(2)
+            ranks.append(3)
         else:
             fail("sections", f"unknown section: {heading}")
     if ranks != sorted(ranks):
-        fail("sections", "the sections are not in the order File sections, Found bugs, Kept failing")
+        fail("sections", "the sections are not in the order File sections, Group runs, Found bugs, Kept failing, "
+                         "Proposed large tests")
     paths = [path for path, _ in file_sections]
     if len(set(paths)) != len(paths):
         fail("sections", "a ## File: section appears twice for the same path")
+    if len({name for name, _ in run_sections}) != len(run_sections):
+        fail("sections", "a ## Group run: section appears twice for the same group")
     if scope and file_sections and len(set(not_written)) >= len(scope):
         fail("notes", "every product file is not written, so the report has no file section")
 
@@ -304,21 +321,8 @@ def check_report(text):
                 fail("tables", f"{path}: the Kind cell {cells[2]!r} is not one of {', '.join(KINDS)}")
             if cells[3] not in SIZES:
                 fail("tables", f"{path}: the Size cell {cells[3]!r} is not one of {', '.join(SIZES)}")
-        commands = [line.strip() for line in body if line.strip().startswith("Command:")]
-        results = [line.strip() for line in body if line.strip().startswith("Run result:")]
-        if len(commands) != 1 or commands[0] == "Command:":
-            fail("command", f"{path}: needs exactly one Command: <command> line, found {len(commands)}")
-        if len(results) != 1:
-            fail("run result", f"{path}: needs exactly one Run result line, found {len(results)}")
-        word, held = None, []
-        match = RUN_RESULT.match(results[0]) if len(results) == 1 else None
-        if len(results) == 1 and match is None:
-            fail("run result", f"{path}: the Run result line {results[0]!r} has no valid form")
-        if match:
-            word = "pass" if match.group(1) == "pass" else ("fail" if match.group(2) else "not run")
-            held = [n.strip() for n in (match.group(2) or "").split(", ") if n.strip()]
-        if len(commands) == 1 and commands[0] == "Command: none" and word in ("pass", "fail"):
-            fail("command", f"{path}: Command: none needs Run result: not run, found {word}")
+        commands, match, word = run_lines(path, body, fail)
+        held = [n.strip() for n in (match.group(2) or "").split(", ") if n.strip()] if match else []
         new_names = [c[0] for c in rows if c]
         for name in held:
             if name.endswith(EXISTING) and name[:-len(EXISTING)] in new_names:
@@ -333,13 +337,28 @@ def check_report(text):
             "held": held,
         }
 
+    runs = []
+    for name, body in run_sections:
+        stray_lines(body, f"{name}: ", fail, prefixes=("Command:", "Run result:"))
+        commands, match, word = run_lines(name, body, fail)
+        check_group_run(name, commands, match, fail)
+        runs.append(word)
+
     added = {cells[2] for entry in model["files"].values() for cells in entry["rows"]
              if len(cells) == len(FILE_COLUMNS) and cells[2] in ADDED_KINDS}
     if added and (len(added) > 1 or any(added_kind(entry["rows"]) is None for entry in model["files"].values())):
         fail("tables", "a report with a test of an added kind holds tests of that one kind only")
+    if run_sections:
+        # Only the contract tools have no test file, so a report with a group run is a contract run.
+        if any(added_kind(entry["rows"]) != "contract" for entry in model["files"].values()):
+            fail("tables", "a report with a group run holds contract tests only")
+        added = added | {"contract"}
     # A run has one added kind, so the Missing line names it also for a reason that holds no kind.
     if missing and added and added != {missing[0]}:
         fail("notes", f"the Missing for large tests line names {missing[0]}, not the kind of the file sections")
+
+    if proposed_at is not None:
+        check_proposed(proposed_at, added, fail)
 
     # Found bugs and Kept failing
     bug_rows, kept_rows = [], []
@@ -412,13 +431,96 @@ def check_report(text):
 
     # counts
     if counts is not None:
-        words = [entry["word"] for entry in model["files"].values()]
+        words = [entry["word"] for entry in model["files"].values()] + runs
         expected = [len(words), words.count("pass"), words.count("fail"), words.count("not run"), len(bug_rows)]
         labels = ["files", "pass", "fail", "not run", "bugs"]
         for label, want, have in zip(labels, expected, counts):
             if want != have:
                 fail("counts", f"{label}: the report holds {want}, the Result line says {have}")
     return failures, model
+
+
+def without_exceptions(lines):
+    """The lines with the two exceptions of the setup rule blanked: the Missing for large tests line and the
+    Command cells of the proposals."""
+    out, proposing = [], False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            proposing = stripped == "## Proposed large tests"
+        if MISSING.match(stripped):
+            line = ""
+        elif proposing and stripped.startswith("|"):
+            line = "|".join(split_row(stripped)[:-1])
+        out.append(line)
+    return out
+
+
+def run_lines(where, body, fail):
+    """(Command lines, Run result match, result word) of a File or Group run section."""
+    commands = [line.strip() for line in body if line.strip().startswith("Command:")]
+    results = [line.strip() for line in body if line.strip().startswith("Run result:")]
+    if len(commands) != 1 or commands[0] == "Command:":
+        fail("command", f"{where}: needs exactly one Command: <command> line, found {len(commands)}")
+    if len(results) != 1:
+        fail("run result", f"{where}: needs exactly one Run result line, found {len(results)}")
+    match = RUN_RESULT.match(results[0]) if len(results) == 1 else None
+    if len(results) == 1 and match is None:
+        fail("run result", f"{where}: the Run result line {results[0]!r} has no valid form")
+    word = None
+    if match:
+        word = "pass" if match.group(1) == "pass" else ("fail" if match.group(2) else "not run")
+    if len(commands) == 1 and commands[0] == "Command: none" and word in ("pass", "fail"):
+        fail("command", f"{where}: Command: none needs Run result: not run, found {word}")
+    return commands, match, word
+
+
+def check_group_run(name, commands, match, fail):
+    """The checks of one Group run section beyond the lines that a File section also holds."""
+    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
+    if command.startswith("`"):
+        fail("command", f"{name}: the Command line holds the command with no backticks")
+    if match is None:
+        return
+    failed, reason = match.group(2), match.group(3)
+    if command == "none" and reason is None:
+        return
+    if failed and not GROUP_FAIL.fullmatch(failed):
+        fail("run result", f"{name}: a failed group run is fail (exit code <n>), not fail ({failed})")
+    if reason and reason.startswith(ADDED_REASON_STARTS):
+        if not (reason == NO_OPERATION or SERVICE_REASON.fullmatch(reason)):
+            fail("run result", f"{name}: the reason {reason!r} has no valid form for a group run")
+
+
+def check_proposed(body, run_kinds, fail):
+    """The section Proposed large tests. run_kinds holds the added kind of the run, which gets no proposal."""
+    stray_lines(body, "Proposed large tests: ", fail, prefixes=("|",))
+    header, rows = parse_table(body)
+    if header != PROPOSED_COLUMNS:
+        fail("proposals", f"the table columns are not {PROPOSED_COLUMNS}")
+    if not rows:
+        fail("proposals", "the section has no row")
+    seen = []
+    for cells in rows:
+        if len(cells) != len(PROPOSED_COLUMNS):
+            fail("proposals", f"a row has {len(cells)} cells, not {len(PROPOSED_COLUMNS)}")
+            continue
+        kind, reason, command = cells
+        if kind not in ADDED_KINDS:
+            fail("proposals", f"the Kind cell {kind!r} is not one of {', '.join(ADDED_KINDS)}")
+            continue
+        if kind in seen:
+            fail("proposals", f"the kind {kind} has two rows")
+        seen.append(kind)
+        if kind in run_kinds:
+            fail("proposals", f"the run creates {kind} tests, so it proposes none")
+        if not reason:
+            fail("proposals", f"{kind}: the Reason cell is empty")
+        # The files are paths, so a comma, a backtick or a second command is not part of them.
+        write = rf"/testing write {kind} [^\s,`]+(?: [^\s,`]+)*"
+        forms = rf"(?:/testing setup, then )?{write}|none \(tool \S+ is not covered\)"
+        if not re.fullmatch(forms, command) or command.count("/testing") > (2 if "setup, then" in command else 1):
+            fail("proposals", f"{kind}: the Command cell {command!r} has none of the three forms")
 
 
 def added_kind(rows):
@@ -1306,7 +1408,7 @@ def check_fallback(lines, expect):
     failures = []
     detected = [line for line in lines if line.strip().startswith("Detected for this run: ")]
     errors = [line.strip() for line in lines if line.strip().startswith("Rules file error: ")]
-    mentions = sum(line.count(SETUP_MENTION) for line in lines if not MISSING.match(line.strip()))
+    mentions = sum(line.count(SETUP_MENTION) for line in without_exceptions(lines))
     want = expect["fallback"]
 
     def fail(message):

@@ -1,0 +1,145 @@
+import unittest
+
+from test_testing_grade_write import BUG_SECTION, WriteGraderCase, file_section
+from test_testing_grade_write_large import FALLBACK, NONE_COUNTS, NOT_RUN_COUNTS, PASS_COUNTS, large_report, section
+
+PROPOSED = "## Proposed large tests\n\n| Kind | Reason | Command |\n|---|---|---|\n"
+SCHEMATHESIS = "schemathesis run openapi.yaml --url http://127.0.0.1:8000 --workers 2"
+OASDIFF = "oasdiff breaking --fail-on ERR origin/main:openapi.yaml openapi.yaml"
+TWO_PASS = "2 files, 2 pass, 0 fail, 0 not run, 0 bugs"
+FAIL_COUNTS = "1 files, 0 pass, 1 fail, 0 not run, 0 bugs"
+
+
+def proposed(*rows):
+    rows = rows or (("e2e-service", "the query changes", "/testing write e2e-service src/users.ts"),)
+    return PROPOSED + "".join(f"| {' | '.join(row)} |\n" for row in rows) + "\n"
+
+
+def group_run(name="fuzz", command=SCHEMATHESIS, result="pass"):
+    return f"## Group run: {name}\n\nCommand: {command}\nRun result: {result}\n\n"
+
+
+def plain(sections, counts=PASS_COUNTS, scope="src/a.js", notes=None):
+    notes = "No group: typescript. Tests are placed at the named, pattern or derived path.\n" if notes is None else notes
+    return large_report(sections, counts=counts, scope=scope, notes=notes)
+
+
+class ProposedSectionTest(WriteGraderCase):
+    def test_the_section_comes_last_with_its_header(self):
+        self.assert_pass(plain(file_section() + proposed()))
+        self.assert_pass(plain(file_section(result="fail (adds two numbers)") + BUG_SECTION + proposed(),
+                               counts="1 files, 0 pass, 1 fail, 0 not run, 1 bugs"))
+        self.assert_fail("sections", plain(proposed() + file_section()))
+        self.assert_fail("sections", plain(file_section(result="fail (adds two numbers)") + proposed() + BUG_SECTION,
+                                           counts="1 files, 0 pass, 1 fail, 0 not run, 1 bugs"))
+        self.assert_fail("sections", plain(file_section() + proposed() + proposed()))
+        self.assert_fail("sections", plain(file_section() + proposed() + "Run it next week.\n"))
+        self.assert_fail("proposals", plain(file_section() + proposed().replace("| Reason |", "| Why |")))
+        self.assert_fail("proposals", plain(file_section() + PROPOSED))
+
+    def test_interface_files_alone_give_a_report_of_proposals(self):
+        rows = proposed(("contract", "the document changes", "/testing write contract openapi.yaml"))
+        report = large_report(rows, counts=NONE_COUNTS, scope="openapi.yaml")
+        self.assert_pass(report)
+        self.assert_pass(large_report(rows, counts=NONE_COUNTS, scope="openapi.yaml", notes=FALLBACK))
+        self.assert_fail("forms", large_report(rows, counts=NONE_COUNTS, scope="none",
+                                               notes="No product file in scope. Name the files to test.\n"))
+
+    def test_each_form_of_the_command_cell(self):
+        for command in ("/testing write load src/a.js src/b.js",
+                        "/testing setup, then /testing write load src/a.js",
+                        "none (tool locust is not covered)"):
+            with self.subTest(command):
+                self.assert_pass(plain(file_section() + proposed(("load", "a speed goal", command))))
+        for command in ("/testing write load", "/testing write e2e-service src/a.js", "/testing setup",
+                        "/testing setup, then /testing write contract src/a.js", "`/testing write load src/a.js`",
+                        "none (tool is not covered)", "none", "npx vitest run",
+                        "/testing write load src/a.js, then /testing setup"):
+            with self.subTest(command):
+                self.assert_fail("proposals", plain(file_section() + proposed(("load", "a speed goal", command))))
+
+    def test_one_row_for_each_added_kind_with_a_reason(self):
+        load = ("load", "a speed goal", "/testing write load src/a.js")
+        contract = ("contract", "the response changes", "/testing write contract src/a.js")
+        self.assert_pass(plain(file_section() + proposed(load, contract)))
+        self.assert_fail("proposals", plain(file_section() + proposed(load, load)))
+        self.assert_fail("proposals", plain(file_section() + proposed(("unit", "r", "/testing write unit src/a.js"))))
+        self.assert_fail("proposals", plain(file_section() + proposed(("load", "", "/testing write load src/a.js"))))
+        self.assert_fail("proposals", plain(file_section() + proposed(("load", "a speed goal"))))
+
+    def test_the_kind_of_the_run_gets_no_proposal(self):
+        self.assert_fail("proposals", large_report(section() + proposed()))
+        load = ("load", "a speed goal", "/testing write load src/users.ts")
+        self.assert_pass(large_report(section() + proposed(load)))
+
+    def test_only_the_command_cells_are_a_second_exception_of_the_setup_rule(self):
+        row = ("load", "a speed goal", "/testing setup, then /testing write load src/a.js")
+        other = ("contract", "a new field", "/testing setup, then /testing write contract src/a.js")
+        self.assert_pass(plain(file_section() + proposed(row, other)))
+        fallback = FALLBACK + "No group: typescript. Tests are placed at the named, pattern or derived path.\n"
+        self.assert_pass(plain(file_section() + proposed(row), notes=fallback))
+        self.assert_fail("notes", plain(file_section() + proposed(("load", "run /testing setup", row[2]))))
+
+
+class GroupRunTest(WriteGraderCase):
+    def report(self, sections, counts=PASS_COUNTS, notes=""):
+        return large_report(sections, counts=counts, scope="openapi.yaml", notes=notes)
+
+    def test_a_pass_of_two_group_runs_counts_two_files(self):
+        both = group_run() + group_run("breaking", OASDIFF)
+        self.assert_pass(self.report(both, counts=TWO_PASS))
+        self.assert_fail("counts", self.report(both))
+
+    def test_a_failure_has_the_exit_code_form_and_no_row_later(self):
+        failed = group_run(result="fail (exit code 1)")
+        self.assert_pass(self.report(failed, counts=FAIL_COUNTS))
+        for result in ("fail (openapi.yaml)", "fail (exit code)", "fail (GET /orders)"):
+            with self.subTest(result):
+                self.assert_fail("run result", self.report(group_run(result=result), counts=FAIL_COUNTS))
+        bug = ("## Found bugs\n\n| File | Test | Where | Expected | Source |\n|---|---|---|---|---|\n"
+               "| fuzz | GET /orders | openapi.yaml:5 | 200 | openapi.yaml |\n")
+        self.assert_fail("found bugs", self.report(failed + bug, counts="1 files, 0 pass, 1 fail, 0 not run, 1 bugs"))
+        kept = ("## Kept failing\n\n| File | Test | Reason |\n|---|---|---|\n"
+                "| fuzz | (file) | the answer is wrong |\n")
+        self.assert_fail("kept failing", self.report(failed + kept, counts=FAIL_COUNTS))
+
+    def test_the_not_run_reasons_of_a_group_run(self):
+        for reason in ("no operation tested", "start failed: port taken", "service not ready after 60 s",
+                       "no start command for group fuzz", "the command cannot start"):
+            with self.subTest(reason):
+                self.assert_pass(self.report(group_run(result=f"not run ({reason})"), counts=NOT_RUN_COUNTS))
+        for reason in ("start failed", "remote target", "no operation tested: 0 selected"):
+            with self.subTest(reason):
+                self.assert_fail("run result",
+                                 self.report(group_run(result=f"not run ({reason})"), counts=NOT_RUN_COUNTS))
+        self.assert_fail("run result", large_report(section("contract", result="not run (no operation tested)"),
+                                                    counts=NOT_RUN_COUNTS))
+
+    def test_a_group_run_holds_two_lines_and_no_table(self):
+        self.assert_fail("command", self.report(group_run().replace(f"Command: {SCHEMATHESIS}\n", "")))
+        self.assert_fail("command", self.report(group_run(command=f"`{SCHEMATHESIS}`")))
+        self.assert_fail("command", self.report(group_run(command="none")))
+        self.assert_fail("run result", self.report(group_run().replace("Run result: pass\n", "")))
+        self.assert_fail("sections", self.report(group_run() + "| Test |\n"))
+        self.assert_fail("sections", self.report(group_run() + group_run(), counts=TWO_PASS))
+
+    def test_it_comes_after_the_file_sections_and_before_found_bugs(self):
+        failed = section("contract", path="tests/contract/a.contract.ts", result="fail (adds a user)", size="medium")
+        bug = ("## Found bugs\n\n| File | Test | Where | Expected | Source |\n|---|---|---|---|---|\n"
+               "| tests/contract/a.contract.ts | adds a user | tests/contract/a.contract.ts:5 | 3 | README |\n\n")
+        counts = "2 files, 1 pass, 1 fail, 0 not run, 1 bugs"
+        self.assert_pass(self.report(failed + group_run() + bug, counts=counts))
+        self.assert_fail("sections", self.report(group_run() + failed + bug, counts=counts))
+        self.assert_fail("sections", self.report(failed + bug + group_run(), counts=counts))
+
+    def test_a_group_run_is_a_contract_run(self):
+        self.assert_fail("tables", self.report(section() + group_run(), counts=TWO_PASS))
+        self.assert_fail("tables", self.report(file_section() + group_run(), counts=TWO_PASS,
+                                               notes="No group: typescript. Tests are placed at the named, "
+                                                     "pattern or derived path.\n"))
+        contract = ("contract", "the document changes", "/testing write contract openapi.yaml")
+        self.assert_fail("proposals", self.report(group_run() + proposed(contract)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -915,6 +915,42 @@ class LargeWriteTextTest(unittest.TestCase):
             "The `Expected` cell of `## Found bugs`, or the `Reason` cell of `## Kept failing`, names the threshold.",
             "A failed `stop` adds the note line")
 
+    def test_general_md_holds_the_usual_cases_of_a_proposal(self):
+        self.holds(GENERAL_MD,
+                   "`e2e-browser`: the change alters a user flow in a browser that crosses pages or needs the server",
+                   "`e2e-service`: the change alters behavior that only shows with a real dependency",
+                   "`contract`: the change alters a request, a response or a message that another service uses, or an "
+                   "OpenAPI document.",
+                   "`load`: the ticket, the docs or the user names a speed or capacity goal for the changed code.")
+
+    def test_write_md_holds_each_proposal_rule(self):
+        self.holds(WRITE_MD, "Write never creates a test of an added kind on its own, `contract` included.",
+                   "at most one proposal for each added kind;",
+                   "none when an existing test of that kind already covers the changed behavior.",
+                   "Load [large.md](large.md) before you fill the cell",
+                   "1. The tool of the kind is not covered: `none (tool <name> is not covered)`.",
+                   "`/testing setup, then /testing write <kind> <files>`.",
+                   "a recorded group with service keys counts as a covered tool",
+                   "with two exceptions: the `Missing for large tests:` line and the `Command` cells of the proposals.",
+                   "The user can also accept a row of the latest report in plain words")
+
+    def test_write_md_holds_each_rule_of_an_interface_file(self):
+        self.holds(WRITE_MD, "the `language` of the first recorded group of the proposed or named kind, else the first "
+                   "detected language.", "write treats the file as a product file for that kind.",
+                   "`Not written: <path> (no test point).`",
+                   "For Rust, an interface file outside every crate gives no `<package>`",
+                   "write makes no test of a present kind.")
+        self.holds(SKILL_MD, "the interface files (each file with the role `interface`",
+                   "load for it the entry of the language that \"Interface files\"",
+                   "Load it again before you apply a reply to a `testing review` or `testing write` report.")
+
+    def test_write_md_holds_each_rule_of_a_group_run(self):
+        self.holds(WRITE_MD, "`/testing write contract <files>` creates no file for them.",
+                   "`## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table.",
+                   "It comes directly after the file sections and before `## Found bugs`.",
+                   "`not run (no operation tested)` when a Schemathesis run tested no operation",
+                   "A failed group run gets no fix try, and no row in `## Found bugs` or `## Kept failing`.")
+
     def test_write_uses_the_keys_of_the_one_chosen_group(self):
         self.holds(WRITE_MD, "it runs in one: the group with the smallest size, then the first one in the rules file.",
                    "and only its service keys are used.")

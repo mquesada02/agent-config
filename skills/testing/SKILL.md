@@ -1,6 +1,6 @@
 ---
 name: testing
-description: Use when writing or reviewing automated tests in a product repo, or when the user calls `/testing setup`, `/testing write` or `/testing review`. Setup writes the repo test rules file, write writes runnable tests for a change, and review judges existing tests against a rule catalogue. Load it again before you apply a reply to a `testing review` report.
+description: Use when writing or reviewing automated tests in a product repo, or when the user calls `/testing setup`, `/testing write` or `/testing review`. Setup writes the repo test rules file, write writes runnable tests for a change, and review judges existing tests against a rule catalogue. Load it again before you apply a reply to a `testing review` or `testing write` report.
 ---
 
 # Testing
@@ -11,7 +11,7 @@ This skill helps write and judge runnable tests: fast, isolated, safe to run in 
 
 - `/testing setup`: detect the repo test facts, ask a short interview and write the repo rules file. See [setup.md](setup.md) and the setup flow below.
 - `/testing review`: judge existing tests against the rule catalogue, report by severity, then fix only the approved findings. Review knows the kind of each test file, checks large tests and reports a new or renamed test file that breaks a recorded path pattern. It never runs a "test that review does not run" ([general.md](general.md)). See [review.md](review.md) and the review flow below.
-- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. `/testing write <kind> <files>` creates the tests of one added kind (`e2e-browser`, `e2e-service`, `contract` or `load`): it starts the service of the group when it is not up, runs only the test files that it wrote, with the command of the group, stops what it started and reports. When something is missing, it creates no file and says why. See [write.md](write.md) and the write flow below.
+- `/testing write`: write runnable tests for a change at the recorded path patterns, run them and report. `/testing write <kind> <files>` creates the tests of one added kind (`e2e-browser`, `e2e-service`, `contract` or `load`): it starts the service of the group when it is not up, runs only the test files that it wrote, with the command of the group, stops what it started and reports. When something is missing, it creates no file and says why. For Schemathesis and oasdiff, `/testing write contract <files>` runs the recorded groups and creates no file. Without a named kind, write creates no large test: it proposes one, with the reason and the command, when the change needs it, also for a change of only an OpenAPI document or a `.sql` file. See [write.md](write.md) and the write flow below.
 
 ## Setup flow
 
@@ -35,10 +35,10 @@ For `/testing review`, follow these steps in order:
 
 For `/testing write`, follow these steps in order:
 
-1. Scope. When the first argument is an added kind, or the request names one, that is the kind of the run, and the argument is no candidate file. An argument that is both a kind name and an existing path is the kind. Take the candidate files of the change, without a name filter, as step 1 of the review flow.
-2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Exit codes 0 and 1 are read as in step 2 of the review flow. When intake fails (exit code 2, or exit code 1 with no JSON), ask nothing: write the failed-intake report (see "Report contract" in [write.md](write.md)) and stop. Then keep the product files by `detected.roles`: each file with the role `product`. A file that the user names is a product file unless its role is `test` or `interface`. A path that does not exist is not a product file. A candidate that is not kept is not in the title of the report and gets no `Not written:` line. When no product file is kept, ask nothing: write the empty-scope report (see "Report contract" in [write.md](write.md)) and stop.
+1. Scope. When the first argument is an added kind, or the request names one, or the user accepts a proposed row of the latest write report, that is the kind of the run, and the argument is no candidate file. An argument that is both a kind name and an existing path is the kind. Take the candidate files of the change, without a name filter, as step 1 of the review flow.
+2. Intake. Run the intake script (see "Rules file") with the repo root and the candidate files. Exit codes 0 and 1 are read as in step 2 of the review flow. When intake fails (exit code 2, or exit code 1 with no JSON), ask nothing: write the failed-intake report (see "Report contract" in [write.md](write.md)) and stop. Then keep by `detected.roles` the product files (each file with the role `product`) and the interface files (each file with the role `interface`, see "Interface files" in [write.md](write.md)). A file that the user names is a product file unless its role is `test` or `interface`. A path that does not exist is not a product file. A candidate that is not kept is not in the title of the report and gets no `Not written:` line. When no product file and no interface file is kept, ask nothing: write the empty-scope report (see "Report contract" in [write.md](write.md)) and stop.
 3. General. Load [general.md](general.md). It is always loaded.
-4. Entries. As step 4 of the review flow.
+4. Entries. As step 4 of the review flow. An interface file has the `entries` value `general`: load for it the entry of the language that "Interface files" in [write.md](write.md) gives.
 5. Write. Load [write.md](write.md) and follow it.
 
 ## Rules file
