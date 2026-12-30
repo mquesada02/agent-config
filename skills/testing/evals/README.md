@@ -232,6 +232,7 @@ Each folder holds one case:
 | `setup-pattern-new-tool-reply` | The reply `no` to the same draft: setup installs nothing and changes no file. |
 | `setup-pattern-warning-groups` | A re-run that records three patterns. Turn 1: the draft shows them. |
 | `setup-pattern-warning-groups-reply` | The warning appears for the pattern of a kind that only a group of a present kind selects. It does not appear when a group that counts is unreadable, or when a group with no `kind` selects the pattern. |
+| `setup-pattern-other-language` | A re-run in a repo with two languages. It warns `No group selects <pattern>.` for the pattern of a kind, although a group of the other language is unreadable. |
 | `setup-pattern-kind-config` | A browser tool with its own config and no unit test. Turn 1: the draft shows the default path, records no pattern of the language and proposes the pattern that the config collects. |
 | `setup-pattern-kind-config-reply` | Setup writes the pattern of the kind and no pattern of the language. |
 | `setup-pattern-named-command` | pytest-playwright with a pattern that has its own folder, in one interview. Turn 1: the group command and the default command follow the pattern. |

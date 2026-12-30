@@ -430,6 +430,7 @@ class FileNameTextTest(unittest.TestCase):
         self.assertIn("6. **File names.**", text)
         report = "\n".join(section(text, "## Step 7: Report"))
         self.assertIn("one result line for each recorded pattern", report)
+        self.assertIn("A group of another language never counts, also when it is unreadable.", report)
         for line in ("`<pattern> is selected by group <name>.`", "`No group selects <pattern>.`",
                      "`Check unconfirmed for <pattern>: group <name> is unreadable.`"):
             with self.subTest(line):
