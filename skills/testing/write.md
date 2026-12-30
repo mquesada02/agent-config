@@ -1,6 +1,6 @@
 # Write module
 
-`/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract").
+`/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract"). The one exception is a `contract` run whose only groups of the kind run Schemathesis or oasdiff ("A tool with no test file"): its report names the files in the title only.
 
 Write creates a test of an added kind (`e2e-browser`, `e2e-service`, `contract` or `load`, [general.md](general.md)) only when the user names the kind. Then "Tests of an added kind" applies to these tests, and it wins over a step below that says something else. A run with no named kind only proposes such a test ("Proposals").
 
@@ -192,7 +192,7 @@ The "Run result rule" applies, with these additions:
 
 ### A tool with no test file
 
-Schemathesis and oasdiff have no test file. `/testing write contract <files>` creates no file for them. It runs each recorded group of the kind `contract` whose command runs one of these tools, for the language of the files in scope. Test files of other `contract` groups are written as usual.
+Schemathesis and oasdiff have no test file. `/testing write contract <files>` creates no file for them. It runs each recorded group of the kind `contract` whose command runs one of these tools, whatever the language of the group and of the files. Test files of other `contract` groups are written as usual.
 
 - Each group run has one section `## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table. It comes directly after the file sections and before `## Found bugs`. Each one counts as one file in the Result line.
 - Run the group command in the `root` of the group, with the flag of "2 workers" in [large.md](large.md) when the tool has one, with `CI=true` and the 10-minute stop. A Schemathesis group needs a service, so "Service run" applies to it.
@@ -205,7 +205,7 @@ Write never creates a test of an added kind on its own, `contract` included. It 
 
 - at most one proposal for each added kind;
 - none when an existing test of that kind already covers the changed behavior. Read the tests of the kind before you decide;
-- none for the kind that the run creates.
+- none for the kind that the run names, also when the run creates no file.
 
 A proposal is one row of the section `## Proposed large tests` ("Report contract"). The `Command` cell is `/testing write <kind> <files>`, where `<files>` are the files in scope that need the test, separated by spaces. Load [large.md](large.md) before you fill the cell: it says which tools are covered. The first of these that applies replaces the command:
 
@@ -221,8 +221,8 @@ A file with the role `interface` (an OpenAPI document or a `.sql` file) is no pr
 - The language of such a file is the `language` of the first recorded group of the proposed or named kind, else the first detected language. Load the entry of that language (step 4 of the write flow in [SKILL.md](SKILL.md)).
 - When the user names or accepts the kind `contract` or `e2e-service`, write treats the file as a product file for that kind. For another named kind it gets the line `Not written: <path> (no test point).`
 - Its test location follows "Test location" without item (c). For Rust, an interface file outside every crate gives no `<package>`, so it has the reason `no test location is known`.
-- With interface files and no product file, write makes no test of a present kind. When it has a proposal, the report has the title with these files, a Result line of zeros and the proposals. When it has none, it is the empty-scope report.
-- With product files too, the title holds the product files only.
+- With interface files and no product file, write makes no test of a present kind. When it has a proposal or a `Not written:` line, the report has the title with these files, a Result line of zeros, the lines and the proposals. When it has neither, it is the empty-scope report.
+- With product files too, the title holds the product files, and each interface file that a `Not written:` line names.
 
 ## Criterion for test wrong or product wrong
 
@@ -245,7 +245,7 @@ The report is your final message. It has these parts, in this order.
    - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`, with two exceptions: the `Missing for large tests:` line and the `Command` cells of the proposals.
    - The line `Invalid settings, ignored: <path> (<message>)[; ...].` Write it only when `rules.invalid_settings` is not empty. Each entry is one `path` and its `message`.
    - The line `No group: <languages>. Tests are placed at the named, pattern or derived path.` The languages are each entry value (`rust`, `typescript`, `python` or `general`) that has a test case with Group `none`.
-   - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files. A report whose every product file is not written has no file section and, with no group run, a Result line of zeros.
+   - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files (the exception is the tool-only `contract` run of "No tool, no group"). A report whose every product file is not written has no file section and, with no group run, a Result line of zeros.
    - The line `Missing for large tests: <kind>. Run /testing setup.`, as "No tool, no group" says.
    - One line `Stop failed for group <name>: <command> (<exit code or reason>).` for each group whose `stop` failed. These are the last note lines.
 4. One section per test file, `## File: <path>`, in the order of the files. It holds the table with the header `| Test | Point | Kind | Size | Group | Reason |`, then the line `Command: ...`, then the line `Run result: ...`.
@@ -262,4 +262,4 @@ The report is your final message. It has these parts, in this order.
 
 7. The section `## Proposed large tests`, only when there is a proposal. It is the last section. Its header is `| Kind | Reason | Command |`, with one row for each proposed kind. The cells hold plain text, with no backticks.
 
-The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named candidate file that is neither a product file nor a test file of this report is named nowhere in the message.
+The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named candidate file that is no product file, no interface file and no test file of this report is named nowhere in the message.

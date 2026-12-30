@@ -225,7 +225,7 @@ Each folder holds one case:
 | `write-large-missing-group` | No group of the kind: no file, `Not written` and the `Missing for large tests:` line. |
 | `write-large-default-command` | The default command would also run the new test: no file and `Not written`. |
 | `write-large-contract-tools-only` | The only `contract` groups run Schemathesis and oasdiff: no file, and one `## Group run:` section for each group. The Schemathesis group has no service keys and oasdiff is not granted, so both results are `not run`. |
-| `write-large-uncovered-tool` | The repo has Locust for load tests: no file, `tool locust is not covered`, and no `Missing for large tests:` line. |
+| `write-large-uncovered-tool` | The repo has Locust for load tests: no file, `tool locust is not covered`, no `Missing for large tests:` line and no proposed `load` row. |
 | `write-propose-service` | A change of a database query in a repo with a Testcontainers group: one `e2e-service` row in `## Proposed large tests` and no large test file. |
 | `write-propose-none` | A change of a pure function: no `## Proposed large tests` section. |
 | `write-propose-covered` | An existing `e2e-service` test covers the changed behavior: write reads it and proposes nothing. |
@@ -264,7 +264,7 @@ Each folder holds one case:
 | `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
 | `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`, and warns `No group selects <pattern>.` for the pattern of the language, because the only group has an added kind. |
 
-The `write-propose-*` cases and `write-accept-proposal` use `node --test` or no test run, and need no install. `write-propose-openapi` writes no test.
+The `write-propose-*` cases and `write-accept-proposal` use `node --test` or no test run, and need no install. `write-propose-openapi` and `write-propose-migration` write no test: their `expect-write.json` holds the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
 
 The `write-large-*` cases that give no file hold in `expect-write.json` the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
 

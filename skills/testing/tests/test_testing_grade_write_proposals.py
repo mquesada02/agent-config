@@ -1,7 +1,7 @@
 import unittest
 
 from test_testing_grade_write import BUG_SECTION, WriteGraderCase, file_section
-from test_testing_grade_write_large import FALLBACK, NONE_COUNTS, NOT_RUN_COUNTS, PASS_COUNTS, large_report, section
+from test_testing_grade_write_large import FALLBACK, MISSING, NONE_COUNTS, NOT_RUN_COUNTS, PASS_COUNTS, large_report, section
 
 PROPOSED = "## Proposed large tests\n\n| Kind | Reason | Command |\n|---|---|---|\n"
 SCHEMATHESIS = "schemathesis run openapi.yaml --url http://127.0.0.1:8000 --workers 2"
@@ -47,6 +47,8 @@ class ProposedSectionTest(WriteGraderCase):
 
     def test_each_form_of_the_command_cell(self):
         for command in ("/testing write load src/a.js src/b.js",
+                        "/testing write load src/testing/a.js tests/testing.js",
+                        "/testing setup, then /testing write load src/testing-utils/a.js",
                         "/testing setup, then /testing write load src/a.js",
                         "none (tool locust is not covered)"):
             with self.subTest(command):
@@ -54,7 +56,8 @@ class ProposedSectionTest(WriteGraderCase):
         for command in ("/testing write load", "/testing write e2e-service src/a.js", "/testing setup",
                         "/testing setup, then /testing write contract src/a.js", "`/testing write load src/a.js`",
                         "none (tool is not covered)", "none", "npx vitest run",
-                        "/testing write load src/a.js, then /testing setup"):
+                        "/testing write load src/a.js, then /testing setup",
+                        "/testing write load src/a.js /testing setup"):
             with self.subTest(command):
                 self.assert_fail("proposals", plain(file_section() + proposed(("load", "a speed goal", command))))
 
@@ -71,6 +74,21 @@ class ProposedSectionTest(WriteGraderCase):
         self.assert_fail("proposals", large_report(section() + proposed()))
         load = ("load", "a speed goal", "/testing write load src/users.ts")
         self.assert_pass(large_report(section() + proposed(load)))
+
+    def test_a_named_kind_with_no_file_gets_no_proposal(self):
+        for reason in ("no group for kind load", "no tool for kind load"):
+            with self.subTest(reason):
+                notes = f"Not written: src/a.js ({reason}).\n" + MISSING.format("load")
+                load = ("load", "a speed goal", "/testing setup, then /testing write load src/a.js")
+                self.assert_fail("proposals", large_report(proposed(load), counts=NONE_COUNTS, scope="src/a.js",
+                                                           notes=notes))
+
+    def test_an_interface_file_of_another_named_kind_is_in_the_title(self):
+        note = "Not written: openapi.yaml (no test point).\n"
+        self.assert_pass(large_report("", counts=NONE_COUNTS, scope="openapi.yaml", notes=note))
+        notes = "No group: typescript. Tests are placed at the named, pattern or derived path.\n" + note
+        self.assert_pass(plain(file_section(), scope="src/a.js, openapi.yaml", notes=notes))
+        self.assert_fail("notes", plain(file_section(), scope="src/a.js", notes=notes))
 
     def test_only_the_command_cells_are_a_second_exception_of_the_setup_rule(self):
         row = ("load", "a speed goal", "/testing setup, then /testing write load src/a.js")
@@ -93,7 +111,8 @@ class GroupRunTest(WriteGraderCase):
     def test_a_failure_has_the_exit_code_form_and_no_row_later(self):
         failed = group_run(result="fail (exit code 1)")
         self.assert_pass(self.report(failed, counts=FAIL_COUNTS))
-        for result in ("fail (openapi.yaml)", "fail (exit code)", "fail (GET /orders)"):
+        for result in ("fail (openapi.yaml)", "fail (exit code)", "fail (GET /orders)", "fail (exit code 0)",
+                       "fail (exit code -0)"):
             with self.subTest(result):
                 self.assert_fail("run result", self.report(group_run(result=result), counts=FAIL_COUNTS))
         bug = ("## Found bugs\n\n| File | Test | Where | Expected | Source |\n|---|---|---|---|---|\n"
@@ -114,6 +133,10 @@ class GroupRunTest(WriteGraderCase):
                                  self.report(group_run(result=f"not run ({reason})"), counts=NOT_RUN_COUNTS))
         self.assert_fail("run result", large_report(section("contract", result="not run (no operation tested)"),
                                                     counts=NOT_RUN_COUNTS))
+
+    def test_only_a_schemathesis_run_tests_no_operation(self):
+        oasdiff = group_run("breaking", OASDIFF, result="not run (no operation tested)")
+        self.assert_fail("run result", self.report(oasdiff, counts=NOT_RUN_COUNTS))
 
     def test_a_group_run_holds_two_lines_and_no_table(self):
         self.assert_fail("command", self.report(group_run().replace(f"Command: {SCHEMATHESIS}\n", "")))

@@ -76,7 +76,7 @@ MISSING = re.compile(rf"^Missing for large tests: ({ADDED})\. Run /testing setup
 STOP_FAILED = re.compile(r"^Stop failed for group (.+?): .+ \(.+\)\.$")
 # The not run reasons of a test of an added kind. A reason that starts like one of them must have its form.
 SERVICE_REASON = re.compile(r"start failed: .+|service not ready after \d+ s|no start command for group .+")
-GROUP_FAIL = re.compile(r"exit code -?\d+")
+GROUP_FAIL = re.compile(r"exit code -?[1-9]\d*")
 # The one not run reason of a run of a tool with no test file.
 NO_OPERATION = "no operation tested"
 LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
@@ -358,7 +358,8 @@ def check_report(text):
         fail("notes", f"the Missing for large tests line names {missing[0]}, not the kind of the file sections")
 
     if proposed_at is not None:
-        check_proposed(proposed_at, added, fail)
+        # A run with a named kind can write no file: its Not written reasons or its Missing line name the kind.
+        check_proposed(proposed_at, added | named_kinds | set(missing), fail)
 
     # Found bugs and Kept failing
     bug_rows, kept_rows = [], []
@@ -487,6 +488,8 @@ def check_group_run(name, commands, match, fail):
         return
     if failed and not GROUP_FAIL.fullmatch(failed):
         fail("run result", f"{name}: a failed group run is fail (exit code <n>), not fail ({failed})")
+    if reason == NO_OPERATION and "oasdiff" in command:
+        fail("run result", f"{name}: only a Schemathesis run tests no operation")
     if reason and reason.startswith(ADDED_REASON_STARTS):
         if not (reason == NO_OPERATION or SERVICE_REASON.fullmatch(reason)):
             fail("run result", f"{name}: the reason {reason!r} has no valid form for a group run")
@@ -517,9 +520,10 @@ def check_proposed(body, run_kinds, fail):
         if not reason:
             fail("proposals", f"{kind}: the Reason cell is empty")
         # The files are paths, so a comma, a backtick or a second command is not part of them.
-        write = rf"/testing write {kind} [^\s,`]+(?: [^\s,`]+)*"
+        path = r"(?!/testing(?: |$))[^\s,`]+"
+        write = rf"/testing write {kind} {path}(?: {path})*"
         forms = rf"(?:/testing setup, then )?{write}|none \(tool \S+ is not covered\)"
-        if not re.fullmatch(forms, command) or command.count("/testing") > (2 if "setup, then" in command else 1):
+        if not re.fullmatch(forms, command):
             fail("proposals", f"{kind}: the Command cell {command!r} has none of the three forms")
 
 

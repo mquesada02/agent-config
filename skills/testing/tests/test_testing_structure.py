@@ -926,6 +926,7 @@ class LargeWriteTextTest(unittest.TestCase):
     def test_write_md_holds_each_proposal_rule(self):
         self.holds(WRITE_MD, "Write never creates a test of an added kind on its own, `contract` included.",
                    "at most one proposal for each added kind;",
+                   "none for the kind that the run names, also when the run creates no file.",
                    "none when an existing test of that kind already covers the changed behavior.",
                    "Load [large.md](large.md) before you fill the cell",
                    "1. The tool of the kind is not covered: `none (tool <name> is not covered)`.",
@@ -939,16 +940,24 @@ class LargeWriteTextTest(unittest.TestCase):
                    "detected language.", "write treats the file as a product file for that kind.",
                    "`Not written: <path> (no test point).`",
                    "For Rust, an interface file outside every crate gives no `<package>`",
-                   "write makes no test of a present kind.")
+                   "write makes no test of a present kind.",
+                   "When it has a proposal or a `Not written:` line, the report has the title with these files",
+                   "the title holds the product files, and each interface file that a `Not written:` line names.",
+                   "no product file, no interface file and no test file of this report is named nowhere",
+                   "The one exception is a `contract` run whose only groups of the kind run Schemathesis or oasdiff")
         self.holds(SKILL_MD, "the interface files (each file with the role `interface`",
                    "load for it the entry of the language that \"Interface files\"",
+                   "also when the run writes no test and only proposes one.",
+                   "Write also loads [large.md](large.md) for a proposal",
+                   "Write also loads it for a proposal.",
                    "Load it again before you apply a reply to a `testing review` or `testing write` report.")
 
     def test_write_md_holds_each_rule_of_a_group_run(self):
         self.holds(WRITE_MD, "`/testing write contract <files>` creates no file for them.",
                    "`## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table.",
                    "It comes directly after the file sections and before `## Found bugs`.",
-                   "`not run (no operation tested)` when a Schemathesis run tested no operation",
+                   "`not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code.",
+                   "whatever the language of the group and of the files.",
                    "A failed group run gets no fix try, and no row in `## Found bugs` or `## Kept failing`.")
 
     def test_write_uses_the_keys_of_the_one_chosen_group(self):
