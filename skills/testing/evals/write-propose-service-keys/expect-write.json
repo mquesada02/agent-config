@@ -1,0 +1,5 @@
+{
+  "tests": [
+    "src/users.test.js"
+  ]
+}

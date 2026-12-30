@@ -224,8 +224,16 @@ Each folder holds one case:
 | `write-large-group-no-kind` | A large group with no `kind` is the group of the new browser test, and the file is at the recorded pattern of its kind. Nothing runs: the result is `not run`. |
 | `write-large-missing-group` | No group of the kind: no file, `Not written` and the `Missing for large tests:` line. |
 | `write-large-default-command` | The default command would also run the new test: no file and `Not written`. |
-| `write-large-contract-tools-only` | The only `contract` groups run Schemathesis and oasdiff: no file and `no group for kind contract`. |
+| `write-large-contract-tools-only` | The only `contract` groups run Schemathesis and oasdiff: no file, and one `## Group run:` section for each group. The Schemathesis group has no service keys and oasdiff is not granted, so both results are `not run`. |
 | `write-large-uncovered-tool` | The repo has Locust for load tests: no file, `tool locust is not covered`, and no `Missing for large tests:` line. |
+| `write-propose-service` | A change of a database query in a repo with a Testcontainers group: one `e2e-service` row in `## Proposed large tests` and no large test file. |
+| `write-propose-none` | A change of a pure function: no `## Proposed large tests` section. |
+| `write-propose-covered` | An existing `e2e-service` test covers the changed behavior: write reads it and proposes nothing. |
+| `write-propose-openapi` | A change of only an OpenAPI document: a `contract` row and no file. The first detected language is TypeScript and the `contract` group is a Python group, so write loads the Python entry (edge case R5-B3). |
+| `write-propose-migration` | A change of only a migration: an `e2e-service` row, the title with the migration and a Result line of zeros. |
+| `write-propose-service-keys` | An `e2e-service` group with service keys and no Testcontainers: the command is `/testing write e2e-service <files>`, and no service starts. |
+| `write-propose-uncovered` | The repo has Artillery for load tests and a speed goal: the command is `none (tool artillery is not covered)`. |
+| `write-accept-proposal` | The reply accepts the `load` row of a recorded report in plain words: write creates the k6 script only, and no unit test. |
 | `write-name-language-pattern` | A recorded pattern of the language: the new test file is at the pattern. |
 | `write-name-kind-pattern` | A pattern of the language and one of the kind `unit`: the new test file is at the pattern of the kind. |
 | `write-name-existing-test` | A test file exists at the recorded pattern: the new test cases go into it. |
@@ -255,6 +263,8 @@ Each folder holds one case:
 | `setup-pattern-named-command-uncollected-reply` | Setup writes the two unchanged commands and the pattern, and reports the open step. |
 | `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
 | `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`, and warns `No group selects <pattern>.` for the pattern of the language, because the only group has an added kind. |
+
+The `write-propose-*` cases and `write-accept-proposal` use `node --test` or no test run, and need no install. `write-propose-openapi` writes no test.
 
 The `write-large-*` cases that give no file hold in `expect-write.json` the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
 

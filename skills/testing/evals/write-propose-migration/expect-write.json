@@ -1,0 +1,5 @@
+{
+  "tests": [
+    "tests/service/002_add_disabled_at.e2e.ts"
+  ]
+}
