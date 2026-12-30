@@ -952,6 +952,8 @@ class LargeWriteTextTest(unittest.TestCase):
                    "\"Interface files\"",
                    "in place of the entry of that value.",
                    "The files of an accepted row are the named files of the run",
+                   "the files of its `Command` cell, or, for a cell with no file (`none (...)`), the files in the "
+                   "title of that report.",
                    "also when the run writes no test and only proposes one.",
                    "Write also loads [large.md](large.md) for a proposal",
                    "Write also loads it for a proposal.",

@@ -77,7 +77,7 @@ STOP_FAILED = re.compile(r"^Stop failed for group (.+?): .+ \(.+\)\.$")
 # The not run reasons of a test of an added kind. A reason that starts like one of them must have its form.
 SERVICE_REASON = re.compile(r"start failed: .+|service not ready after \d+ s|no start command for group .+")
 GROUP_FAIL = re.compile(r"exit code -?[1-9]\d*")
-# The one not run reason of a run of a tool with no test file.
+# The not run reason that only a Schemathesis run has.
 NO_OPERATION = "no operation tested"
 LOAD_REASON = re.compile(r"no CPU limit available|remote target|target unknown")
 ADDED_REASON_STARTS = (
