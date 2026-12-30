@@ -67,6 +67,16 @@ class AddedKindReportTest(WriteGraderCase):
                            command="k6 run tests/load/cart.js")
         self.assert_fail("tables", large_report(two))
 
+    def test_a_k6_script_that_did_not_run_names_its_own_script_or_none(self):
+        result = "not run (remote target)"
+        for command in ("k6 run tests/load/cart.js", "k6 run", "none"):
+            with self.subTest(command):
+                self.assert_pass(large_report(load(command=command, result=result), counts=NOT_RUN_COUNTS))
+        for command in ("k6 run tests/load/search.js", "k6 run tests/load/cart.js tests/load/search.js"):
+            with self.subTest(command):
+                self.assert_fail("command",
+                                 large_report(load(command=command, result=result), counts=NOT_RUN_COUNTS))
+
     def test_two_k6_scripts_have_one_command_line_each(self):
         counts = "2 files, 2 pass, 0 fail, 0 not run, 0 bugs"
         both = load() + load("tests/load/search.js")
@@ -149,6 +159,12 @@ class AddedKindReportTest(WriteGraderCase):
         self.assert_fail("notes", large_report("", counts=NONE_COUNTS, notes=written + MISSING.format("contract")))
         self.assert_fail("notes", large_report("", counts=NONE_COUNTS, notes=written + MISSING.format("load") * 2))
 
+    def test_the_missing_line_names_the_kind_of_the_file_sections(self):
+        notes = "Not written: src/b.ts (the default command would also run it).\n"
+        scope = "src/users.ts, src/b.ts"
+        self.assert_pass(large_report(section(), notes=notes + MISSING.format("e2e-service"), scope=scope))
+        self.assert_fail("notes", large_report(section(), notes=notes + MISSING.format("load"), scope=scope))
+
     def test_the_note_lines_are_in_their_order(self):
         written = "Not written: src/b.ts (no group for kind e2e-service).\n"
         ordered = [FALLBACK, INVALID, written, MISSING.format("e2e-service"), STOP]
@@ -187,7 +203,7 @@ class AddedKindGroupTest(WriteGraderCase):
     PATH = "tests/service/users.e2e.ts"
 
     def check(self, groups, cell, passes, path=PATH, kind="e2e-service", size="large", content="expect(1)",
-              layout="", product=()):
+              layout="", product=(), test_size=None):
         repo, before = f"repo{self.counter}", f"before{self.counter}"
         rules = self.scratch_file(RULES.format(layout + "".join(groups)), f"{repo}/docs/agents/testing.md")
         folder = rules[: -len("/docs/agents/testing.md")]
@@ -198,6 +214,8 @@ class AddedKindGroupTest(WriteGraderCase):
             for source in product:
                 self.scratch_file("x", f"{repo}/{source}")
                 self.scratch_file("x", f"{before}/{source}")
+        if test_size:
+            keys["test_size"] = {path: test_size}
         expect = self.scratch_file(json.dumps(keys))
         sections = section(kind, path=path, group=cell, size=size, command="x")
         extra = ["--repo", folder, "--expect", expect]
@@ -281,8 +299,9 @@ class AddedKindGroupTest(WriteGraderCase):
         groups = [group(size, "node --test tests/service", kind="contract", size=size)
                   for size in ("small", "medium", "large")]
         self.check(groups, "medium", True, kind="contract", size="medium")
-        self.check(groups, "large", True, kind="contract", size="large")
-        self.check(groups[:2], "medium", False, kind="contract", size="large")
+        self.check(groups, "large", True, kind="contract", size="large", test_size="large")
+        self.check(groups, "large", False, kind="contract", size="large")
+        self.check(groups[:2], "medium", False, kind="contract", size="large", test_size="large")
 
     def test_a_boolean_flag_does_not_take_the_next_word(self):
         path = "tests/e2e/users.e2e.ts"
@@ -312,6 +331,32 @@ class AddedKindGroupTest(WriteGraderCase):
         rust = [group("browser", "npm run e2e", kind="e2e-browser", language="rust")]
         self.check(rust, "browser", True, path="tests/e2e/users.e2e.ts", kind="e2e-browser",
                    product=("src/users.rs",))
+
+
+    def test_the_size_cell_is_the_size_of_the_group(self):
+        groups = [group("service", "node --test tests/service", kind="contract")]
+        self.check(groups, "service", True, kind="contract", size="large")
+        self.check(groups, "service", False, kind="contract", size="medium")
+        unreadable = [group("script", "npm run service", kind="contract")]
+        self.check(unreadable, "script", False, kind="contract", size="medium")
+
+    def test_a_readable_python_command_that_selects_elsewhere_does_not_count(self):
+        path = "tests/service/test_a__service.py"
+        for command in ("pytest -x tests/other", "pytest --maxfail=1 tests/other", "pytest -p no:x tests/other",
+                        "pytest -k smoke tests/service", "pytest -m smoke tests/other",
+                        "pytest tests/service/test_b.py::test_b", "python -m unittest -f tests/other.py",
+                        "python -m unittest -k smoke"):
+            with self.subTest(command):
+                self.check([group("other", command, language="python")], "other", False, path=path,
+                           content="assert True")
+
+    def test_an_unreadable_python_command_can_run(self):
+        path = "tests/service/test_a__service.py"
+        for command in ('pytest -m "not slow"', "pytest -m \"a or b\" tests/service", "pytest -s tests/other",
+                        "pytest --ignore=tests/other", "pytest -k \"a and b\"",
+                        "python -m unittest discover -s tests -p x_*.py"):
+            with self.subTest(command):
+                self.check([group("run", command, language="python")], "run", True, path=path, content="assert True")
 
 
 class AssertionTest(WriteGraderCase):

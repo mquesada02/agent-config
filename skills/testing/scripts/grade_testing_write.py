@@ -25,6 +25,7 @@ is required. The other keys are optional, and an absent key means no check:
   bugs             test names that must be in Found bugs with a Source (an empty list means no
                    Found bugs section may exist)
   command_contains a string that every Command line must hold
+  test_size        an object from the path of a contract test to its size, medium (the default) or large
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
 Exit code: 0 pass, 1 fail, 2 usage error or unreadable input.
 The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). For a
@@ -89,7 +90,7 @@ RUN_RESULT = re.compile(r"^Run result: (pass|fail \((.+)\)|not run \((.+)\))$")
 EXISTING = " (existing)"
 EXPECT_KEYS = {
     "tests", "product", "existing", "grouped", "fallback", "error_line", "result", "bugs",
-    "command_contains",
+    "command_contains", "test_size",
 }
 SETUP_MENTION = "/testing setup"
 RULES_FILE = os.path.join("docs", "agents", "testing.md")
@@ -335,6 +336,9 @@ def check_report(text):
              if len(cells) == len(FILE_COLUMNS) and cells[2] in ADDED_KINDS}
     if added and (len(added) > 1 or any(added_kind(entry["rows"]) is None for entry in model["files"].values())):
         fail("tables", "a report with a test of an added kind holds tests of that one kind only")
+    # A run has one added kind, so the Missing line names it also for a reason that holds no kind.
+    if missing and added and added != {missing[0]}:
+        fail("notes", f"the Missing for large tests line names {missing[0]}, not the kind of the file sections")
 
     # Found bugs and Kept failing
     bug_rows, kept_rows = [], []
@@ -448,9 +452,9 @@ def check_added(path, rows, commands, word, reason, fail):
     if (ran or (reason or "").startswith("start failed")) and re.search(r"\bplaywright test\b", command):
         if "--reporter=list" not in command.split():
             fail("command", f"{path}: a Playwright run holds --reporter=list")
-    if ran and kind == "load" and re.search(r"\bk6 run\b", command):
+    if kind == "load" and re.search(r"\bk6 run\b", command):
         scripts = [t for t in (command_tokens(command) or []) if t.endswith((".js", ".ts")) and "=" not in t]
-        if len(scripts) != 1 or not (path == scripts[0] or path.endswith("/" + scripts[0].removeprefix("./"))):
+        if (ran or scripts) and (len(scripts) != 1 or not (path == scripts[0] or path.endswith("/" + scripts[0].removeprefix("./")))):
             fail("command", f"{path}: the Command line of a k6 script names that one script")
 
 
@@ -490,6 +494,10 @@ def load_expect(path, has_before):
         and all(v in ("pass", "fail", "not run") for v in expect["result"].values())
     ):
         raise Usage("--expect key result must be an object from a path to pass, fail or not run")
+    if "test_size" in expect and not (
+        isinstance(expect["test_size"], dict) and all(v in ("medium", "large") for v in expect["test_size"].values())
+    ):
+        raise Usage("--expect key test_size must be an object from a path to medium or large")
     if "fallback" in expect and expect["fallback"] not in ("none", "detected", "error"):
         raise Usage("--expect key fallback must be none, detected or error")
     if "command_contains" in expect and not isinstance(expect["command_contains"], str):
@@ -855,12 +863,12 @@ PYTEST_FIXED_VALUE_FLAGS = ("-n", "--numprocesses", "--maxfail", "--tb", "-p", "
 UNITTEST_FIXED_FLAGS = ("-v", "-f", "-b")
 
 
-def python_group_selects(command, path, repo):
-    """Whether a pytest or unittest group command selects a file for write (the write column of the
-    Python entry). Returns None for any other command, so the caller keeps the old reading."""
+def python_words(command):
+    """The words of a command from `pytest` or `unittest` on, with its runner dropped; None when it does not
+    parse."""
     tokens = command_tokens(command)
     if tokens is None:
-        return False
+        return None
     # A program or a runner prefix can have a folder, as in .venv/bin/python or /usr/bin/uv.
     if tokens[1:2] == ["run"] and os.path.basename(tokens[0]) in ("uv", "poetry"):
         tokens = tokens[2:]
@@ -868,6 +876,45 @@ def python_group_selects(command, path, repo):
         tokens[0] = os.path.basename(tokens[0])
     if tokens[:1] in (["python"], ["python3"]) and tokens[1:2] == ["-m"]:
         tokens = tokens[2:]
+    return tokens
+
+
+def python_unreadable(command):
+    """Whether a pytest or unittest command holds a token that the Python entry does not read."""
+    tokens = python_words(command)
+    pytest = tokens[:1] == ["pytest"]
+    discover = tokens[1:2] == ["discover"]
+    flat = flat_tokens(tokens[1 + (discover and not pytest):], PYTEST_FIXED_FLAGS if pytest else ())
+    fixed = PYTEST_FIXED_FLAGS if pytest else UNITTEST_FIXED_FLAGS
+    if pytest:
+        valued = PYTEST_FIXED_VALUE_FLAGS
+    else:
+        valued = ("-k", "-s", "--start-directory") if discover else ("-k",)
+    index = 0
+    while index < len(flat):
+        token = flat[index]
+        if token in valued:
+            index += 2
+        elif token in fixed:
+            index += 1
+        elif pytest and token in ("-k", "-m"):  # One plain name or marker is readable, an expression is not.
+            value = flat[index + 1] if index + 1 < len(flat) else ""
+            if value in ("and", "or", "not") or re.search(r"[\s()\[\]]", value):
+                return True
+            index += 2
+        elif token.startswith("-"):
+            return True
+        else:
+            index += 1
+    return False
+
+
+def python_group_selects(command, path, repo):
+    """Whether a pytest or unittest group command selects a file for write (the write column of the
+    Python entry). Returns None for any other command, so the caller keeps the old reading."""
+    tokens = python_words(command)
+    if tokens is None:
+        return False
     if tokens[:1] not in (["pytest"], ["unittest"]):
         return None
     if has_wrapper_marker(command):
@@ -1076,10 +1123,12 @@ def added_reads(command, inside, folder, ignored, load_pattern):
         except re.error:
             return None
     selected = python_group_selects(command, inside, folder)
+    if selected is not None:
+        return None if selected is False and python_unreadable(command) else selected
     for reader in (vitest_group_selects, jest_group_selects, node_group_selects):
         if selected is None:
             selected = reader(command, inside)
-    if selected is False and any(t.startswith("-") and t not in FIXED_FLAGS and t != "-m" for t in flat):
+    if selected is False and any(t.startswith("-") and t not in FIXED_FLAGS for t in flat):
         return None
     return selected
 
@@ -1191,7 +1240,7 @@ def check_repo(repo, before, expect, model):
             kind = added_kind(entry["rows"])
             if want and kind:
                 sizes = {row[3] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
-                size = max(sizes, key=lambda cell: SIZE_RANK.get(cell, -1), default=None)
+                size = expect.get("test_size", {}).get(path, "medium")
                 languages = {LANGUAGES.get(os.path.splitext(source)[1]) for source in expect.get("product", [])}
                 group = added_group(repo, path, kind, size, languages - {None})
                 if group is None:

@@ -444,7 +444,7 @@ WRITE_STEPS = (
 )
 WRITE_EXPECT_KEYS = {
     "tests", "product", "existing", "grouped", "fallback", "error_line", "result", "bugs",
-    "command_contains",
+    "command_contains", "test_size",
 }
 
 
@@ -831,6 +831,21 @@ class LargeWriteTextTest(unittest.TestCase):
                    "Never end a process that write did not start.", "at most 2 virtual users and at most 10 seconds",
                    "It never runs a prune command.")
         self.holds(LARGE_MD, "taskset -c 0,1 k6 run --vus 2 --duration 10s <script>")
+
+    def test_the_service_cases_use_each_readiness_check(self):
+        rules = "".join(read(os.path.join(EVALS, case, "repo", "docs", "agents", "testing.md"))
+                        for case in sorted(os.listdir(EVALS)) if case.startswith("write-service-"))
+        for check in ("ready_url", "ready_port", "ready_command"):
+            with self.subTest(check):
+                self.assertRegex(rules, rf"(?m)^{check} = ")
+
+    def test_write_uses_the_keys_of_the_one_chosen_group(self):
+        self.holds(WRITE_MD, "it runs in one: the group with the smallest size, then the first one in the rules file.",
+                   "and only its service keys are used.")
+
+    def test_a_rust_contract_test_that_leaves_its_process_is_ignored(self):
+        self.holds(WRITE_MD, "In Rust, write creates it with the `#[ignore = \"<reason>\"]` attribute of a large test",
+                   "so the default command does not run it and this reason does not apply.")
 
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
