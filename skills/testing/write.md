@@ -65,7 +65,7 @@ Every run state maps to one result. The result of a test file is the first of th
 3. `not run (no test collected)`: the run completed with no failure for the file, but a new test case of the file is not shown as executed.
 4. `pass`.
 
-A test case is shown as executed when the output names it, or when the output gives an executed count (for its file, else for the whole run) that is at least the number of new test cases. Write adds no reporter flag, except the reporter argument that a loaded entry names (Vitest: `--reporter=verbose`, Jest: `--json`, `node:test`: `--test-reporter=spec`, pytest: `-vv --durations=0`, `unittest`: `-v`), which shows each test case as run.
+A test case is shown as executed when the output names it, or when the output gives an executed count (for its file, else for the whole run) that is at least the number of new test cases. Write adds no reporter flag, except two: the Playwright argument `--reporter=list` of [large.md](large.md), and else the reporter argument that a loaded entry names (Vitest: `--reporter=verbose`, Jest: `--json`, `node:test`: `--test-reporter=spec`, pytest: `-vv --durations=0`, `unittest`: `-v`), which shows each test case as run.
 
 ## Group and size
 
@@ -129,7 +129,7 @@ Write creates no file when something that the test needs is missing. It adds the
 8. `no test point`, else `no test case has a source for its expected value` ("Step 2: Choose").
 
 - **The tool of the kind** is what the commands of the recorded groups of the kind run. When no such command names a tool, it is `detected.large_tools.<kind>`. Reason 1 applies when both are empty. Reason 2 applies when none of them is covered. For `e2e-service`, a recorded group with service keys counts as a covered tool: write uses the test runner of the language and a plain client, with no Testcontainers. Write adds no tool.
-- **A group of the kind** has this `kind`, or has no `kind` and selects the test path. For `contract`, a group counts only when its size is at least the size of the test: medium when both sides run locally, large when the test calls a remote service. A group that runs Schemathesis or oasdiff runs no test file, so it never counts.
+- **A group of the kind** is a group of the language of the product file that has this `kind`, or has no `kind` and selects the test path. For `contract`, a group counts only when its size is at least the size of the test: medium when both sides run locally, large when the test calls a remote service. A group that runs Schemathesis or oasdiff runs no test file, so it never counts.
 - **A medium `contract` test that calls a provider outside its test process** is left out of the default command too: when the default command would run it, the reason is `the default command would also run it`. In Rust, write creates it with the `#[ignore = "<reason>"]` attribute of a large test ("Ignored tests in Rust" in [large.md](large.md)), so the default command does not run it and this reason does not apply.
 
 With reason 1, 3, 5 or 7, the report also gets the note line `Missing for large tests: <kind>. Run /testing setup.`

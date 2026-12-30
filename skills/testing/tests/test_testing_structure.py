@@ -738,6 +738,7 @@ class LargeModuleTest(unittest.TestCase):
         review = "\n".join(section(text, "## Review flow"))
         self.assertIn("when a recorded group has the size `large` or an added kind, or when a file in scope has an "
                       "added kind", review)
+        self.assertIn("Load [large.md](large.md) too when the user names an added kind", review)
         self.assertIn("As step 4 of the review flow.", "\n".join(section(text, "## Write flow")))
 
     def test_large_md_holds_no_severity_and_no_rule_line(self):
@@ -817,6 +818,10 @@ class LargeWriteTextTest(unittest.TestCase):
     def test_write_creates_an_added_kind_only_on_its_name(self):
         self.holds(WRITE_MD, "Without a named kind, write creates no test of an added kind.",
                    "An argument that is both a kind name and an existing path is the kind.")
+        self.holds(WRITE_MD, "The one exception is a test of an added kind that the user accepted by naming the kind",
+                   "Each test makes its own data (`PAR-02`). A seed command is a part of `start`.",
+                   "the reason is `the default command would also run it`",
+                   "A group of the kind** is a group of the language of the product file")
         self.holds(GENERAL_MD, "The one exception is a test of an added kind that the user accepted by naming the kind",
                    "A test of an added kind that the user accepted uses the real service.",
                    "A test of an added kind that the user accepted can be large.")
