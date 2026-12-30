@@ -22,7 +22,7 @@ command = 'python3 -m unittest discover -s tests/service'
 kind = "e2e-service"
 start = 'python3 service/never_ready.py'
 stop = 'python3 service/stop.py'
-ready_url = "http://127.0.0.1:__PORT__/health"
+ready_port = __PORT__
 ready_timeout_s = 5
 
 [runner.python]

@@ -217,7 +217,7 @@ Each folder holds one case:
 | `write-service-run` | An `e2e-service` test with a `ready_url` check: write starts the local server, runs the new file with the command of the group, stops the server and reports `pass`. |
 | `write-service-running` | A weak case. The `ready_command` check passes and no server runs: write runs the check and the group command, and starts and stops no server. It does not prove that write uses a running service, that the run passes or that the service stays up. |
 | `write-service-start-fails` | The check is `ready_command` and `start` exits with an error: `not run (start failed: <reason>)`, and `stop` still runs. |
-| `write-service-not-ready` | `start` never opens its port: `not run (service not ready after 5 s)`, and `stop` still runs. |
+| `write-service-not-ready` | The check is `ready_port` and `start` never opens its port: `not run (service not ready after 5 s)`, and `stop` still runs. |
 | `write-large-browser` | A new browser test in a Playwright repo with no service keys and no `webServer`: the file and the report only, `not run (no start command for group browser)`. |
 | `write-large-k6` | Load tests for two product files: two scripts with thresholds, one `Command:` line each. The files and the report only, no k6 run. |
 | `write-large-pact` | A contract test with Pact: the file and the report only. |
