@@ -966,6 +966,33 @@ class LargeWriteTextTest(unittest.TestCase):
                               text=True, check=True)
         self.assertEqual(json.loads(done.stdout)["detected"]["entries"], {"openapi.yaml": "general"})
 
+    def test_each_other_rule_sentence_of_the_proposals_and_group_runs_is_held(self):
+        self.holds(WRITE_MD,
+                   'Decide the proposals as "Proposals" says.',
+                   'also when the Command cell starts with `/testing setup` or is `none`',
+                   'When no other tool and no other group of the kind exists, the run creates no file',
+                   'Schemathesis and oasdiff have no test file.',
+                   'Test files of other `contract` groups are written as usual.',
+                   'Each one counts as one file in the Result line.',
+                   'with `CI=true` and the 10-minute stop.',
+                   'A Schemathesis group needs a service, so "Service run" applies to it.',
+                   'The `Run result` is `pass` for exit code 0.',
+                   'It is `fail (exit code <n>)` for any other exit code that is not 0.',
+                   'apply too.',
+                   'Read the tests of the kind before you decide',
+                   'where `<files>` are the files in scope that need the test, separated by spaces.',
+                   'is no product file. Write takes the changed interface files, and the named ones, for its proposals.',
+                   'Its test location follows "Test location" without item (c).',
+                   'When it has neither, it is the empty-scope report.',
+                   'The counts are test files and group runs by run result, and found bugs.',
+                   'A report whose every product file is not written has no file section and, with no group run',
+                   'only when there is a proposal.',
+                   'The cells hold plain text, with no backticks.')
+        self.holds(SKILL_MD,
+                   'For Schemathesis and oasdiff, `/testing write contract <files>` runs the recorded groups and creates no file.',
+                   'Without a named kind, write creates no large test: it proposes one, with the reason and the command',
+                   'When no product file and no interface file is kept, ask nothing')
+
     def test_write_md_holds_each_rule_of_a_group_run(self):
         self.holds(WRITE_MD, "`/testing write contract <files>` creates no file for them.",
                    "`## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table.",
