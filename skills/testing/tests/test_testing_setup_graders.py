@@ -336,6 +336,21 @@ class FileNameCaseTest(unittest.TestCase):
         self.assertTrue(matches(case, "no-warning-for-the-language-pattern",
                                 "No group selects `tests/<subdir>/<stem>.test.<ext>`."))
 
+    def test_the_other_two_result_lines_are_expected_where_due(self):
+        case = "setup-pattern-warning-groups-reply"
+        unconfirmed = "Check unconfirmed for `checks/<stem>.test.<ext>`: group `integration` is unreadable."
+        selected = "- `load/<stem>.load.<ext>` is selected by group `slow`."
+        self.assertTrue(matches(case, "unconfirmed-line-with-an-unreadable-group", unconfirmed))
+        self.assertTrue(matches(case, "selected-line-for-a-group-with-no-kind", selected))
+        for wrong in ("No group selects checks/<stem>.test.<ext>.",
+                      "Check unconfirmed for load/<stem>.load.<ext>: group integration is unreadable."):
+            with self.subTest(wrong):
+                self.assertFalse(matches(case, "unconfirmed-line-with-an-unreadable-group", wrong))
+        for wrong in ("`e2e/<stem>.flow.<ext>` is selected by group `unit`.",
+                      "No group selects load/<stem>.load.<ext>."):
+            with self.subTest(wrong):
+                self.assertFalse(matches(case, "selected-line-for-a-group-with-no-kind", wrong))
+
     def test_only_a_real_warning_line_fails_the_kind_config_case(self):
         case = "setup-pattern-kind-config-reply"
         for right in ("`e2e/<stem>.flow.<ext>` is selected by group e2e.",
