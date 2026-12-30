@@ -982,7 +982,8 @@ class LargeWriteTextTest(unittest.TestCase):
                    'apply too.',
                    'Read the tests of the kind before you decide',
                    'where `<files>` are the files in scope that need the test, separated by spaces.',
-                   'is no product file. Write takes the changed interface files, and the named ones, for its proposals.',
+                   'is no product file. For its proposals, write takes the interface files of the candidate files of step 1 '
+                   'of the write flow in [SKILL.md](SKILL.md): the named paths, else the changed files.',
                    'Its test location follows "Test location" without item (c).',
                    'When it has neither, it is the empty-scope report.',
                    'The counts are test files and group runs by run result, and found bugs.',
@@ -2217,6 +2218,19 @@ class TypeScriptEntryTest(unittest.TestCase):
             with self.subTest(message):
                 self.assertIsNotNone(re.search(pattern, message))
         self.assertIsNone(re.search(pattern, "`[commands.python]` and `[runner.python]` are there but empty."))
+
+    def test_the_group_run_graders_accept_a_heading_with_and_without_a_blank_line(self):
+        for grader, group, command, result in (
+                ("breaking-run", "breaking", "oasdiff breaking --fail-on ERR a.yaml openapi.yaml",
+                 "not run (the command cannot start)"),
+                ("fuzz-run", "fuzz", "schemathesis run openapi.yaml --url http://127.0.0.1:8000",
+                 "not run (no start command for group fuzz)")):
+            pattern = GRADER_PATTERN.search(read(os.path.join(
+                EVALS, "write-large-contract-tools-only", "graders", grader + ".md"))).group(1)
+            for gap in ("\n", "\n\n"):
+                with self.subTest(grader=grader, gap=gap):
+                    report = f"## Group run: {group}{gap}Command: {command}\nRun result: {result}\n"
+                    self.assertIsNotNone(re.search(pattern, report, re.MULTILINE))
 
     def test_the_python_existing_test_case_refuses_every_second_test_file(self):
         text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))
