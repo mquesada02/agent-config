@@ -6,7 +6,9 @@
   },
   "unset": [
     "limits",
-    "rules"
+    "rules",
+    "layout.typescript.test_path_pattern",
+    "layout.typescript.kind_path_patterns"
   ],
   "absent": [
     "## Disabled rules",

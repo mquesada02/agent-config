@@ -1,0 +1,9 @@
+{
+  "set": {
+    "layout.typescript.test_path_pattern": "<dir>/<stem>.test.<ext>",
+    "groups.contract.kind": "contract"
+  },
+  "unset": [
+    "layout.typescript.kind_path_patterns"
+  ]
+}

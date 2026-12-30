@@ -1,0 +1,2 @@
+integration:
+	node --test tests

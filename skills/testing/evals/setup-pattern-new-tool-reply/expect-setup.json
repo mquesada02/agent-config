@@ -1,0 +1,6 @@
+{
+  "absent": [
+    "playwright",
+    "flow"
+  ]
+}

@@ -79,6 +79,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 ## Layout
 
+- An existing test file comes first, as item (b) of "Test location" in [write.md](../write.md) says. A recorded path pattern comes before rows 3 and 4 of the table below. A file with the role `support` has no test location with a pattern too.
 - Path derivation (the path that a loaded entry derives for a product file `P`). All paths are relative to the language root `R`. The path that write reports is the derived path prefixed with `R` (no prefix when `R` is the repo root). `<stem>` is the file name without `.py`, `<dir>` is the folder of `P`, and `<subdir>` is `<dir>` without its first folder. The first row that applies decides.
 
 | # | State of `P` | Derived path |
@@ -90,7 +91,7 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 
 - The runner must collect the derived path. The **search folders** are the path operands of `commands.python.test` (rules value, else detected), or for `unittest` the start folder of `discover` (the `-s` value, else the first operand). With no such folder, pytest takes its setting `testpaths` (rules value, else detected) ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html)). The **file pattern** is, for pytest, `python_files` (rules value, else detected), else `test_*.py` and `*_test.py` ([docs.pytest.org page](https://docs.pytest.org/en/stable/reference/reference.html), [research trial](../../../docs/research/testing-python.md)). For `unittest` it is the pattern of `discover` (the `-p` value, else the second operand), else `test*.py` ([docs.python.org page](https://docs.python.org/3/library/unittest.html)).
 - Apply the search folders and the file pattern to rows 2 to 4. Row 2 takes only a file that fits the pattern and, when search folders are set, is one of them or is below one. When `test_<stem>.py` fits no pattern, the file name of rows 3 and 4 is the first pattern with its `*` replaced by `<stem>`; a pattern with no `*` gives none (`no test location is known`). When search folders are set, row 3 applies only when `<dir>` is below one of them, and row 4 uses `tests/` only when `tests` is one of them or is below one. Else row 4 uses their first folder that holds no wildcard. With no such folder, row 4 gives none. When the command names only files or modules, it collects no new file, so rows 3 and 4 give none.
-- With pytest and its default import mode `prepend`, two test files with one base name need an `__init__.py` in their folders ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/pythonpath.html)). A new path of rows 3 and 4 that breaks this gives none (`no test location is known`), because pytest would fail at collection for the whole run. This does not apply when `addopts` or the command sets `--import-mode=importlib`.
+- With pytest and its default import mode `prepend`, two test files with one base name need an `__init__.py` in their folders ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/pythonpath.html)). A new path of rows 3 and 4, or from a recorded pattern (item (d) or (f) of "Test location" in [write.md](../write.md)), that breaks this gives none (`no test location is known`), because pytest would fail at collection for the whole run. The new path of a `NAME-01` rename that breaks this is not used: do not rename, and report `not fixed (<new path> breaks test collection)`. This does not apply when `addopts` or the command sets `--import-mode=importlib`.
 - Product files with the same stem can share one test file. When the file exists, write adds its test cases to it.
 - This entry names no group path: state 4 of "Test location" in [write.md](../write.md) never applies to Python.
 - A test file imports the product module by its package name. `runner.pythonpath` or the installed project makes the import work. Use the import style of the neighbor files. Sources: [docs.pytest.org page](https://docs.pytest.org/en/stable/reference/customize.html), [docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html).
@@ -179,6 +180,12 @@ Each fact below is confirmed from the linked page, or is marked as unconfirmed a
 **How to write**: write a fake by hand and assert on its state. Assert call order only when the order is the behavior.
 
 **Check details**: look for `assert_has_calls`, `mock_calls` or `call_args_list` compared as an ordered list, where a fake or a state check would do. Sources: [docs.python.org page](https://docs.python.org/3/library/unittest.mock.html).
+
+### NAME-01
+
+**How to write**: put a new test file at the location of "Test location" in [write.md](../write.md), so it fits a recorded pattern. A pattern does not change the pytest config, so the config still decides what the default run collects ([docs.pytest.org page](https://docs.pytest.org/en/stable/explanation/goodpractices.html)).
+
+**Check details**: compare the path of the file from the language root with each pattern that counts. `conftest.py` and a helper module with no test case are not checked.
 
 ## Design how-to
 

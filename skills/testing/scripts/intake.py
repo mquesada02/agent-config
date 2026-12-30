@@ -9,7 +9,8 @@ Prints {"rules": {...}, "detected": {...}}. "rules" is the check of docs/agents/
 "detected" holds "languages" (name, root, manifest), "entries" (the language entry of each
 [file ...] argument: rust, typescript, python or general), "roles" (the role of each [file ...]
 argument: support, test, product, interface or other), "large_tools" (for each added kind, the
-tools found) and "facts" (per language, each fact is {value, status, source}). The script reads files only: no network, no gh, no child process,
+tools found), "path_patterns" (per language, the candidate paths of the test files as {pattern, count},
+the highest count first) and "facts" (per language, each fact is {value, status, source}). The script reads files only: no network, no gh, no child process,
 and it never runs repo code. Needs Python 3.11 or newer (tomllib).
 Exit code: 0 when the rules file was read (or does not exist), 1 when "rules.error"
 is set (the JSON is still printed), 2 for a usage error (also a file outside the repo root).
@@ -48,6 +49,7 @@ CATALOG = {
     "GRP-01": "required",
     "TS-01": "required",
     "LRG-01": "required",
+    "NAME-01": "suggestion",
     "RUN-05": "suggestion",
     "DBL-01": "suggestion",
 }
@@ -1812,6 +1814,87 @@ def large_tools(repo, settings, patterns, operands, python_files):
     }
 
 
+# The candidate paths of a test file from the language root, in the order of the detection.
+PATH_CANDIDATES = {
+    "typescript": (
+        "<dir>/<stem>.test.<ext>", "<dir>/<stem>.spec.<ext>", "<dir>/__tests__/<stem>.test.<ext>",
+        "tests/<subdir>/<stem>.test.<ext>", "tests/<subdir>/<stem>.spec.<ext>",
+        "test/<subdir>/<stem>.test.<ext>", "test/<subdir>/<stem>.spec.<ext>",
+    ),
+    "python": (
+        "tests/test_<stem>.py", "tests/<subdir>/test_<stem>.py", "tests/<stem>_test.py",
+        "<dir>/test_<stem>.py", "<dir>/<stem>_test.py",
+    ),
+    "rust": ("<package>/tests/<stem>.rs", "<package>/tests/<stem>_test.rs", "<package>/tests/test_<stem>.rs"),
+}
+
+
+def rust_place(base, rel):
+    """(package folder, stem) of a Rust product file, with the stem of the Rust entry, else None.
+    It skips the no-path cases of "Path derivation" that depend on the file. It does not check the
+    test layout of the crate or a tests/<stem>/ folder: those are for write, and detection counts
+    files that exist. rel and the package folder are paths from the language root `base`."""
+    folder = posixpath.dirname(rel)
+    while folder and not os.path.isfile(os.path.join(base, folder, "Cargo.toml")):
+        folder = posixpath.dirname(folder)
+    if not os.path.isfile(os.path.join(base, folder, "src", "lib.rs")):
+        return None
+    inner = under(posixpath.join(folder, "src"), rel)
+    if inner is None or inner == "mod.rs" or inner.startswith("bin/"):
+        return None
+    if posixpath.basename(inner) in ("main.rs", "build.rs"):
+        return None
+    parts = inner.removesuffix(".rs").split("/")
+    if len(parts) > 1 and parts[-1] == "mod":
+        parts.pop()
+    stem = "_".join(parts)
+    return None if stem == "common" else (folder, stem)
+
+
+def candidate_path(candidate, values):
+    """The path that a candidate gives. An empty folder placeholder is dropped with its slash."""
+    for name, value in values.items():
+        candidate = candidate.replace(f"<{name}>" if value else f"<{name}>/", value)
+    return candidate
+
+
+def path_patterns(repo, language, root, is_product):
+    """[{pattern, count}]: the candidates that test files of existing product files fit, the highest
+    count first. A file that fits two candidates counts for the first one."""
+    base = os.path.join(repo, root)
+    files = set()
+    for current, _, names in walk(base):
+        parts = parts_of(current, base)
+        files.update("/".join([*parts, name]) for name in names)
+    first = {}
+    for rel in files:
+        if extension_language(rel) != language:
+            continue
+        folder, name = posixpath.split(rel)
+        stem, extension = posixpath.splitext(name)
+        package = ""
+        if language == "rust":
+            place = rust_place(base, rel)
+            if place is None:
+                continue
+            package, stem = place
+        values = {
+            "dir": folder, "subdir": folder.partition("/")[2], "package": package,
+            "stem": stem, "ext": extension[1:],
+        }
+        found = [(position, path) for position, candidate in enumerate(PATH_CANDIDATES[language])
+                 if (path := candidate_path(candidate, values)) in files]
+        # is_product reads the file, so it runs only for a file that has a candidate test.
+        if found and is_product(posixpath.normpath(posixpath.join(root, rel))):
+            for position, path in found:
+                first[path] = min(position, first.get(path, position))
+    counts = collections.Counter(first.values())
+    return [
+        {"pattern": PATH_CANDIDATES[language][position], "count": count}
+        for position, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+
+
 def detect(repo, rules, scoped, manifests):
     entries = rules_entries(rules)
     languages = list_languages(repo, entries, manifests, tool_roots(rules["settings"]))
@@ -1827,6 +1910,13 @@ def detect(repo, rules, scoped, manifests):
         "entries": {text: route(repo, entries, rel) for text, rel in scoped},
         "roles": {text: role(repo, patterns, operands, python_files, rel) for text, rel in scoped},
         "large_tools": large_tools(repo, rules["settings"], patterns, operands, python_files),
+        "path_patterns": {
+            item["name"]: path_patterns(
+                repo, item["name"], item["root"],
+                lambda rel: role(repo, patterns, operands, python_files, rel) == "product",
+            )
+            for item in languages
+        },
         "facts": facts,
     }
 

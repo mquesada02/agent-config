@@ -1,0 +1,9 @@
+{
+  "set": {
+    "layout.typescript.kind_path_patterns.e2e-browser": "e2e/<stem>.flow.<ext>",
+    "groups.e2e.kind": "e2e-browser"
+  },
+  "unset": [
+    "layout.typescript.test_path_pattern"
+  ]
+}

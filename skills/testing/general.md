@@ -24,6 +24,7 @@ The script constant `CATALOG` in [scripts/intake.py](scripts/intake.py) lists th
 | GRP-01 | required | A test that no group selects, or a test in a small group that uses I/O or a sleep. |
 | TS-01 | required | A watch-mode command is used as the single-run command. |
 | LRG-01 | required | A small or medium group, or the default test command, also runs a large test. |
+| NAME-01 | suggestion | A new or renamed test file breaks the recorded path pattern. |
 | RUN-05 | suggestion | An ignored or skipped test has no reason. |
 | DBL-01 | suggestion | A mock asserts call order where a fake would do. |
 
@@ -336,6 +337,21 @@ When the selection of one of these commands cannot be read and the files in scop
 **Not a finding when**: the test case is not a large test, or only large groups run it.
 
 **Fix**: leave the large test out of the command: narrow the group or the default command, or move the test file to its own folder.
+
+### NAME-01
+
+It is checked only for a file with the role `test` that holds a test case and that is **new**: git reports it as added, renamed or untracked against the default branch ("New files" in [review.md](review.md)). The patterns are those of `rules.settings.layout.<language>` for the language of the file.
+
+**Finding when**: a new file breaks the pattern that counts for it.
+
+- A file of an added kind: the pattern that counts is the recorded pattern of that kind (`kind_path_patterns`).
+- Any other file: review does not know which present kind it has. So the patterns that count are `test_path_pattern` and the recorded patterns of the present kinds. The file is a finding only when it fits none of them.
+
+A path fits a pattern by its form only ("Default paths"). The pattern starts at the language root, and for an added kind at the root of the first recorded group of that kind with that language, else at the language root. In a pattern of an added kind, `<ext>` is the extension of the default path of that kind for the language.
+
+**Not a finding when**: git does not report the file as new (an old file, changed or not); the file holds no test case; for a file of an added kind, no pattern of that kind is recorded; for any other file, no `test_path_pattern` is recorded. The names of the test cases stay guidance.
+
+**Fix**: rename the file to the path that one pattern gives for its product file. For a file of an added kind, it is the recorded pattern of that kind. For any other file, it is `test_path_pattern`, also when patterns of present kinds are recorded. When the file has no single product file, or the pattern gives no one path, do not rename: report `not fixed (no single path is known)`. A loaded entry can refuse the new path ("Layout" in [entries/python.md](entries/python.md)): then do not rename, and report the line that the entry gives.
 
 ### LRG-02
 

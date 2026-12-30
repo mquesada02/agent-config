@@ -1,0 +1,21 @@
+{
+  "set": {
+    "groups": [
+      {
+        "name": "unit",
+        "language": "python",
+        "size": "small",
+        "command": "pytest tests/test_price.py"
+      },
+      {
+        "name": "e2e",
+        "language": "python",
+        "size": "large",
+        "command": "pytest tests/browser",
+        "kind": "e2e-browser"
+      }
+    ],
+    "commands.python.test": "pytest --ignore=tests/browser",
+    "layout.python.kind_path_patterns.e2e-browser": "tests/browser/test_<stem>.py"
+  }
+}

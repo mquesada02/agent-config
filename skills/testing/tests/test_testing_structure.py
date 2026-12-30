@@ -12,7 +12,7 @@ import helper_testing_rules as helper
 
 SKILL_MD = os.path.join(helper.SKILL, "SKILL.md")
 LINK = re.compile(r"\]\(([^)\s]+)\)")
-ID = re.compile(r"^(ASSERT|RUN|PAR|DBL|GRP|RS|TS|LRG)-\d{2}$")
+ID = re.compile(r"^(ASSERT|RUN|PAR|DBL|GRP|RS|TS|LRG|NAME)-\d{2}$")
 SEVERITIES = ("critical", "required", "suggestion")
 TEST_FILE_NAMES = re.compile(r"^(test_testing_|helper_testing_|grade_testing_).+\.py$")
 
@@ -110,7 +110,7 @@ ROUTER_MARKERS = ("Scope", "Intake", "General", "Entries", "Review")
 RULE_TEXT_IDS = (
     "ASSERT-01", "ASSERT-02", "ASSERT-03", "RUN-01",
     "RUN-02", "RUN-03", "RUN-04", "RUN-05", "PAR-01", "PAR-02", "GRP-01", "DBL-01", "RS-01", "TS-01",
-    "LRG-01", "LRG-02",
+    "LRG-01", "LRG-02", "NAME-01",
 )
 # The how-to of these ids is in large.md, for every language, so no entry has a subsection for them.
 LARGE_RULE_IDS = ("LRG-01", "LRG-02")
@@ -364,12 +364,77 @@ class SetupModeTest(unittest.TestCase):
 
     def test_every_setup_case_has_an_expectation_file_with_known_keys(self):
         cases = [n for n in sorted(os.listdir(EVALS)) if n.startswith("setup-") and n.endswith("-reply")]
-        self.assertEqual(len(cases), 14)
+        self.assertEqual(len(cases), 23)
         for case in cases:
             with self.subTest(case):
                 data = json.loads(read(os.path.join(EVALS, case, "expect-setup.json")))
                 self.assertIsInstance(data, dict)
                 self.assertLessEqual(set(data), SETUP_EXPECT_KEYS)
+
+
+class FileNameTextTest(unittest.TestCase):
+    def test_skill_md_states_the_meaning_of_each_placeholder(self):
+        text = read(SKILL_MD)
+        for part in (
+            "`<stem>` is the stem of the product file as the language entry defines it",
+            "for a file with the role `interface` it is the file name without its extension",
+            "`<ext>` is the extension of the product file",
+            "`<dir>` is the folder of the product file",
+            "`<subdir>` (`<dir>` without its first folder)",
+            "`<package>` (the folder of the nearest manifest of the language at or above the product file)",
+            "A placeholder that is empty, or is the root itself, is dropped with its slash.",
+        ):
+            self.assertIn(part, text)
+
+    def test_write_states_each_location_rule_of_a_pattern(self):
+        text = read(WRITE_MD)
+        for part in (
+            "It is first the file at the recorded pattern of the kind, then the file at the recorded pattern of the language.",
+            "for Python, a file with the role `support`",
+            "the check for an existing folder `tests/<name>/` uses the file name that (d), (e) or (f) gives",
+            "It never applies to an added kind.",
+            "is used also when no readable group selects it: then the Group is `none`",
+        ):
+            self.assertIn(part, text)
+        python = read(PYTHON_ENTRY)
+        self.assertIn("A file with the role `support` has no test location with a pattern too.", python)
+
+    def test_setup_holds_the_default_path_of_each_language_and_the_typed_kind_pattern(self):
+        text = read(SETUP_MD).split("### File names\n")[1].split("\n## ")[0]
+        for part in ("`<dir>/<stem>.test.<ext>`", "`tests/test_<stem>.py`", "`<package>/tests/<stem>.rs`",
+                     "ask for an optional pattern for each kind", "record one only when the user types it"):
+            self.assertIn(part, text)
+
+    def test_review_checks_name_01_for_a_file_of_an_added_kind(self):
+        line = next(line for line in read(REVIEW_MD).splitlines() if line.startswith("- For such a file, check only"))
+        self.assertIn("`NAME-01`", line)
+
+    def test_write_holds_the_location_order_a_to_g(self):
+        text = "\n".join(section(read(WRITE_MD), "## Test location"))
+        self.assertEqual(re.findall(r"^- \*\*\(([a-z])\)", text, re.MULTILINE), list("abcdefg"))
+        states = text.split("**(g)")[1]
+        self.assertEqual(re.findall(r"^  (\d)\. ", states, re.MULTILINE), ["2", "3", "4", "5"])
+
+    def test_review_runs_the_git_commands_that_list_the_new_files(self):
+        text = read(REVIEW_MD)
+        for command in ("git diff --name-status -M --merge-base <default branch>",
+                        "git ls-files --others --exclude-standard"):
+            with self.subTest(command):
+                self.assertIn(command, section(text, "## New files"))
+        self.assertIn("the git commands that list the changed files", text)
+        self.assertIn("`NAME-01 (git cannot list the new files)`", text)
+
+    def test_setup_asks_the_file_name_question_and_warns(self):
+        text = read(SETUP_MD)
+        self.assertIn("Ask six questions", text)
+        self.assertIn("6. **File names.**", text)
+        report = "\n".join(section(text, "## Step 7: Report"))
+        self.assertIn("one result line for each recorded pattern", report)
+        self.assertIn("A group of another language never counts, also when it is unreadable.", report)
+        for line in ("`<pattern> is selected by group <name>.`", "`No group selects <pattern>.`",
+                     "`Check unconfirmed for <pattern>: group <name> is unreadable.`"):
+            with self.subTest(line):
+                self.assertIn(line, report)
 
 
 WRITE_MARKERS = ("Scope", "Intake", "General", "Entries", "Write")
@@ -699,7 +764,7 @@ class LargeModuleTest(unittest.TestCase):
         ids = next(line for line in section(text, "## Files of an added kind") if "check only" in line)
         self.assertEqual(ANY_ID.findall(ids.split("For a medium")[0]),
                          ["ASSERT-01", "ASSERT-02", "ASSERT-03", "RUN-01", "RUN-02", "RUN-05", "PAR-01", "PAR-02",
-                          "GRP-01", "LRG-01", "LRG-02"])
+                          "GRP-01", "LRG-01", "LRG-02", "NAME-01"])
         for part in ("`not run (no group for kind <kind>)`", "`not run (large test or service needed)`",
                      "`RUN-04 (files not run: <paths>)`", "`RUN-04 (command runs a large test or needs a service)`",
                      "`LRG-01 (<command name> selection unreadable)`", "never starts a service"):
@@ -738,7 +803,7 @@ class LargeModuleTest(unittest.TestCase):
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
 CASE_NAME_AREAS = {"assert": "ASSERT", "run": "RUN", "par": "PAR", "dbl": "DBL", "grp": "GRP", "rs": "RS",
-                   "lrg": "LRG", "ts": "TS", "jest": "TS", "node": "TS"}
+                   "lrg": "LRG", "name": "NAME", "ts": "TS", "jest": "TS", "node": "TS"}
 GRADER_PATTERN = re.compile(r"^pattern: '(.*)'$", re.MULTILINE)
 GRADER_FLAGS = re.compile(r"^flags: (\w+)$", re.MULTILINE)
 
@@ -1028,7 +1093,7 @@ class RustEntryTest(unittest.TestCase):
                 self.assertNotIn(gone, write)
         step_4 = "\n".join(section(write, "## Step 4: Self-check"))
         self.assertIn("RS-01", step_4)
-        self.assertIn("`No group: <languages>. Tests are placed at the named or derived path.`", write)
+        self.assertIn("`No group: <languages>. Tests are placed at the named, pattern or derived path.`", write)
 
     def test_the_rust_eval_cases_expect_and_forbid_rs_01_and_forbid_run_04_under_cargo_test(self):
         cases = case_expectations()
@@ -1964,7 +2029,7 @@ class TypeScriptEntryTest(unittest.TestCase):
         self.assertIn("Bash(CI=true .venv/bin/python -m pytest*)", readme)
 
     def test_the_install_note_matches_the_scaffolds_of_the_python_cases(self):
-        self.assertIn("The `write-py-*` cases (not `py-run-01-reruns`) and `write-mixed-python-ts` make a `.venv`",
+        self.assertIn("The `write-py-*` cases (not `py-run-01-reruns` and `write-py-name-clash`) and `write-mixed-python-ts` make a `.venv`",
                       read(os.path.join(EVALS, "README.md")))
         for name in PY_CASES:
             scaffold = os.path.join(EVALS, name, "scaffold.sh")
@@ -2127,11 +2192,29 @@ class SetupExpectTest(unittest.TestCase):
                      "names only files", "With no such folder, row 4 gives none"):
             self.assertIn(part, layout)
 
+    def test_a_command_with_no_config_takes_the_pattern_of_its_kind(self):
+        large = read(LARGE_MD)
+        for part in ("only when the pattern has its own folder and a file name that the runner collects",
+                     "`<folder>` is the folders of the pattern before its first part with a placeholder",
+                     "for example `tests/browser` in `tests/browser/test_<stem>.py`", "There is at least one.",
+                     "no file is a product file, and no file is a test file that the pattern does not fit",
+                     "fits `python_files` (the repo setting", "it fits `test*.py`, and the pattern has no further folder",
+                     "`pytest <folder>`, `python -m unittest discover -s <folder>` or `node --test \"<folder>/**/<glob>\"`",
+                     "keeps the prefix `uv run` or `poetry run`",
+                     "also when the default command would run the new test", "A command that the user types is never rewritten. \"Every other pattern\" below also covers each typed command that does not collect the recorded pattern"):
+            self.assertIn(part, large)
+        self.assertNotIn("-o 'python_files=", large)
+        setup = read(SETUP_MD)
+        self.assertIn("change the command that question 5 proposed", setup)
+        self.assertIn('falls under "Every other pattern"', setup)
+
     def test_the_python_location_gives_no_path_that_breaks_collection(self):
         layout = self.python_entry().split("## Layout")[1].split("## Libraries")[0]
         clash = next(line for line in layout.splitlines() if "one base name" in line)
-        for part in ("`__init__.py`", "`--import-mode=importlib`", "`no test location is known`"):
+        for part in ("`__init__.py`", "`--import-mode=importlib`", "`no test location is known`",
+                     "rows 3 and 4, or from a recorded pattern", "`not fixed (<new path> breaks test collection)`"):
             self.assertIn(part, clash)
+        self.assertIn("A loaded entry can refuse the new path", read(os.path.join(helper.SKILL, "general.md")))
 
     def test_each_python_flag_mark_and_socket_fact_has_its_page(self):
         facts = self.python_entry().split("## Runner facts")[1].split("## Layout")[0]

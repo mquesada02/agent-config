@@ -54,7 +54,7 @@ NOTE_ORDER = "aibc"
 NOTE_NAMES = {"a": "fallback", "i": "invalid settings", "b": "No group"}
 NO_GROUP = re.compile(
     r"^No group: (rust|typescript|python|general)(?:, (?:rust|typescript|python|general))*\. "
-    r"Tests are placed at the named or derived path\.$"
+    r"Tests are placed at the named, pattern or derived path\.$"
 )
 NOT_WRITTEN = re.compile(
     r"^Not written: (\S+) \((no test location is known|no test point|"

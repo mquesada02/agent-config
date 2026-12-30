@@ -1,0 +1,10 @@
+{
+  "set": {
+    "layout.typescript.test_path_pattern": "checks/<stem>.test.<ext>",
+    "layout.typescript.kind_path_patterns.e2e-browser": "e2e/<stem>.flow.<ext>",
+    "layout.typescript.kind_path_patterns.load": "load/<stem>.load.<ext>"
+  },
+  "contains": [
+    "- Keep tests small."
+  ]
+}

@@ -24,7 +24,7 @@ Run this command alone, with no other command in the same Bash call. So a permis
 - Exit code 1 with no JSON on stdout: the command failed. Report the output and stop.
 - Exit code 1 with the JSON (`rules.error` is set): show the message and its line (leave out the line when it is null), write nothing and stop.
 
-Keep these keys of the output: `rules.found`, `rules.settings`, `rules.missing_sections`, `rules.unknown_ids`, `rules.disabled_without_reason`, `rules.invalid_settings`, `detected.languages`, `detected.facts` and `detected.large_tools`.
+Keep these keys of the output: `rules.found`, `rules.settings`, `rules.missing_sections`, `rules.unknown_ids`, `rules.disabled_without_reason`, `rules.invalid_settings`, `detected.languages`, `detected.facts`, `detected.large_tools` and `detected.path_patterns`.
 
 `rules.found` false means a **new file**. `rules.found` true means a **re-run**.
 
@@ -34,13 +34,14 @@ On a re-run, show each `rules.invalid_settings` entry (its `path` and `message`)
 
 ## Step 2: Interview
 
-Ask five questions, always in this order. Each question can be skipped. A skipped question changes nothing. On a re-run, show the recorded value first. A recorded group or a recorded disabled id is shown and cannot be edited here, except that question 5 can add a key that a recorded group lacks. A skip keeps the recorded value.
+Ask six questions, always in this order. Each question can be skipped. A skipped question changes nothing. On a re-run, show the recorded value first. A recorded group or a recorded disabled id is shown and cannot be edited here, except that question 5 can add a key that a recorded group lacks. A skip keeps the recorded value.
 
 1. **Groups.** Skip this question when no language is available (a new file with no detected language), because no group could name a valid language. For each group ask for `name`, `language`, `size` (`small`, `medium` or `large`) and `command`. The `language` is a language of the recorded `[[languages]]` on a re-run, and a detected language on a new file. On a re-run it can also be a detected language that step 4 offers as a new language row: such a group is written only when that row is approved.
 2. **Limits.** Ask for `small_ms` and `medium_ms` (positive integers, `medium_ms` not below `small_ms`). An answer for only one limit is compared with the recorded value of the other limit, else with the default of that limit: 100 and 1000.
 3. **Rule ids to disable.** Offer the ids of the `## Catalogue` table of [general.md](general.md). Ask for a reason for each id. An id that is typed without a reason is asked once for its reason. With no reason it is not disabled, but it still goes through step 3.
 4. **Conventions.** Ask for conventions of the team, one line of prose each.
 5. **Large tests.** Ask which added kinds the repo wants: `e2e-browser`, `e2e-service`, `contract` and `load`. For `contract`, also ask if the owner has both services: the answer selects the tool. Skip this question when no language is available, as question 1. Then, for each wanted kind, follow "Large tests" below.
+6. **File names.** Ask for the path pattern of the test files of each language, and an optional pattern for each kind. Skip this question when no language is available, as question 1. Then follow "File names" below.
 
 ### Large tests
 
@@ -62,7 +63,23 @@ The group has the `kind`. Schemathesis with oasdiff gives two groups of the kind
 
 On a re-run, when a recorded group already runs the tests of a wanted kind, record no second group. Offer the new keys that it lacks (`kind`, `root`, the service keys) as answers for that group. A recorded key of a group is never changed. When the recorded `size` of the group is one that "Large tests" does not allow for the wanted kind, or its recorded `kind` is another kind, offer none of these keys: name in the draft and in the report the recorded `size` or `kind` that the user changes by hand.
 
-Reject an answer, and ask the question again, when it breaks one of these rules: a limit that is not a positive integer; `medium_ms` below `small_ms`; a group `language` that is not a valid language (see question 1); a `size` that is not one of the three; a `size` of an added kind that "Large tests" does not allow; a `root` outside the repo; service keys that are not complete; an empty `command`; a group name that is already used; a reason or a convention that is not one non-empty line or that starts with a code fence.
+Reject an answer, and ask the question again, when it breaks one of these rules: a limit that is not a positive integer; `medium_ms` below `small_ms`; a group `language` that is not a valid language (see question 1); a `size` that is not one of the three; a `size` of an added kind that "Large tests" does not allow; a `root` outside the repo; service keys that are not complete; an empty `command`; a group name that is already used; a pattern that breaks a rule of "Optional keys" in [SKILL.md](SKILL.md); a reason or a convention that is not one non-empty line or that starts with a code fence.
+
+### File names
+
+A pattern is a path with placeholders, as "Optional keys" in [SKILL.md](SKILL.md) says. It is recorded in `[layout.<language>]`: the pattern of the language as `test_path_pattern`, the pattern of a kind in `kind_path_patterns`.
+
+For each language:
+
+- **With detected patterns** (`detected.path_patterns.<language>` is not empty): show each pattern with its count, and propose the first one of the list, which is the most common one.
+- **With no detected pattern**: show the default path of the language (TypeScript `<dir>/<stem>.test.<ext>`, Python `tests/test_<stem>.py`, Rust `<package>/tests/<stem>.rs`) and propose to record none.
+- **Per kind**: ask for an optional pattern for each kind. For an existing tool of an added kind (`detected.large_tools`), read its config and propose the pattern that the config collects, from the folder of its group. When only the config of the unit test runner collects the tests of the tool (for example Pact or Testcontainers tests under Vitest), propose no pattern for the kind: record one only when the user types it.
+
+A pattern of an added kind can also change the command that question 5 proposed for a new group of that kind, as the commands with no config in [large.md](large.md) say. The draft shows that command, or the open step.
+
+On a re-run, show the recorded patterns first. An answer adds a pattern, or changes a recorded one as an answer for a limit does. A skip keeps it.
+
+A pattern of an added kind is from the root of the first group of that kind with the language of the table.
 
 ## Step 3: Unknown ids
 
@@ -99,9 +116,9 @@ The row order is fixed: the language rows first, in the order of `detected.langu
 - A key whose detected value is null or whose status is `unknown` is never proposed.
 - A value that equals the recorded one is not shown.
 - The key `commands.<language>.test` also gets a row when "Default command" proposes a change.
-- The keys of `groups`, `limits` and `rules`, and the prose, are interview keys. They get no row.
+- The keys of `groups`, `limits` and `rules`, the path patterns and the prose are interview keys. They get no row.
 
-**Default command.** When the default test command of a language would also run a new large test, or a new medium `contract` test that needs a service, propose a changed `commands.<language>.test` that leaves those tests out (large.md, "The default command"). When it would not run them, propose no change. In Rust, a command with no ignored flag does not change, and a command with a flag that runs ignored tests changes to the same command without that flag (large.md, "Ignored tests in Rust"). In each case name in the draft and in the report the `#[ignore = "<reason>"]` attribute that each such test needs (large.md, "Ignored tests in Rust"). On a new file, the changed command is a part of the draft. On a re-run, it is one row of the table, with the proposed value in the `Detected` column. When the recorded command differs from the detected one, the table still has one row for this key: its `Detected` column holds the recorded command, changed so that it leaves those tests out.
+**Default command.** When the default test command of a language would also run a new large test, or a new medium `contract` test that needs a service, propose a changed `commands.<language>.test` that leaves those tests out (large.md, "The default command"). The one exception is a recorded pattern of the kind that falls under "Every other pattern" of the commands with no config in [large.md](large.md): keep the default command and report the open step. When it would not run them, propose no change. In Rust, a command with no ignored flag does not change, and a command with a flag that runs ignored tests changes to the same command without that flag (large.md, "Ignored tests in Rust"). In each case name in the draft and in the report the `#[ignore = "<reason>"]` attribute that each such test needs (large.md, "Ignored tests in Rust"). On a new file, the changed command is a part of the draft. On a re-run, it is one row of the table, with the proposed value in the `Detected` column. When the recorded command differs from the detected one, the table still has one row for this key: its `Detected` column holds the recorded command, changed so that it leaves those tests out.
 
 The same holds for such a test that the repo already has. A detected test command never takes this exclusion away. When the recorded command leaves such a test out and the detected command would run it, change the detected command in the same way before you compare the two. The key gets a row only when they still differ.
 
@@ -140,7 +157,7 @@ Show the new file, or the answers and the table, and ask for approval. Write not
 After an approval, add each approved tool before you write the rules file. This is the one case where setup edits files other than the rules file.
 
 1. Run the install command of large.md with the package manager of the repo, as a development dependency. For Playwright in a Rust repo, first create the folder `e2e` with its own `package.json` through npm.
-2. Only when the command succeeds, add the smallest config of large.md, which puts the tests of the kind in their own folder and collects the default path of [general.md](general.md).
+2. Only when the command succeeds, add the smallest config of large.md, which puts the tests of the kind in their own folder. It collects the recorded pattern of the kind (answered in question 6 or already recorded), and the default path of [general.md](general.md) only when there is no such pattern.
 3. Install nothing that the package manager of the repo cannot add as a development dependency: for k6, oasdiff, and Schemathesis in a Rust or TypeScript repo, print the install command for the user. In a Python repo with no `uv.lock` and no `poetry.lock`, print the install command and edit no requirements file. In each of these cases the group is still recorded, and the report names the command as an open step for the user. The browser download of Playwright is an open step too.
 
 **Failed install.** Report it with its output, leave the files as they are and record no group for that kind. Keep the default command as it is when no other new test needs the change. The other approved answers are still written.
@@ -156,7 +173,8 @@ A new file is written with the Write tool. A re-run edits the existing file with
 - (e) A disabled id is added to the `disabled` array of `[rules]` by rule (a), (b) or (c). It also gets its line `- <ID>: <reason>` under `## Disabled rules`. Each is skipped when it is already present. A convention gets its line `- <text>` under `## Conventions`. Add a heading at the end of the file when it is absent.
 
 - (f) An approved language row adds, at the end of the block, the `[[languages]]` table and each of `[commands.<name>]`, `[runner.<name>]`, `[layout.<name>]` and `[libraries.<name>]` that the file lacks, with the content that "File layout" gives for a new file. A bare `languages = []` line, when present, is removed with its own Edit: with it, the file is not valid TOML.
-- (g) A new key of a recorded group is added on the line after the `name` line of its `[[groups]]` table, one Edit for each key. The service keys are one Edit.
+- (g) A path pattern is a key of the `[layout.<language>]` table. A missing `test_path_pattern` or `kind_path_patterns` follows rule (b), with `kind_path_patterns` as one inline table that holds every answered kind. A kind that an existing `kind_path_patterns` lacks changes that line by rule (a).
+- (h) A new key of a recorded group is added on the line after the `name` line of its `[[groups]]` table, one Edit for each key. The service keys are one Edit.
 
 A re-run cannot change a recorded key of a group, remove a group, or edit or remove a recorded disabled id. The user edits those by hand. A group name that is already recorded is rejected, as in step 2.
 
@@ -171,15 +189,26 @@ On a failure, fix the file with Edit and check again, at most 2 times. Then repo
 
 ## Step 7: Report
 
-State what was written: the path, and "new file", or the number of changed values (the approved rows plus the written answers; a language row is one row; an answer is one group, one new key of a recorded group, one limit, one disabled id or one convention), or "declined", or "nothing to change". Also state:
+State what was written: the path, and "new file", or the number of changed values (the approved rows plus the written answers; a language row is one row; an answer is one group, one new key of a recorded group, one limit, one path pattern, one disabled id or one convention), or "declined", or "nothing to change". Also state:
 
 - each tool that was added, with its files;
 - each failed install;
-- each open step of an added kind: an install command or a browser download that the user runs, or, in a `unittest` repo, a package folder that the default command still runs (large.md, "The default command");
+- each open step of an added kind: an install command or a browser download that the user runs, or, in a `unittest` repo, a package folder that the default command still runs (large.md, "The default command"), or the two commands that a recorded pattern does not change (large.md, "Every other pattern");
 - each wanted kind with no fitting tool and no group;
 - each key that was skipped;
 - each key that is not handled;
 - each unknown id;
+- one result line for each recorded pattern, so that no check is left out without a trace. The line is one of these:
+  - `<pattern> is selected by group <name>.`
+  - `No group selects <pattern>.`
+  - `Check unconfirmed for <pattern>: group <name> is unreadable.`
+
+  Not every recorded group counts: a group of an added kind, such as a `contract` group, never counts for the pattern of the language or of a present kind, also when its command selects those files. Do this check for each recorded pattern before you write the report. Read "Size and group of a test case" and "Groups and the present rules" in [general.md](general.md) first.
+  1. Take the groups that count. Only a group of the language of the pattern can count, for every kind of pattern. A group of another language never counts, also when it is unreadable. For the pattern of the language or of a present kind: the groups without an added kind. For the pattern of an added kind: the groups of the same kind, and the groups with no `kind`. So a group of a present kind does not count for a pattern of an added kind.
+  2. A command with no selector selects what its runner collects, by its default file patterns and its config. Read that config before you decide, and write no result line before you have read it. A k6 command with no script is different: it selects each file at the recorded `load` pattern, else at the default path ([large.md](large.md), "k6").
+  3. When a group that counts selects a file at the pattern, write the "is selected by" line.
+  4. When no group that counts is known to select it, and a group that counts is unreadable (for example its command is `make integration`), write the "Check unconfirmed" line, because that group might select the file.
+  5. In each other case, write the "No group selects" line. Write it also when no group counts at all. For example, the only recorded group is a `contract` group: no group counts for the pattern of the language, so write "No group selects" for that pattern.
 - each fact that detection could not find (name the language of the expected gap once);
 - for an added language with no test command, the open step: record `commands.<language>.test` by hand;
 - when no language was detected, that no language was detected;
@@ -201,6 +230,6 @@ The block order is `[[languages]]` (the name and root of each detected language)
 - An empty array of tables (`languages` or `groups` with no entry) is the bare line `languages = []` or `groups = []` at the very top of the block, before any table header. A bare key after a header belongs to that table.
 - Each group is a `[[groups]]` table with the keys `name`, `language`, `size` and `command`. A group of an added kind has also `kind`, and `root`, `start`, `stop`, the readiness check and `ready_timeout_s` when they are recorded.
 - A skipped limits question writes no `[limits]`. A skipped disabled question writes no `[rules]`. A skipped groups question writes `groups = []`.
-- Each per-language table (`[commands.<language>]`, `[runner.<language>]`, `[layout.<language>]`, `[libraries.<language>]`) holds every detected fact of its section whose value is not null and whose status is `detected` or `default`. A per-language table is always written, even when it has no key.
+- Each per-language table (`[commands.<language>]`, `[runner.<language>]`, `[layout.<language>]`, `[libraries.<language>]`) holds every detected fact of its section whose value is not null and whose status is `detected` or `default`. A per-language table is always written, even when it has no key. `[layout.<language>]` also holds the answered `test_path_pattern` and `kind_path_patterns`.
 - A list is a TOML array. A table is an inline table. A string is written with TOML escapes for `"` and `\`. A key that is not a bare TOML key is quoted.
 - A repo with no Rust, TypeScript or Python manifest gets the six sections with `languages = []`, `groups = []` and empty tables. The report says that no language was detected.

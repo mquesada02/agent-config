@@ -29,7 +29,7 @@ Put each test case at its test location (see "Test location"), under the rule at
 
 ## Step 4: Self-check
 
-Read each new test case against the checked rule text of [general.md](general.md): `## Rules`, `## Sizes and groups`, `## Doubles and seams`, `## Parallel safety` and `## Flakiness`. Change the test case until none of those rules would flag it. The sections `## Kinds of tests`, `## Test points` and `## Design topics` are followed while you write, not flagged. The exceptions are `GRP-01` in the no-group states of "Group and size", `GRP-01` for a test location that no readable group selects, and `RS-01`, `TS-01` and `LRG-01` (repository settings, not test-case rules: write does not change the repo command).
+Read each new test case against the checked rule text of [general.md](general.md): `## Rules`, `## Sizes and groups`, `## Doubles and seams`, `## Parallel safety` and `## Flakiness`, and check each new test file against the patterns of `NAME-01`. Change the test case until none of those rules would flag it. The sections `## Kinds of tests`, `## Test points` and `## Design topics` are followed while you write, not flagged. The exceptions are `GRP-01` in the no-group states of "Group and size", `GRP-01` for a test location that no readable group selects, `NAME-01` for a path that the user names (write keeps that path, and review can report it), and `RS-01`, `TS-01` and `LRG-01` (repository settings, not test-case rules: write does not change the repo command).
 
 ## Step 5: Run
 
@@ -84,17 +84,26 @@ Follow the `libraries` and `layout.setup_files` settings of the language (proper
 
 ## Test location
 
-A test location is the path of a separate test file, relative to the repo root. Every product file has exactly one of these states. The first state that applies decides:
+A test location is the path of a separate test file, relative to the repo root. A product file has one test location for each kind of its test cases: two kinds with different patterns give two files. The first of these items that applies gives the location.
 
-1. The user names a path. The test location is that path, for the product file that it is paired with. It is never replaced; the group is only reported.
-   - With one product file in scope, the named path belongs to that file.
-   - With several product files, a named test path belongs to the product file whose stem its file name starts with, when exactly one product file matches. Else it belongs to none and is ignored.
-2. The loaded entry derives no path for the product file. There is no test location (reason `no test location is known`), whatever the groups say. Language entries derive paths under their `layout` how-to.
-3. The path that a loaded entry derives is selected by a recorded group that applies and is readable (read as if the file existed). The test location is the derived path.
-4. The derived path is selected by no group, and the loaded entry finds a path that a recorded group selects. The test location is that path, and write adds its test cases to that existing file, edits no other file and changes no existing test case.
-5. The derived path is selected by no group, and no group path exists. The test location is the derived path, with Group `none` (see "Group and size").
+- **(a) Named path.** The user names a path. The test location is that path, for the product file that it is paired with. It is never replaced, also when it breaks a recorded pattern; the group is only reported.
+  - With one product file in scope, the named path belongs to that file.
+  - With several product files, a named test path belongs to the product file whose stem its file name starts with, when exactly one product file matches. Else it belongs to none and is ignored.
+- **(b) Existing test file.** The product file already has a test file for the same kind. For the four present kinds, this item looks for it only when a pattern of the kind or of the language is recorded. It is first the file at the recorded pattern of the kind, then the file at the recorded pattern of the language. When neither file exists, it is found as the loaded entry finds it (a file at a derived path, or an existing test file of its location table). With no such recorded pattern, the states of (g) decide, the group path included. For an added kind, it is the file at the path that (d) or (e) gives. Write adds its test cases there.
+- **(c) Product file that no separate file can test.** There is no test location (reason `no test location is known`). The loaded entry holds the cases: for Rust, each case in which "Path derivation" derives no path; for TypeScript, row 1 of the location table of the runner; for Python, a file with the role `support`. In Rust, the check for an existing folder `tests/<name>/` uses the file name that (d), (e) or (f) gives. The other rows of the location tables describe the layout and not the product file, so a recorded pattern comes before them. This item does not apply to `e2e-browser` and `load`, or to a file with the role `interface`.
+- **(d) Recorded pattern of the kind.** `layout.<language>.kind_path_patterns.<kind>`.
+- **(e) Default path of an added kind.** For an added kind only: its default path ("Default paths" in [general.md](general.md)).
+- **(f) Recorded pattern of the language.** `layout.<language>.test_path_pattern`. It never applies to an added kind.
+- **(g) No recorded pattern applies.** The first of these states that applies decides:
 
-A derived path belongs to its own product file. When the file of a derived path already exists, write adds its test cases to it and changes no existing test case. An inline test module in the product file is never a location, because write edits no product file.
+  2. The loaded entry derives no path for the product file. There is no test location (reason `no test location is known`), whatever the groups say. Language entries derive paths under their `layout` how-to.
+  3. The path that a loaded entry derives is selected by a recorded group that applies and is readable (read as if the file existed). The test location is the derived path.
+  4. The derived path is selected by no group, and the loaded entry finds a path that a recorded group selects. The test location is that path, and write adds its test cases to that existing file, edits no other file and changes no existing test case.
+  5. The derived path is selected by no group, and no group path exists. The test location is the derived path, with Group `none` (see "Group and size").
+
+The placeholders of a pattern are those of "Optional keys" in [SKILL.md](SKILL.md). The path that (d) or (f) gives is used also when no readable group selects it: then the Group is `none` (see "Group and size").
+
+A derived or pattern path belongs to its own product file. When the file already exists, write adds its test cases to it and changes no existing test case. An inline test module in the product file is never a location, because write edits no product file.
 
 ## Criterion for test wrong or product wrong
 
@@ -116,7 +125,7 @@ The report is your final message. It has these parts, in this order.
 3. The note lines, each at most once, in this order. The empty-scope report has only the line `No product file in scope. Name the files to test.` The failed-intake report has only the line `Intake failed: <message>.` Neither has a file section or another note. Otherwise:
    - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`.
    - The line `Invalid settings, ignored: <path> (<message>)[; ...].` Write it only when `rules.invalid_settings` is not empty. Each entry is one `path` and its `message`.
-   - The line `No group: <languages>. Tests are placed at the named or derived path.` The languages are each entry value (`rust`, `typescript`, `python` or `general`) that has a test case with Group `none`.
+   - The line `No group: <languages>. Tests are placed at the named, pattern or derived path.` The languages are each entry value (`rust`, `typescript`, `python` or `general`) that has a test case with Group `none`.
    - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files. A report whose every product file is not written has no file section and a Result line of zeros.
 4. One section per test file, `## File: <path>`, in the order of the files. It holds the table with the header `| Test | Point | Kind | Size | Group | Reason |`, then the line `Command: ...`, then the line `Run result: ...`.
    - One table row for each new test case. `Kind` is `unit`, `integration`, `property` or `snapshot`. `Size` is `small`, `medium` or `large`. `Group` is a group name or `none`.

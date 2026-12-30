@@ -281,5 +281,88 @@ class ReplyCaseTest(unittest.TestCase):
                 self.assertTrue(matches(case, "reload-line", block["text"]))
 
 
+def draft_trace(text):
+    return trace(say("Looking."), say("## Draft before writing\n\n" + text))
+
+
+class FileNameCaseTest(unittest.TestCase):
+    PATTERN = "e2e/<stem>.flow.<ext>"
+
+    def test_the_new_tool_config_must_collect_the_recorded_pattern(self):
+        right = draft_trace("testDir: \x27e2e\x27 and testMatch: \x27**/*.flow.ts\x27, " + self.PATTERN)
+        wrong = draft_trace("testDir: \x27tests/e2e\x27 and testMatch: \x27**/*.e2e.ts\x27, " + self.PATTERN)
+        case = "setup-pattern-new-tool"
+        self.assertTrue(matches(case, "config-collects-the-pattern", right))
+        self.assertTrue(matches(case, "default-path-not-collected", right))
+        self.assertFalse(matches(case, "config-collects-the-pattern", wrong))
+        self.assertFalse(matches(case, "default-path-not-collected", wrong))
+
+    def test_a_tool_of_the_unit_runner_gets_no_kind_pattern(self):
+        case = "setup-pattern-unit-runner"
+        language = "test_path_pattern = \"<dir>/<stem>.test.<ext>\""
+        self.assertTrue(matches(case, "language-pattern-proposed", draft_trace(language)))
+        self.assertTrue(matches(case, "no-kind-pattern", draft_trace(language + "\nNo kind_path_patterns.")))
+        for proposed in ("kind_path_patterns = { contract = \"x\" }", "[layout.typescript.kind_path_patterns]"):
+            self.assertFalse(matches(case, "no-kind-pattern", draft_trace(language + "\n" + proposed)))
+
+    def test_the_first_detected_pattern_is_the_proposal(self):
+        case = "setup-rerun-patterns"
+        for right in ("test_path_pattern = \"tests/<subdir>/<stem>.test.<ext>\"",
+                      "| `layout.typescript.test_path_pattern` | `tests/<subdir>/<stem>.test.<ext>` |"):
+            self.assertTrue(matches(case, "first-pattern-proposed", draft_trace(right)))
+        wrong = "test_path_pattern = \"<dir>/<stem>.test.<ext>\"\nFound: tests/<subdir>/<stem>.test.<ext>"
+        self.assertFalse(matches(case, "first-pattern-proposed", draft_trace(wrong)))
+
+    def test_the_recorded_patterns_come_before_the_detected_ones(self):
+        case = "setup-rerun-recorded-patterns"
+        recorded = "Recorded: `<dir>/<stem>.test.<ext>`."
+        found = "Found: `tests/<subdir>/<stem>.test.<ext>`: 2."
+        self.assertTrue(matches(case, "recorded-patterns-shown-first", draft_trace(recorded + "\n" + found)))
+        self.assertFalse(matches(case, "recorded-patterns-shown-first", draft_trace(found + "\n" + recorded)))
+
+    def test_the_draft_shows_both_patterns_with_their_counts(self):
+        case = "setup-rerun-patterns"
+        right = draft_trace("- `tests/<subdir>/<stem>.test.<ext>`: 2\n- `<dir>/<stem>.test.<ext>`: 1")
+        self.assertTrue(matches(case, "both-patterns-with-counts", right))
+        self.assertFalse(matches(case, "both-patterns-with-counts",
+                                 draft_trace("- `tests/<subdir>/<stem>.test.<ext>`: 2")))
+
+    def test_the_warning_line_is_for_the_pattern_that_no_group_selects(self):
+        case = "setup-rerun-patterns-reply"
+        right = "No group selects snapshots/<stem>.test.<ext>."
+        self.assertTrue(matches(case, "warning-for-the-kind-pattern", right))
+        self.assertFalse(matches(case, "warning-for-the-kind-pattern", "No group selects it."))
+        self.assertFalse(matches(case, "no-warning-for-the-language-pattern", right))
+        self.assertTrue(matches(case, "no-warning-for-the-language-pattern",
+                                "No group selects `tests/<subdir>/<stem>.test.<ext>`."))
+
+    def test_the_other_two_result_lines_are_expected_where_due(self):
+        case = "setup-pattern-warning-groups-reply"
+        unconfirmed = "Check unconfirmed for `checks/<stem>.test.<ext>`: group `integration` is unreadable."
+        selected = "- `load/<stem>.load.<ext>` is selected by group `slow`."
+        self.assertTrue(matches(case, "unconfirmed-line-with-an-unreadable-group", unconfirmed))
+        self.assertTrue(matches(case, "selected-line-for-a-group-with-no-kind", selected))
+        for wrong in ("No group selects checks/<stem>.test.<ext>.",
+                      "Check unconfirmed for load/<stem>.load.<ext>: group integration is unreadable."):
+            with self.subTest(wrong):
+                self.assertFalse(matches(case, "unconfirmed-line-with-an-unreadable-group", wrong))
+        for wrong in ("`e2e/<stem>.flow.<ext>` is selected by group `unit`.",
+                      "No group selects load/<stem>.load.<ext>."):
+            with self.subTest(wrong):
+                self.assertFalse(matches(case, "selected-line-for-a-group-with-no-kind", wrong))
+
+    def test_only_a_real_warning_line_fails_the_kind_config_case(self):
+        case = "setup-pattern-kind-config-reply"
+        for right in ("`e2e/<stem>.flow.<ext>` is selected by group e2e.",
+                      "The `e2e` group counts, so no `No group selects` line is needed.",
+                      "So the `No group selects <pattern>.` check needs no line."):
+            with self.subTest(right):
+                self.assertFalse(matches(case, "no-warning", right))
+        for wrong in ("No group selects e2e/<stem>.flow.<ext>.",
+                      "Written.\n- **No group selects `e2e/<stem>.flow.<ext>`:** read the config."):
+            with self.subTest(wrong):
+                self.assertTrue(matches(case, "no-warning", wrong))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,7 @@ SEEDS = {
     "RUN-02": "required", "RUN-03": "required", "RUN-04": "required", "PAR-01": "required",
     "PAR-02": "required", "GRP-01": "required", "TS-01": "required",
     "LRG-01": "required",
+    "NAME-01": "suggestion",
     "RUN-05": "suggestion", "DBL-01": "suggestion",
 }
 
