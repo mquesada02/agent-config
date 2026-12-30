@@ -393,6 +393,9 @@ class RepoCheckTest(WriteGraderCase):
         base = {"tests": ["tests/a.test.js"]}
         self.assertEqual(self.run_repo(report(), dict(base, command_contains="--test-concurrency=2")).returncode, 0)
         self.assertIn("FAIL command_contains:", self.run_repo(report(), dict(base, command_contains="--workers=2")).stdout)
+        group = "## Group run: fuzz\n\nCommand: schemathesis run openapi.yaml\nRun result: pass\n"
+        done = self.run_repo(report() + "\n" + group, dict(base, command_contains="--test-concurrency=2"))
+        self.assertNotIn("FAIL command_contains:", done.stdout)
 
     def test_each_fallback_value(self):
         base = {"tests": ["tests/a.test.js"]}

@@ -24,7 +24,7 @@ is required. The other keys are optional, and an absent key means no check:
                    (pass, fail or not run)
   bugs             test names that must be in Found bugs with a Source (an empty list means no
                    Found bugs section may exist)
-  command_contains a string that every Command line must hold
+  command_contains a string that the Command line of every File section must hold
   test_size        an object from the path of a contract test to its size, medium (the default) or large
 Output: one line "FAIL <check>: <message>" for each failed check, then a last line PASS or FAIL.
 Exit code: 0 pass, 1 fail, 2 usage error or unreadable input.
@@ -1402,7 +1402,7 @@ def check_repo(repo, before, expect, model):
             if entry["command"] is None or wanted not in entry["command"]:
                 fail("command_contains", f"{path}: the Command line does not hold {wanted!r}")
         if not files:
-            fail("command_contains", "the report has no Command line")
+            fail("command_contains", "the report has no File section with a Command line")
     if "fallback" in expect:
         failures.extend(check_fallback(model["lines"], expect))
     return failures
