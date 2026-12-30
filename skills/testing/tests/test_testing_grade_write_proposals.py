@@ -142,6 +142,11 @@ class GroupRunTest(WriteGraderCase):
         oasdiff = group_run("breaking", OASDIFF, result="not run (no operation tested)")
         self.assert_fail("run result", self.report(oasdiff, counts=NOT_RUN_COUNTS))
 
+    def test_the_tool_of_the_command_decides_not_a_word_in_its_path(self):
+        command = "schemathesis run specs/oasdiff/openapi.yaml --url http://127.0.0.1:8000"
+        run = group_run(command=command, result="not run (no operation tested)")
+        self.assert_pass(self.report(run, counts=NOT_RUN_COUNTS))
+
     def test_a_group_run_holds_two_lines_and_no_table(self):
         self.assert_fail("command", self.report(group_run().replace(f"Command: {SCHEMATHESIS}\n", "")))
         self.assert_fail("command", self.report(group_run(command=f"`{SCHEMATHESIS}`")))

@@ -941,7 +941,8 @@ class LargeWriteTextTest(unittest.TestCase):
         self.holds(WRITE_MD, "the `language` of the first recorded group of the proposed or named kind, else the first "
                    "detected language.", "write treats the file as a product file for that kind.",
                    "`Not written: <path> (no test point).`",
-                   "For Rust, an interface file outside every crate gives no `<package>`",
+                   "For Rust, an interface file outside every crate gives no `<package>`, so it has the reason "
+                   "`no test location is known`",
                    "write makes no test of a present kind.",
                    "When it has a proposal or a `Not written:` line, the report has the title with these files",
                    "the title holds the product files, and each interface file that a `Not written:` line names.",

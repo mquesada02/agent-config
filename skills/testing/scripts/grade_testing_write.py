@@ -488,7 +488,7 @@ def check_group_run(name, commands, match, fail):
         return
     if failed and not GROUP_FAIL.fullmatch(failed):
         fail("run result", f"{name}: a failed group run is fail (exit code <n>), not fail ({failed})")
-    if reason == NO_OPERATION and "oasdiff" in command:
+    if reason == NO_OPERATION and tool_of(command)[0] == "oasdiff":
         fail("run result", f"{name}: only a Schemathesis run tests no operation")
     if reason and reason.startswith(ADDED_REASON_STARTS):
         if not (reason == NO_OPERATION or SERVICE_REASON.fullmatch(reason)):
