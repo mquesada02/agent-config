@@ -77,6 +77,10 @@ class AddedKindReportTest(WriteGraderCase):
                 self.assert_fail("command",
                                  large_report(load(command=command, result=result), counts=NOT_RUN_COUNTS))
 
+    def test_the_command_of_a_present_kind_has_no_backticks(self):
+        unit = file_section(command="`npm test`")
+        self.assert_fail("command", report(unit))
+
     def test_the_command_of_an_added_kind_has_no_backticks(self):
         quoted = load(command="`k6 run tests/load/cart.js`", result="not run (remote target)")
         self.assert_fail("command", large_report(quoted, counts=NOT_RUN_COUNTS))
@@ -230,6 +234,12 @@ class AddedKindGroupTest(WriteGraderCase):
         else:
             self.assert_fail("grouped", large_report(sections), extra)
 
+    def test_a_group_with_no_root_runs_in_the_root_of_its_language(self):
+        path = "backend/tests/service/test_a__service.py"
+        groups = [group("service", "pytest tests/service", language="python")]
+        self.scratch_file('[project]\nname = "x"\n', f"repo{self.counter + 1}/backend/pyproject.toml")
+        self.check(groups, "service", True, path=path, content="assert True")
+
     def test_a_group_of_the_kind_selects_and_another_kind_does_not_count(self):
         groups = [group("unit", "node --test", kind="unit", size="small"),
                   group("service", "node --test tests/service")]
@@ -306,6 +316,22 @@ class AddedKindGroupTest(WriteGraderCase):
         self.check(groups, "large", True, kind="contract", size="large", test_size="large")
         self.check(groups, "large", False, kind="contract", size="large")
         self.check(groups[:2], "medium", False, kind="contract", size="large", test_size="large")
+
+    def test_a_cypress_worker_flag_takes_its_value(self):
+        path = "tests/e2e/users.e2e.ts"
+        self.check([group("e2e", "npx cypress run --workers 2 --spec tests/e2e/**", kind="e2e-browser")], "e2e",
+                   True, path=path, kind="e2e-browser")
+        self.check([group("other", "npx cypress run --workers=2 --spec tests/other/**", kind="e2e-browser")], "other",
+                   False, path=path, kind="e2e-browser")
+
+    def test_a_group_of_an_added_kind_does_not_count_for_a_present_kind(self):
+        path = "src/users.test.ts"
+        groups = [group("unit", "node --test", kind=None, size="small"), group("load", "k6 run", kind="load"),
+                  group("browser", "npx playwright test", kind="e2e-browser")]
+        self.check(groups, "unit", True, path=path, kind="unit", size="small")
+        for cell in ("load", "browser"):
+            with self.subTest(cell):
+                self.check(groups, cell, False, path=path, kind="unit", size="small")
 
     def test_a_boolean_flag_does_not_take_the_next_word(self):
         path = "tests/e2e/users.e2e.ts"

@@ -429,6 +429,9 @@ def added_kind(rows):
 def check_added(path, rows, commands, word, reason, fail):
     """The checks of one file section that depend on its kind: cells, not run reason and Command line."""
     rows = [cells for cells in rows if len(cells) == len(FILE_COLUMNS)]
+    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
+    if command.startswith("`"):
+        fail("command", f"{path}: the Command line holds the command with no backticks")
     kind = added_kind(rows)
     if kind is None:
         if any(cells[2] in ADDED_KINDS for cells in rows):
@@ -447,10 +450,7 @@ def check_added(path, rows, commands, word, reason, fail):
     if reason and reason.startswith(ADDED_REASON_STARTS):
         if not (SERVICE_REASON.fullmatch(reason) or (kind == "load" and LOAD_REASON.fullmatch(reason))):
             fail("run result", f"{path}: the reason {reason!r} has no valid form for a {kind} test")
-    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
     ran = word in ("pass", "fail")
-    if command.startswith("`"):
-        fail("command", f"{path}: the Command line holds the command with no backticks")
     if (ran or (reason or "").startswith("start failed")) and re.search(r"\bplaywright test\b", command):
         if "--reporter=list" not in command.split():
             fail("command", f"{path}: a Playwright run holds --reporter=list")
@@ -1056,7 +1056,7 @@ SIZE_RANK = {size: rank for rank, size in enumerate(SIZES)}
 # The flags of each browser runner that take the next word, and the ones that take none.
 BROWSER_VALUE_FLAGS = {
     "playwright": ("--workers", "-j", "--reporter", "--project"),
-    "cypress": ("--reporter", "--project"),
+    "cypress": ("--reporter", "--project", "--workers"),
 }
 BROWSER_BOOLEAN_FLAGS = ("-q", "--quiet", "-x", "--silent", "--passWithNoTests", "--pass-with-no-tests")
 
@@ -1254,7 +1254,9 @@ def check_repo(repo, before, expect, model):
                 elif sizes != {group.get("size")}:
                     fail("grouped", f"{path}: the Size cells {sorted(sizes)} are not the size of the group")
             elif want:
-                selecting = selecting_groups(groups, path, repo)
+                # A group of an added kind does not count for a file of a present kind.
+                present = [g for g in groups if not (isinstance(g, dict) and g.get("kind") in ADDED_KINDS)]
+                selecting = selecting_groups(present, path, repo)
                 if not selecting:
                     fail("grouped", f"{path}: no recorded group of the rules file selects it")
                 elif not cells or not cells <= set(selecting):
