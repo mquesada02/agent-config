@@ -77,6 +77,10 @@ class AddedKindReportTest(WriteGraderCase):
                 self.assert_fail("command",
                                  large_report(load(command=command, result=result), counts=NOT_RUN_COUNTS))
 
+    def test_the_command_of_an_added_kind_has_no_backticks(self):
+        quoted = load(command="`k6 run tests/load/cart.js`", result="not run (remote target)")
+        self.assert_fail("command", large_report(quoted, counts=NOT_RUN_COUNTS))
+
     def test_two_k6_scripts_have_one_command_line_each(self):
         counts = "2 files, 2 pass, 0 fail, 0 not run, 0 bugs"
         both = load() + load("tests/load/search.js")

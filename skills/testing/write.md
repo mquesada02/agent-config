@@ -157,7 +157,7 @@ A group that needs a service ("Services" in [general.md](general.md)), has no se
 
 For a group with service keys, do these steps in this order. Run each command in the `root` of the group.
 
-1. Run the readiness check. When it passes, the service was running: use it, and skip steps 2, 3 and 5.
+1. Run the readiness check. When it passes, the service was running: use it, and skip steps 2, 3 and 5. This holds for the whole run, also when a test then cannot connect: write starts no copy of the service, neither for a fix nor for a check.
 2. Run `start` in the background, and keep its process id or task id.
 3. Repeat the readiness check until it passes, `ready_timeout_s` is over, or `start` exits with an error. An exit of `start` with code 0 is no error.
 4. Run the group command, with the 10-minute stop. When the check did not pass, do not run it.
@@ -214,7 +214,7 @@ The report is your final message. It has these parts, in this order.
    - One table row for each new test case. `Kind` is `unit`, `integration`, `property`, `snapshot`, `e2e-browser`, `e2e-service`, `contract` or `load`. `Size` is `small`, `medium` or `large`. `Group` is a group name or `none`.
    - The `Point` cell names the public interface or the system boundary that the test goes through.
    - In the Reason cell, the one-line why comes first, then `; wanted <size>` or the no-group explanation when "Group and size" requires it.
-   - The `Command` line is `Command: <command as run, with the worker flag>`. A known command that was not started is `Command: <command>`. A command that started and was then stopped is written as run. `Command: none` means no command is known. `CI=true` is not part of the line.
+   - The `Command` line is `Command: <command as run, with the worker flag>`. A known command that was not started is `Command: <command>`. A command that started and was then stopped is written as run. `Command: none` means no command is known. `CI=true` is not part of the line. The command is plain text, with no backticks around it.
    - The `Run result` line is `Run result: pass`, `Run result: fail (<names>)` or `Run result: not run (<reason>)`. The files of a language share one command, except the files of an added kind ("Command" in "Tests of an added kind"). The result is per file ("Run result rule"). A name of a failing existing test case has the suffix ` (existing)`. Names are separated by a comma and a space. When the command runs as it is (step 2 of "Timed run" in [review.md](review.md)), only in-scope test cases are kept, so no existing test case is listed.
    - A test case is matched by its file path and its name, so two files may hold the same name.
 5. The section `## Found bugs`, only when a test case is a found bug. Its header is `| File | Test | Where | Expected | Source |`. `Where` is the `file:line` of the failing assertion, else the call under test in the test file when the product code failed with an error, panic or crash. `Expected` is the expected value as the assertion writes it. Then the section `## Kept failing`, only when a test case is kept failing. Its header is `| File | Test | Reason |`. Both come after the file sections, in this order.

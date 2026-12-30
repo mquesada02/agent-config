@@ -839,6 +839,10 @@ class LargeWriteTextTest(unittest.TestCase):
             with self.subTest(check):
                 self.assertRegex(rules, rf"(?m)^{check} = ")
 
+    def test_write_starts_no_copy_of_a_running_service_and_quotes_no_command(self):
+        self.holds(WRITE_MD, "also when a test then cannot connect: write starts no copy of the service",
+                   "The command is plain text, with no backticks around it.")
+
     def test_write_uses_the_keys_of_the_one_chosen_group(self):
         self.holds(WRITE_MD, "it runs in one: the group with the smallest size, then the first one in the rules file.",
                    "and only its service keys are used.")

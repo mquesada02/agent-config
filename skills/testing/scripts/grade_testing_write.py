@@ -449,6 +449,8 @@ def check_added(path, rows, commands, word, reason, fail):
             fail("run result", f"{path}: the reason {reason!r} has no valid form for a {kind} test")
     command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
     ran = word in ("pass", "fail")
+    if command.startswith("`"):
+        fail("command", f"{path}: the Command line holds the command with no backticks")
     if (ran or (reason or "").startswith("start failed")) and re.search(r"\bplaywright test\b", command):
         if "--reporter=list" not in command.split():
             fail("command", f"{path}: a Playwright run holds --reporter=list")
