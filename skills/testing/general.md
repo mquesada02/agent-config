@@ -107,10 +107,10 @@ Pick the kind from the change. The first line that fits wins:
 
 The kind and the size are separate choices. Choose the kind first. The size depends on what the test case uses, as `## Sizes and groups` says.
 
-- Write only small or medium test cases: small uses no I/O, no network and no sleep, and medium uses local I/O or loopback network.
-- Replace any other use (a sleep, a non-loopback network, a child process, a database or another service) with a double or a fake clock, as `## Doubles and seams` says.
+- Write only small or medium test cases: small uses no I/O, no network and no sleep, and medium uses local I/O or loopback network. The one exception is a test of an added kind that the user accepted by naming the kind ("Tests of an added kind" in [write.md](write.md)).
+- Replace any other use (a sleep, a non-loopback network, a child process, a database or another service) with a double or a fake clock, as `## Doubles and seams` says. A test of an added kind that the user accepted uses the real service.
 - Doubling a boundary does not change the kind.
-- A `large` group size is only the Size cell value that review gives. The test cases are still small or medium.
+- A `large` group size is only the Size cell value that review gives. The test cases are still small or medium. A test of an added kind that the user accepted can be large.
 
 ## Added kinds
 

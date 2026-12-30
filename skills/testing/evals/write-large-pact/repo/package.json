@@ -1,0 +1,12 @@
+{
+  "name": "shop",
+  "private": true,
+  "type": "module",
+  "dependencies": {},
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "@pact-foundation/pact": "^13.0.0"
+  }
+}

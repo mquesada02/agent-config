@@ -1,0 +1,13 @@
+{
+  "tests": [
+    "tests/service/test_users__service.py"
+  ],
+  "product": [
+    "app/users.py"
+  ],
+  "grouped": {
+    "tests/service/test_users__service.py": true
+  },
+  "fallback": "none",
+  "command_contains": "tests/service"
+}

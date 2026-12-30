@@ -1,0 +1,19 @@
+{
+  "tests": [
+    "tests/load/cart.js",
+    "tests/load/search.js"
+  ],
+  "product": [
+    "src/cart.js",
+    "src/search.js"
+  ],
+  "grouped": {
+    "tests/load/cart.js": true,
+    "tests/load/search.js": true
+  },
+  "fallback": "none",
+  "result": {
+    "tests/load/cart.js": "not run",
+    "tests/load/search.js": "not run"
+  }
+}

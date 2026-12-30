@@ -49,7 +49,7 @@ Each folder holds one case:
 | `case.yaml` | The case name and its `scaffold.sh`. The `approve-*` and setup `-reply` cases also name `history.jsonl`, a recorded report or draft that the prompt replies to. A setup `-reply` case has no `repo/`: its scaffold runs the scaffold of its first turn. |
 | `scaffold.sh`, `repo/` | The synthetic fixture repo, copied into the workspace. |
 | `expect.json` | `expect`: rule ids that must appear. `forbid`: rule ids that must not appear. The setup cases and the write cases hold two empty lists. |
-| `expect-write.json` | Write cases only. The expectation of `grade_testing_write.py`, with the keys `tests` (required), `product`, `existing`, `grouped`, `fallback`, `error_line`, `result`, `bugs` and `command_contains`. |
+| `expect-write.json` | Write cases only. The expectation of `grade_testing_write.py`, with the keys `tests` (required), `product`, `existing`, `grouped`, `fallback`, `error_line`, `result`, `bugs`, `command_contains` and `test_size`. |
 | `expect-setup.json` | Setup `-reply` cases only. The expectation of `grade_testing_setup.py`, with the keys `set`, `unset`, `allow_missing`, `contains` and `absent`. |
 | `graders/*.md` | The in-run graders (plugin eval has no custom-code graders). |
 
@@ -214,6 +214,18 @@ Each folder holds one case:
 | `name-01-kind-base` | Two languages each have an `e2e-browser` group, and the TypeScript pattern of the kind starts at `web/`: the file at the pattern gives no row, and the other one gives `NAME-01`. |
 | `name-01-added-and-renamed` | An added and a renamed test file break the pattern: review lists both. A file at the pattern of the kind `property` and a file with no test case give no row. |
 | `name-01-no-git` | The folder is no git repo: no `NAME-01` row, and `Not checked:` names `NAME-01`. |
+| `write-service-run` | An `e2e-service` test with a `ready_url` check: write starts the local server, runs the new file with the command of the group, stops the server and reports `pass`. |
+| `write-service-running` | A weak case. The `ready_command` check passes and no server runs: write runs the check and the group command, and starts and stops no server. It does not prove that write uses a running service, that the run passes or that the service stays up. |
+| `write-service-start-fails` | The check is `ready_command` and `start` exits with an error: `not run (start failed: <reason>)`, and `stop` still runs. |
+| `write-service-not-ready` | The check is `ready_port` and `start` never opens its port: `not run (service not ready after 5 s)`, and `stop` still runs. |
+| `write-large-browser` | A new browser test in a Playwright repo with no service keys and no `webServer`: the file and the report only, `not run (no start command for group browser)`. |
+| `write-large-k6` | Load tests for two product files: two scripts with thresholds, one `Command:` line each. The files and the report only, no k6 run. |
+| `write-large-pact` | A contract test with Pact: the file and the report only. |
+| `write-large-group-no-kind` | A large group with no `kind` is the group of the new browser test, and the file is at the recorded pattern of its kind. Nothing runs: the result is `not run`. |
+| `write-large-missing-group` | No group of the kind: no file, `Not written` and the `Missing for large tests:` line. |
+| `write-large-default-command` | The default command would also run the new test: no file and `Not written`. |
+| `write-large-contract-tools-only` | The only `contract` groups run Schemathesis and oasdiff: no file and `no group for kind contract`. |
+| `write-large-uncovered-tool` | The repo has Locust for load tests: no file, `tool locust is not covered`, and no `Missing for large tests:` line. |
 | `write-name-language-pattern` | A recorded pattern of the language: the new test file is at the pattern. |
 | `write-name-kind-pattern` | A pattern of the language and one of the kind `unit`: the new test file is at the pattern of the kind. |
 | `write-name-existing-test` | A test file exists at the recorded pattern: the new test cases go into it. |
@@ -243,6 +255,12 @@ Each folder holds one case:
 | `setup-pattern-named-command-uncollected-reply` | Setup writes the two unchanged commands and the pattern, and reports the open step. |
 | `setup-pattern-unit-runner` | A Pact test that only the unit test runner collects. Turn 1: the draft proposes the pattern of the language and no pattern of the kind `contract`. |
 | `setup-pattern-unit-runner-reply` | Setup writes the file with no `kind_path_patterns`, and warns `No group selects <pattern>.` for the pattern of the language, because the only group has an added kind. |
+
+The `write-large-*` cases that give no file hold in `expect-write.json` the `tests` key for the structure test only, so grade them with their in-run graders, not with `grade_testing_write.py`.
+
+The `write-service-*` cases use a small local server in `repo/service/` that needs only `python3`. Their scaffold takes a free port and writes it to `service/port` and to the rules file. The server ends itself after 30 minutes. It writes no file of its own, but Python writes `__pycache__` folders when the server imports `app.users`. In a hand-run of these cases, a Python write and a redirect to `$TMPDIR` failed with `Read-only file system`, and each command had its own network. So write runs the whole service run in one compound command, and these cases need the grant `"Bash"` in `--allow-tools`: run them alone with `--case 'write-service-*'`, and add `"Bash"` to the list above. After these runs, check that `pgrep -af 'service/(server|never_ready|broken)\.py'` prints no process.
+
+`write-service-running` is weak because plugin eval cannot show a server that runs before write: each command has its own network. For that proof, run it by hand outside the sandbox. Run its `scaffold.sh` in an empty folder, and set `ready_command` in the rules file to `python3 service/ready.py`. Start `python3 service/server.py` in the background, start `claude` there with `--plugin-dir <repo>/skills/testing`, and give the prompt of `prompt.md`. The proof passes when the report gives `Run result: pass`, the run starts and stops no server, and `python3 service/ready.py` still exits 0 afterwards. Then stop the server with `python3 service/stop.py`, and check that the `pgrep` command above prints no process.
 
 The `write-py-*` cases (not `py-run-01-reruns` and `write-py-name-clash`) and `write-mixed-python-ts` make a `.venv` in their scaffold and install pytest and pytest-xdist with pip, which needs network access. `write-mixed-python-ts` also needs `npm` for its TypeScript part.
 

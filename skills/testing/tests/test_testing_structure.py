@@ -444,7 +444,7 @@ WRITE_STEPS = (
 )
 WRITE_EXPECT_KEYS = {
     "tests", "product", "existing", "grouped", "fallback", "error_line", "result", "bugs",
-    "command_contains",
+    "command_contains", "test_size",
 }
 
 
@@ -738,6 +738,7 @@ class LargeModuleTest(unittest.TestCase):
         review = "\n".join(section(text, "## Review flow"))
         self.assertIn("when a recorded group has the size `large` or an added kind, or when a file in scope has an "
                       "added kind", review)
+        self.assertIn("Load [large.md](large.md) too when the user names an added kind", review)
         self.assertIn("As step 4 of the review flow.", "\n".join(section(text, "## Write flow")))
 
     def test_large_md_holds_no_severity_and_no_rule_line(self):
@@ -799,6 +800,128 @@ class LargeModuleTest(unittest.TestCase):
             for fact in TOOL_FACTS:
                 with self.subTest(tool=tool, fact=fact):
                     self.assertRegex(body, rf"(?m)^- \*\*{fact}\*\*: \S")
+
+
+class LargeWriteTextTest(unittest.TestCase):
+    """The rules of a write run for a test of an added kind, which the model reads and no script decides."""
+
+    def holds(self, path, *parts):
+        text = read(path)
+        for part in parts:
+            with self.subTest(part):
+                self.assertIn(part, text)
+
+    def test_large_md_runs_a_playwright_web_server_group_without_ci(self):
+        self.holds(LARGE_MD, "write runs a group with no service keys and such a config without `CI=true` and with "
+                   "`--reporter=list`", "`not run (start failed: <reason>)`, with no fix try and no `## Kept failing` row")
+
+    def test_write_creates_an_added_kind_only_on_its_name(self):
+        self.holds(WRITE_MD, "Without a named kind, write creates no test of an added kind.",
+                   "An argument that is both a kind name and an existing path is the kind.")
+        self.holds(WRITE_MD, "The one exception is a test of an added kind that the user accepted by naming the kind",
+                   "Each test makes its own data (`PAR-02`). A seed command is a part of `start`.",
+                   "the reason is `the default command would also run it`",
+                   "A group of the kind** is a group of the language of the product file")
+        self.holds(GENERAL_MD, "The one exception is a test of an added kind that the user accepted by naming the kind",
+                   "A test of an added kind that the user accepted uses the real service.",
+                   "A test of an added kind that the user accepted can be large.")
+
+    def test_write_gives_the_service_run_and_the_load_limits(self):
+        self.holds(WRITE_MD, "Always run `stop`, also after a failed start, a failed run or a stopped run.",
+                   "Never end a process that write did not start.", "at most 2 virtual users and at most 10 seconds of load (an iteration in "
+                   "flight can end later)",
+                   "It never runs a prune command.")
+        self.holds(LARGE_MD, "taskset -c 0,1 k6 run --vus 2 --duration 10s <script>",
+                   "An iteration in flight can end up to 30 s later, the default `gracefulStop` of a scenario")
+
+    def test_the_service_cases_use_each_readiness_check(self):
+        rules = "".join(read(os.path.join(EVALS, case, "repo", "docs", "agents", "testing.md"))
+                        for case in sorted(os.listdir(EVALS)) if case.startswith("write-service-"))
+        for check in ("ready_url", "ready_port", "ready_command"):
+            with self.subTest(check):
+                self.assertRegex(rules, rf"(?m)^{check} = ")
+
+    def test_write_starts_no_copy_of_a_running_service_and_quotes_no_command(self):
+        self.holds(WRITE_MD, "also when a test then cannot connect: write starts no copy of the service",
+                   "The command is plain text, with no backticks around it.")
+
+    def test_write_md_holds_each_group_and_command_rule_of_an_added_kind(self):
+        self.holds(
+            WRITE_MD,
+            "write creates tests of that kind only, for the product files in scope.",
+            "Write creates no file when something that the test needs is missing.",
+            "`no group for kind <kind>`: the rules file records no group of the kind for the language of the product",
+            "When no such command names a tool, it is `detected.large_tools.<kind>`.",
+            "a recorded group with service keys counts as a covered tool",
+            "Write adds no tool.",
+            "For `contract`, a group counts only when its size is at least the size of the test",
+            "A group that runs Schemathesis or oasdiff runs no test file, so it never counts.",
+            "With reason 1, 3, 5 or 7, the report also gets the note line",
+            "write uses the first of these in the rules file, and runs only its command.",
+            "there is no `No group:` line for the file.",
+            "The tests read the address of the service from the config of the tool or from the environment.",
+            "narrowed to the files that write wrote to, with 2 workers",
+            "There is one run for each group. A failure that names no test case counts only for the files of that run.",
+            "k6 takes one script, so each script is one run, one after the other",
+            "Set `CI=true` and stop a run that lasts more than 10 minutes.",
+            "Write adds the reporter argument that [large.md](large.md) names for Playwright (`--reporter=list`)")
+
+    def test_write_md_holds_the_not_written_reasons_in_their_order(self):
+        text = read(WRITE_MD)
+        self.holds(WRITE_MD, "In a reason, `<path>` is the path of the test file. The reason is the first of these "
+                   "that applies:")
+        reasons = ["1. `no tool for kind <kind>`: the repo has no tool for the kind.",
+                   "2. `tool <name> is not covered`:", "3. `no group for kind <kind>`:",
+                   "4. `no test location is known`",
+                   "5. `no group of kind <kind> selects <path>`: each group of the kind can be read, and none selects "
+                   "the path.", "6. `the tool does not collect <path>`: the config of the tool leaves the path out",
+                   "7. `<name> would also run it`:", "8. `no test point`"]
+        places = [text.find(reason) for reason in reasons]
+        self.assertNotIn(-1, places)
+        self.assertEqual(places, sorted(places))
+
+    def test_the_modules_text_names_each_load_of_large_md(self):
+        self.holds(SKILL_MD, "Review and write load it for an added kind that the user names, for a recorded group of "
+                   "the size `large` or an added kind, or a file of an added kind.")
+
+    def test_write_md_holds_each_step_of_the_service_run(self):
+        self.holds(
+            WRITE_MD,
+            "has nothing else that starts the service gives `not run (no start command for group <name>)`.",
+            "Run each command in the `root` of the group.",
+            "Run `start` in the background, and keep its process id or task id.",
+            "until it passes, `ready_timeout_s` is over, or `start` exits with an error. An exit of `start` with code 0",
+            "Run the group command, with the 10-minute stop. When the check did not pass, do not run it.",
+            "Then end the `start` process and the processes that it started, when they still run.",
+            "`ready_url` answers with a status from 200 to 399 (follow no redirect); `ready_port` accepts a TCP "
+            "connection on `127.0.0.1`; `ready_command` exits with 0.",
+            "steps 1 to 3 come once before the first run, and step 5 comes once after the last one.",
+            "Write removes only the containers and volumes that its run created.")
+
+    def test_write_md_holds_each_load_and_result_rule(self):
+        self.holds(
+            WRITE_MD,
+            "When no such limit is available, the result is `not run (no CPU limit available)`.",
+            "A target that is not loopback gives `not run (remote target)`, unless the user names that target",
+            "A target that write cannot read gives `not run (target unknown)`.",
+            "the target, then `no start command for group <name>`, then the CPU limit.",
+            "so write starts no service for a run that it does not make.",
+            "A full load run is for the user to start.",
+            "`not run (start failed: <reason>)`: `start` exits with an error",
+            "`not run (service not ready after <n> s)`: the readiness check does not pass in time.",
+            "A `not run` result gets no fix try and no `## Kept failing` row.",
+            "It is shown as executed when the summary has at least one iteration.",
+            "A crossed threshold is a failure of this test case: `fail (<file name>)`.",
+            "The `Expected` cell of `## Found bugs`, or the `Reason` cell of `## Kept failing`, names the threshold.",
+            "A failed `stop` adds the note line")
+
+    def test_write_uses_the_keys_of_the_one_chosen_group(self):
+        self.holds(WRITE_MD, "it runs in one: the group with the smallest size, then the first one in the rules file.",
+                   "and only its service keys are used.")
+
+    def test_a_rust_contract_test_that_leaves_its_process_is_ignored(self):
+        self.holds(WRITE_MD, "In Rust, write creates it with the `#[ignore = \"<reason>\"]` attribute of a large test",
+                   "so the default command does not run it and this reason does not apply.")
 
 
 CASE_NAME_ID = re.compile(r"(?:^|-)([a-z]+)-(\d\d)(?=-|$)")
