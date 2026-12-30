@@ -140,6 +140,10 @@ class AddedKindReportTest(WriteGraderCase):
                 notes = f"Not written: src/users.ts ({reason}).\n"
                 self.assert_fail("notes", large_report("", counts=NONE_COUNTS, notes=notes))
 
+    def test_a_medium_contract_test_that_the_default_command_also_runs_is_not_written(self):
+        notes = "Not written: src/users.ts (the default command would also run it).\n" + MISSING.format("contract")
+        self.assert_pass(large_report("", counts=NONE_COUNTS, notes=notes))
+
     def test_the_missing_line_names_the_kind_of_the_reason_once(self):
         written = "Not written: src/users.ts (no group for kind load).\n"
         self.assert_fail("notes", large_report("", counts=NONE_COUNTS, notes=written + MISSING.format("contract")))
@@ -183,14 +187,22 @@ class AddedKindGroupTest(WriteGraderCase):
     PATH = "tests/service/users.e2e.ts"
 
     def check(self, groups, cell, passes, path=PATH, kind="e2e-service", size="large", content="expect(1)",
-              layout=""):
-        repo = f"repo{self.counter}"
+              layout="", product=()):
+        repo, before = f"repo{self.counter}", f"before{self.counter}"
         rules = self.scratch_file(RULES.format(layout + "".join(groups)), f"{repo}/docs/agents/testing.md")
         folder = rules[: -len("/docs/agents/testing.md")]
         self.scratch_file(content, f"{repo}/{path}")
-        expect = self.scratch_file(json.dumps({"tests": [path], "grouped": {path: True}}))
+        keys = {"tests": [path], "grouped": {path: True}}
+        if product:
+            keys["product"] = list(product)
+            for source in product:
+                self.scratch_file("x", f"{repo}/{source}")
+                self.scratch_file("x", f"{before}/{source}")
+        expect = self.scratch_file(json.dumps(keys))
         sections = section(kind, path=path, group=cell, size=size, command="x")
         extra = ["--repo", folder, "--expect", expect]
+        if product:
+            extra += ["--before", folder[: -len(repo)] + before]
         if passes:
             self.assert_pass(large_report(sections), extra)
         else:
@@ -263,6 +275,43 @@ class AddedKindGroupTest(WriteGraderCase):
         content = '#[test]\n#[ignore = "needs a database"]\nfn t() { assert!(true); }\n'
         self.check(groups, "service", True, path=path, content=content)
         self.check(groups, "plain", False, path=path, content=content)
+
+
+    def test_a_contract_group_smaller_than_the_test_does_not_count(self):
+        groups = [group(size, "node --test tests/service", kind="contract", size=size)
+                  for size in ("small", "medium", "large")]
+        self.check(groups, "medium", True, kind="contract", size="medium")
+        self.check(groups, "large", True, kind="contract", size="large")
+        self.check(groups[:2], "medium", False, kind="contract", size="large")
+
+    def test_a_boolean_flag_does_not_take_the_next_word(self):
+        path = "tests/e2e/users.e2e.ts"
+        for command in ("npx playwright test -q tests/other", "npx playwright test --passWithNoTests tests/other",
+                        "npx cypress run -q --spec tests/other/a.cy.ts",
+                        "npx cypress run -s tests/other/a.cy.ts"):
+            with self.subTest(command):
+                self.check([group("other", command, kind="e2e-browser")], "other", False,
+                           path=path, kind="e2e-browser")
+        for command in ("npx playwright test -j 2 tests/e2e", "npx playwright test --workers=2 -x tests/e2e",
+                        "npx cypress run -s tests/e2e/users.e2e.ts"):
+            with self.subTest(command):
+                self.check([group("e2e", command, kind="e2e-browser")], "e2e", True, path=path, kind="e2e-browser")
+
+    def test_a_cargo_group_with_an_unreadable_selector_can_run(self):
+        path = "tests/users__service.rs"
+        content = "#[test]\nfn t() { assert!(true); }\n"
+        filtered = [group("filtered", "cargo nextest run -E test(users)", language="rust")]
+        self.check(filtered, "filtered", True, path=path, content=content)
+        ignored = [group("ignored", "cargo test -- --ignored", language="rust")]
+        self.check(ignored, "ignored", False, path=path, content=content)
+
+    def test_an_unreadable_group_of_another_language_does_not_count(self):
+        groups = [group("pytest", "npm run service", language="python"), group("script", "npm run service")]
+        self.check(groups, "script", True, product=("src/users.ts",))
+        self.check(groups[:1], "pytest", False, product=("src/users.ts",))
+        rust = [group("browser", "npm run e2e", kind="e2e-browser", language="rust")]
+        self.check(rust, "browser", True, path="tests/e2e/users.e2e.ts", kind="e2e-browser",
+                   product=("src/users.rs",))
 
 
 class AssertionTest(WriteGraderCase):

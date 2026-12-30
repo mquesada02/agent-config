@@ -1002,6 +1002,12 @@ RUNNER_PREFIXES = (["npx"], ["pnpm", "exec"], ["yarn"], ["bunx"], ["uv", "run"],
                    ["python", "-m"], ["python3", "-m"])
 JS_TOOLS = ("playwright", "cypress", "vitest", "jest", "node", "k6")
 SIZE_RANK = {size: rank for rank, size in enumerate(SIZES)}
+# The flags of each browser runner that take the next word, and the ones that take none.
+BROWSER_VALUE_FLAGS = {
+    "playwright": ("--workers", "-j", "--reporter", "--project"),
+    "cypress": ("--reporter", "--project"),
+}
+BROWSER_BOOLEAN_FLAGS = ("-q", "--quiet", "-x", "--silent", "--passWithNoTests", "--pass-with-no-tests")
 
 
 def tool_of(command):
@@ -1035,7 +1041,8 @@ def added_reads(command, inside, folder, ignored, load_pattern):
     if tool == "cargo":
         if rust_group_selects(command, inside, ignored):
             return True
-        return False if "--test" in args or "--ignored" not in args else None
+        names = {t.split("=", 1)[0] for t in args}
+        return None if "--doc" not in names and names.intersection(RUST_UNREADABLE) else False
     flat = flat_tokens(args)
     if tool == "k6":
         if flat[:1] != ["run"]:
@@ -1050,11 +1057,13 @@ def added_reads(command, inside, folder, ignored, load_pattern):
         operands, index = [], 1
         while index < len(flat):
             token = flat[index]
-            if token == "--spec" and tool == "cypress" and index + 1 < len(flat):
+            if token in ("--spec", "-s") and tool == "cypress" and index + 1 < len(flat):
                 operands.extend(flat[index + 1].split(","))
                 index += 2
-            elif token in FIXED_FLAGS:
+            elif token in BROWSER_VALUE_FLAGS[tool]:
                 index += 2
+            elif token in BROWSER_BOOLEAN_FLAGS:
+                index += 1
             elif token.startswith("-"):
                 return None
             else:
@@ -1075,9 +1084,11 @@ def added_reads(command, inside, folder, ignored, load_pattern):
     return selected
 
 
-def added_group(repo, path, kind):
+def added_group(repo, path, kind, size, languages):
     """The group that write uses for a test of an added kind, or None: the readable group that selects
-    the file with the smallest size, then the first one; else the first unreadable group of the kind."""
+    the file with the smallest size, then the first one; else the first unreadable group of the kind.
+    size is the size of the test. languages holds the languages of the product files, and is empty
+    when they are not known."""
     data = toml_data(repo)
     groups = data.get("groups") if isinstance(data.get("groups"), list) else []
     try:
@@ -1092,6 +1103,10 @@ def added_group(repo, path, kind):
         if group.get("kind", kind) != kind or re.search(r"\b(schemathesis|oasdiff)\b", group["command"]):
             continue
         language = str(group.get("language"))
+        if languages and language not in languages:
+            continue
+        if kind == "contract" and SIZE_RANK.get(group.get("size"), len(SIZES)) < SIZE_RANK.get(size, 0):
+            continue
         root = group.get("root") or language_root(repo, language)
         root = "" if root == "." else root.rstrip("/")
         if root and not path.startswith(root + "/"):
@@ -1106,10 +1121,10 @@ def added_group(repo, path, kind):
         layout = data.get("layout", {}).get(language, {})
         pattern = layout.get("kind_path_patterns", {}).get("load")
         reads = added_reads(group["command"], inside, os.path.join(repo, root), ignored, pattern)
-        size = group.get("size")
-        if reads is True and size in SIZE_RANK:
-            selecting.append((SIZE_RANK[size], index, group))
-        elif (reads is None or (reads and size not in SIZE_RANK)) and group.get("kind") == kind:
+        group_size = group.get("size")
+        if reads is True and group_size in SIZE_RANK:
+            selecting.append((SIZE_RANK[group_size], index, group))
+        elif (reads is None or (reads and group_size not in SIZE_RANK)) and group.get("kind") == kind:
             unreadable.append(group)
     if selecting:
         return min(selecting, key=lambda item: item[:2])[2]
@@ -1175,8 +1190,10 @@ def check_repo(repo, before, expect, model):
             cells = {row[4] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
             kind = added_kind(entry["rows"])
             if want and kind:
-                group = added_group(repo, path, kind)
                 sizes = {row[3] for row in entry["rows"] if len(row) == len(FILE_COLUMNS)}
+                size = max(sizes, key=lambda cell: SIZE_RANK.get(cell, -1), default=None)
+                languages = {LANGUAGES.get(os.path.splitext(source)[1]) for source in expect.get("product", [])}
+                group = added_group(repo, path, kind, size, languages - {None})
                 if group is None:
                     fail("grouped", f"{path}: no recorded group of the kind {kind} selects it or is unreadable")
                 elif cells != {group.get("name")}:
