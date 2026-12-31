@@ -573,7 +573,9 @@ class GeneralAddedKindsTest(unittest.TestCase):
     def test_when_a_group_needs_a_service_and_what_else_starts_it(self):
         self.holds("### Services",
                    "A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`",
-                   "An oasdiff group needs none.", "Something else starts the service when the tool config does")
+                   "An oasdiff group needs none.",
+                   "and a load run or a Schemathesis run whose remote target the user names.",
+                   "Something else starts the service when the tool config does")
 
     def test_the_groups_of_an_added_kind_and_the_group_with_no_kind(self):
         self.holds("### Groups and the present rules",

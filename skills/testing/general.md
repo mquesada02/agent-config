@@ -171,7 +171,7 @@ The language of a file of an added kind is the `language` of the group that sele
 
 ### Services
 
-- A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`, when its command runs Schemathesis, or when a contract test calls a provider outside its test process. An oasdiff group needs none. A group whose target is remote needs none either: a contract test that calls a remote service, and a load run whose remote target the user names.
+- A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`, when its command runs Schemathesis, or when a contract test calls a provider outside its test process. An oasdiff group needs none. A group whose target is remote needs none either: a contract test that calls a remote service, and a load run or a Schemathesis run whose remote target the user names.
 - Something else starts the service when the tool config does (Playwright `webServer`), when the test does (Testcontainers, or a server in the test process), or when both sides of a contract test run in the test process.
 
 ### Test that review does not run
