@@ -1,6 +1,6 @@
 import unittest
 
-from test_testing_grade_write import BUG_SECTION, WriteGraderCase, file_section
+from test_testing_grade_write import BUG_SECTION, SCOPE_NOTE, WriteGraderCase, file_section
 from test_testing_grade_write_large import FALLBACK, MISSING, NONE_COUNTS, NOT_RUN_COUNTS, PASS_COUNTS, large_report, section
 
 PROPOSED = "## Proposed large tests\n\n| Kind | Reason | Command |\n|---|---|---|\n"
@@ -19,8 +19,7 @@ def group_run(name="fuzz", command=SCHEMATHESIS, result="pass"):
     return f"## Group run: {name}\n\nCommand: {command}\nRun result: {result}\n\n"
 
 
-def plain(sections, counts=PASS_COUNTS, scope="src/a.js", notes=None):
-    notes = "No group: typescript. Tests are placed at the named, pattern or derived path.\n" if notes is None else notes
+def plain(sections, counts=PASS_COUNTS, scope="src/a.js", notes=SCOPE_NOTE):
     return large_report(sections, counts=counts, scope=scope, notes=notes)
 
 
@@ -57,7 +56,7 @@ class ProposedSectionTest(WriteGraderCase):
                         "/testing setup, then /testing write contract src/a.js", "`/testing write load src/a.js`",
                         "none (tool is not covered)", "none", "npx vitest run",
                         "/testing write load src/a.js, then /testing setup",
-                        "/testing write load src/a.js /testing setup"):
+                        "/testing write load src/a.js /testing setup", "/testing write load a.js, b.js"):
             with self.subTest(command):
                 self.assert_fail("proposals", plain(file_section() + proposed(("load", "a speed goal", command))))
 
@@ -73,11 +72,6 @@ class ProposedSectionTest(WriteGraderCase):
                       ("load", "a speed goal", "none (tool `locust` is not covered)")):
             with self.subTest(cells):
                 self.assert_fail("proposals", plain(file_section() + proposed(cells)))
-
-    def test_a_command_cell_holds_no_comma_between_its_files(self):
-        self.assert_pass(plain(file_section() + proposed(("load", "a speed goal", "/testing write load a.js b.js"))))
-        row = ("load", "a speed goal", "/testing write load a.js, b.js")
-        self.assert_fail("proposals", plain(file_section() + proposed(row)))
 
     def test_a_reason_that_names_the_kind_stops_its_proposal(self):
         note = "Not written: src/a.js (no tool for kind load).\n"
@@ -112,7 +106,7 @@ class ProposedSectionTest(WriteGraderCase):
     def test_an_interface_file_of_another_named_kind_is_in_the_title(self):
         note = "Not written: openapi.yaml (no test point).\n"
         self.assert_pass(large_report("", counts=NONE_COUNTS, scope="openapi.yaml", notes=note))
-        notes = "No group: typescript. Tests are placed at the named, pattern or derived path.\n" + note
+        notes = SCOPE_NOTE + note
         self.assert_pass(plain(file_section(), scope="src/a.js, openapi.yaml", notes=notes))
         self.assert_fail("notes", plain(file_section(), scope="src/a.js", notes=notes))
 
@@ -120,7 +114,7 @@ class ProposedSectionTest(WriteGraderCase):
         row = ("load", "a speed goal", "/testing setup, then /testing write load src/a.js")
         other = ("contract", "a new field", "/testing setup, then /testing write contract src/a.js")
         self.assert_pass(plain(file_section() + proposed(row, other)))
-        fallback = FALLBACK + "No group: typescript. Tests are placed at the named, pattern or derived path.\n"
+        fallback = FALLBACK + SCOPE_NOTE
         self.assert_pass(plain(file_section() + proposed(row), notes=fallback))
         self.assert_fail("notes", plain(file_section() + proposed(("load", "run /testing setup", row[2]))))
 
@@ -241,8 +235,7 @@ class GroupRunTest(WriteGraderCase):
     def test_a_group_run_is_a_contract_run(self):
         self.assert_fail("tables", self.report(section() + group_run(), counts=TWO_PASS))
         self.assert_fail("tables", self.report(file_section() + group_run(), counts=TWO_PASS,
-                                               notes="No group: typescript. Tests are placed at the named, "
-                                                     "pattern or derived path.\n"))
+                                               notes=SCOPE_NOTE))
         contract = ("contract", "the document changes", "/testing write contract openapi.yaml")
         self.assert_fail("proposals", self.report(group_run() + proposed(contract)))
 

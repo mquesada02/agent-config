@@ -326,7 +326,7 @@ def check_report(text):
                 fail("tables", f"{path}: the Kind cell {cells[2]!r} is not one of {', '.join(KINDS)}")
             if cells[3] not in SIZES:
                 fail("tables", f"{path}: the Size cell {cells[3]!r} is not one of {', '.join(SIZES)}")
-        commands, match, word = run_lines(path, body, fail)
+        command, match, word = run_lines(path, body, fail)
         held = [n.strip() for n in (match.group(2) or "").split(", ") if n.strip()] if match else []
         new_names = [c[0] for c in rows if c]
         for name in held:
@@ -334,10 +334,10 @@ def check_report(text):
                 fail("run result", f"{path}: {name!r} has the suffix {EXISTING.strip()!r} but is a new test")
             elif not (name in new_names or name.endswith(EXISTING) or name == path or re.fullmatch(r"(exit code )?-?\d+", name)):
                 fail("run result", f"{path}: the fail result names {name!r}, which is no row, existing test or file path")
-        check_added(path, rows, commands, word, match.group(3) if match else None, fail)
+        check_added(path, rows, command or "", word, match.group(3) if match else None, fail)
         model["files"][path] = {
             "rows": rows,
-            "command": commands[0][len("Command:"):].strip() if len(commands) == 1 else None,
+            "command": command,
             "word": word,
             "held": held,
         }
@@ -345,8 +345,8 @@ def check_report(text):
     runs = []
     for name, body in run_sections:
         stray_lines(body, f"{name}: ", fail, prefixes=("Command:", "Run result:"))
-        commands, match, word = run_lines(name, body, fail)
-        check_group_run(name, commands, match, fail)
+        command, match, word = run_lines(name, body, fail)
+        check_group_run(name, command or "", match, fail)
         runs.append(word)
 
     added = {cells[2] for entry in model["files"].values() for cells in entry["rows"]
@@ -464,7 +464,7 @@ def without_exceptions(lines):
 
 
 def run_lines(where, body, fail):
-    """(Command lines, Run result match, result word) of a File or Group run section."""
+    """(command, Run result match, result word) of a File or Group run section."""
     commands = [line.strip() for line in body if line.strip().startswith("Command:")]
     results = [line.strip() for line in body if line.strip().startswith("Run result:")]
     if len(commands) != 1 or commands[0] == "Command:":
@@ -479,19 +479,17 @@ def run_lines(where, body, fail):
         word = "pass" if match.group(1) == "pass" else ("fail" if match.group(2) else "not run")
     if len(commands) == 1 and commands[0] == "Command: none" and word in ("pass", "fail"):
         fail("command", f"{where}: Command: none needs Run result: not run, found {word}")
-    return commands, match, word
+    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else None
+    if command and command.startswith("`"):
+        fail("command", f"{where}: the Command line holds the command with no backticks")
+    return command, match, word
 
 
-def check_group_run(name, commands, match, fail):
+def check_group_run(name, command, match, fail):
     """The checks of one Group run section beyond the lines that a File section also holds."""
-    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
-    if command.startswith("`"):
-        fail("command", f"{name}: the Command line holds the command with no backticks")
     if match is None:
         return
     failed, reason = match.group(2), match.group(3)
-    if command == "none" and reason is None:
-        return
     if failed and not GROUP_FAIL.fullmatch(failed):
         fail("run result", f"{name}: a failed group run is fail (exit code <n>), not fail ({failed})")
     if not (reason and reason.startswith(ADDED_REASON_STARTS)):
@@ -544,12 +542,9 @@ def added_kind(rows):
     return next(iter(kinds)) if len(kinds) == 1 and kinds <= set(ADDED_KINDS) else None
 
 
-def check_added(path, rows, commands, word, reason, fail):
+def check_added(path, rows, command, word, reason, fail):
     """The checks of one file section that depend on its kind: cells, not run reason and Command line."""
     rows = [cells for cells in rows if len(cells) == len(FILE_COLUMNS)]
-    command = commands[0][len("Command:"):].strip() if len(commands) == 1 else ""
-    if command.startswith("`"):
-        fail("command", f"{path}: the Command line holds the command with no backticks")
     kind = added_kind(rows)
     if kind is None:
         if reason and reason.startswith(ADDED_REASON_STARTS):
@@ -1219,9 +1214,7 @@ def intake_module():
 
 def group_tools(command):
     """The tools that the simple commands of a group command start."""
-    intake = intake_module()
-    parts = intake.command_parts(command)
-    return {intake.command_tool(words) for words in parts if isinstance(words, list)}
+    return intake_module().command_tools({"groups": [{"command": command}]})
 
 
 def fits_load(inside, pattern):

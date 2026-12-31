@@ -965,9 +965,8 @@ class LargeWriteTextTest(unittest.TestCase):
     def test_the_openapi_proposal_case_has_the_entries_value_general(self):
         """Edge case R5-B3: the interface file of the case has the `entries` value `general`."""
         repo = os.path.join(helper.SKILL, "evals", "write-propose-openapi", "repo")
-        done = subprocess.run([sys.executable, helper.SCRIPT, repo, "openapi.yaml"], capture_output=True,
-                              text=True, check=True)
-        self.assertEqual(json.loads(done.stdout)["detected"]["entries"], {"openapi.yaml": "general"})
+        _, detected, code = helper.run_json(repo, "openapi.yaml")
+        self.assertEqual((code, detected["entries"]), (0, {"openapi.yaml": "general"}))
 
     def test_each_other_rule_sentence_of_the_proposals_and_group_runs_is_held(self):
         self.holds(WRITE_MD,
