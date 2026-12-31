@@ -1726,7 +1726,7 @@ COMMAND_TOOLS = {
 }
 
 
-# The words that start another program: the program is the next word that is no flag.
+# The words that start another program: the program is the next word that is no flag, assignment or time limit.
 COMMAND_WRAPPERS = {
     "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "uvx", "poetry", "python", "python3", "env", "timeout",
 }
