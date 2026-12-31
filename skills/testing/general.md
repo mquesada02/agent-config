@@ -124,6 +124,15 @@ The added kinds are `e2e-browser`, `e2e-service`, `contract` and `load`. Use the
 - **Large test**: a test case that is large by kind, or that a readable group of size `large` runs.
 - **Default command**: the single-run test command of a language (`commands.<language>.test`, else the detected fact).
 
+### Proposals
+
+Write proposes a test of an added kind when it judges that the change needs one ("Proposals" in [write.md](write.md)). These are the usual cases, as guidance for that judgement:
+
+- `e2e-browser`: the change alters a user flow in a browser that crosses pages or needs the server, and no lower level shows it.
+- `e2e-service`: the change alters behavior that only shows with a real dependency (a database query, a queue, a migration).
+- `contract`: the change alters a request, a response or a message that another service uses, or an OpenAPI document.
+- `load`: the ticket, the docs or the user names a speed or capacity goal for the changed code.
+
 ### Smoke tests and micro benchmarks
 
 - Smoke is a label, not a kind: a small set of `e2e-browser`, `e2e-service` or `load` tests in a group of its own. To run it after a deploy belongs to the `cicd-pipelines` skill.
@@ -162,7 +171,7 @@ The language of a file of an added kind is the `language` of the group that sele
 
 ### Services
 
-- A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`, when its command runs Schemathesis, or when a contract test calls a provider outside its test process. An oasdiff group needs none. A group whose target is remote needs none either: a contract test that calls a remote service, and a load run whose remote target the user names.
+- A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`, when its command runs Schemathesis, or when a contract test calls a provider outside its test process. An oasdiff group needs none. A group whose target is remote needs none either: a contract test that calls a remote service, and a load run or a Schemathesis run whose remote target the user names.
 - Something else starts the service when the tool config does (Playwright `webServer`), when the test does (Testcontainers, or a server in the test process), or when both sides of a contract test run in the test process.
 
 ### Test that review does not run

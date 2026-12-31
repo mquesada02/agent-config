@@ -573,7 +573,9 @@ class GeneralAddedKindsTest(unittest.TestCase):
     def test_when_a_group_needs_a_service_and_what_else_starts_it(self):
         self.holds("### Services",
                    "A group needs a service when its kind is `e2e-browser`, `e2e-service` or `load`",
-                   "An oasdiff group needs none.", "Something else starts the service when the tool config does")
+                   "An oasdiff group needs none.",
+                   "and a load run or a Schemathesis run whose remote target the user names.",
+                   "Something else starts the service when the tool config does")
 
     def test_the_groups_of_an_added_kind_and_the_group_with_no_kind(self):
         self.holds("### Groups and the present rules",
@@ -914,6 +916,137 @@ class LargeWriteTextTest(unittest.TestCase):
             "A crossed threshold is a failure of this test case: `fail (<file name>)`.",
             "The `Expected` cell of `## Found bugs`, or the `Reason` cell of `## Kept failing`, names the threshold.",
             "A failed `stop` adds the note line")
+
+    def test_general_md_holds_the_usual_cases_of_a_proposal(self):
+        self.holds(GENERAL_MD,
+                   "`e2e-browser`: the change alters a user flow in a browser that crosses pages or needs the server",
+                   "`e2e-service`: the change alters behavior that only shows with a real dependency",
+                   "`contract`: the change alters a request, a response or a message that another service uses, or an "
+                   "OpenAPI document.",
+                   "`load`: the ticket, the docs or the user names a speed or capacity goal for the changed code.")
+
+    def test_write_md_holds_each_proposal_rule(self):
+        self.holds(WRITE_MD, "Write never creates a test of an added kind on its own, `contract` included.",
+                   "at most one proposal for each added kind;",
+                   "none for the kind that the run names, also when the run creates no file.",
+                   "none when an existing test of that kind already covers the changed behavior.",
+                   "Load [large.md](large.md) before you fill the cell",
+                   "1. The tool of the kind is not covered: `none (tool <name> is not covered)`.",
+                   "`/testing setup, then /testing write <kind> <files>`.",
+                   "A recorded group of Schemathesis or oasdiff counts as a group of the kind `contract` here, "
+                   "whatever its language and the language of the files.",
+                   "a recorded group with service keys counts as a covered tool",
+                   "with two exceptions: the `Missing for large tests:` line and the `Command` cells of the proposals.",
+                   "The user can also accept a row of the latest report in plain words")
+
+    def test_write_md_holds_each_rule_of_an_interface_file(self):
+        self.holds(WRITE_MD, "the `language` of the first recorded group of the proposed or named kind, else the first "
+                   "detected language.", "write treats the file as a product file for that kind.",
+                   "`Not written: <path> (no test point).`",
+                   "For Rust, an interface file outside every crate gives no `<package>`, so it has the reason "
+                   "`no test location is known`",
+                   "write makes no test of a present kind.",
+                   "When it has a proposal or a `Not written:` line, the report has the title with these files",
+                   "the title holds the product files, and each interface file that a `Not written:` line names.",
+                   "no product file, no interface file and no test file of this report is named nowhere",
+                   "The one exception is the tool-only `contract` run of \"No tool, no group\"")
+        self.holds(SKILL_MD, "the interface files (each file with the role `interface`",
+                   "An interface file can have any `entries` value: load for it the entry of the language that "
+                   "\"Interface files\"",
+                   "in place of the entry of that value.",
+                   "The files of an accepted row are the named files of the run",
+                   "the files of its `Command` cell, or, for a cell with no file (`none (...)`), the files in the "
+                   "title of that report.",
+                   "also when the run writes no test and only proposes one.",
+                   "Write also loads [large.md](large.md) for a proposal",
+                   "Write also loads it for a proposal.",
+                   "Load it again before you apply a reply to a `testing review` or `testing write` report.")
+
+    def test_the_openapi_proposal_case_has_the_entries_value_general(self):
+        """Edge case R5-B3: the interface file of the case has the `entries` value `general`."""
+        repo = os.path.join(helper.SKILL, "evals", "write-propose-openapi", "repo")
+        _, detected, code = helper.run_json(repo, "openapi.yaml")
+        self.assertEqual((code, detected["entries"]), (0, {"openapi.yaml": "general"}))
+
+    def test_each_other_rule_sentence_of_the_proposals_and_group_runs_is_held(self):
+        self.holds(WRITE_MD,
+                   'Decide the proposals as "Proposals" says.',
+                   'also when the Command cell starts with `/testing setup` or is `none`',
+                   'When no other tool and no other group of the kind exists, the run creates no file',
+                   'Schemathesis and oasdiff have no test file.',
+                   'Test files of other `contract` groups are written as usual.',
+                   'Each one counts as one file in the Result line.',
+                   'with `CI=true` and the 10-minute stop.',
+                   'Before the run of a Schemathesis group, read its target from the group command, the environment that '
+                   'the command sets and the config file of the tool.',
+                   'A target that is not loopback gives `not run (remote target)`, unless the user names that target '
+                   'for this run. A target that write cannot read gives `not run (target unknown)`. These two results '
+                   'come before `no start command for group <name>`.',
+                   'With a loopback target the group needs a service, so "Service run" applies to it.',
+                   'The `Run result` is `pass` for exit code 0.',
+                   'It is `fail (exit code <n>)` for any other exit code that is not 0.',
+                   'apply too.',
+                   'Read the tests of the kind before you decide',
+                   'where `<files>` are the files in scope that need the test, separated by spaces.',
+                   'This reason wins over the list of "No tool, no group".',
+                   'is no product file. For its proposals, write takes the interface files of the candidate files of step 1 '
+                   'of the write flow in [SKILL.md](SKILL.md): the named paths, else the changed files.',
+                   'Its test location follows "Test location" without item (c).',
+                   'When it has neither, it is the empty-scope report.',
+                   'The counts are test files and group runs by run result, and found bugs.',
+                   'A report whose every product file is not written has no file section and, with no group run',
+                   'only when there is a proposal.',
+                   'The cells hold plain text, with no backticks.')
+        self.holds(SKILL_MD,
+                   'For Schemathesis and oasdiff, `/testing write contract <files>` runs the recorded groups and creates no file.',
+                   'Without a named kind, write creates no large test: it proposes one, with the reason and the command',
+                   'When no product file and no interface file is kept, ask nothing')
+
+    def test_each_rule_with_a_condition_is_held_with_its_result(self):
+        self.holds(WRITE_MD,
+                   'The one exception is the tool-only `contract` run of "No tool, no group": its report names the files in the title only.',
+                   'A run with no named kind only proposes such a test ("Proposals").',
+                   'The flow in [SKILL.md](SKILL.md) has already found the product files and the interface files',
+                   'then "No tool, no group" gives the reason.',
+                   'A `contract` run with a recorded group of Schemathesis or oasdiff runs that group',
+                   'the run creates no file and gets no `Not written:` line for the reasons below.',
+                   'where the path is the product file or the interface file.',
+                   'A group that runs Schemathesis or oasdiff runs no test file, so it never counts. It is run as "A tool with no test file" says.',
+                   'Run the group command in the `root` of the group, with the flag of "2 workers" in [large.md](large.md) when the tool has one',
+                   'It is `not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code.',
+                   'The `not run` reasons of "Run result rule" and "Result of an added kind" apply too.',
+                   'It adds a proposal when it judges that the change needs one',
+                   'The first of these that applies replaces the command:',
+                   '2. The repo has no tool for the kind, or no recorded group of the kind for the language of the files: `/testing setup, then /testing write <kind> <files>`.',
+                   'A file with the role `interface` (an OpenAPI document or a `.sql` file) is no product file.',
+                   'Load the entry of that language',
+                   'When the user names or accepts the kind `contract` or `e2e-service`, write treats the file as a product file for that kind.',
+                   'For another named kind it gets the line `Not written: <path> (no test point).`',
+                   'With interface files and no product file, write makes no test of a present kind.',
+                   'the report has the title with these files, a Result line of zeros, the lines and the proposals.',
+                   'With product files too, the title holds the product files',
+                   'The scope is the product files ("Interface files" says when it holds interface files)',
+                   '(the exception is the tool-only `contract` run of "No tool, no group")',
+                   'A report whose every product file is not written has no file section and, with no group run, a Result line of zeros.',
+                   'One section `## Group run: <group name>` for each group run',
+                   'Both come after the file sections and the group runs, in this order.',
+                   'The section `## Proposed large tests`, only when there is a proposal. It is the last section.',
+                   'Its header is `| Kind | Reason | Command |`, with one row for each proposed kind.')
+        self.holds(SKILL_MD,
+                   'or the user accepts a proposed row of the latest write report, that is the kind of the run, and the argument is no candidate file.',
+                   'also for a change of only an OpenAPI document or a `.sql` file.')
+        self.holds(GENERAL_MD,
+                   'Write proposes a test of an added kind when it judges that the change needs one',
+                   'crosses pages or needs the server, and no lower level shows it.',
+                   'a real dependency (a database query, a queue, a migration).')
+
+    def test_write_md_holds_each_rule_of_a_group_run(self):
+        self.holds(WRITE_MD, "`/testing write contract <files>` creates no file for them.",
+                   "`## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table.",
+                   "It comes directly after the file sections and before `## Found bugs`.",
+                   "`not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code.",
+                   "whatever the language of the group and of the files.",
+                   "A failed group run gets no fix try, and no row in `## Found bugs` or `## Kept failing`.")
 
     def test_write_uses_the_keys_of_the_one_chosen_group(self):
         self.holds(WRITE_MD, "it runs in one: the group with the smallest size, then the first one in the rules file.",
@@ -2092,6 +2225,19 @@ class TypeScriptEntryTest(unittest.TestCase):
             with self.subTest(message):
                 self.assertIsNotNone(re.search(pattern, message))
         self.assertIsNone(re.search(pattern, "`[commands.python]` and `[runner.python]` are there but empty."))
+
+    def test_the_group_run_graders_accept_a_heading_with_and_without_a_blank_line(self):
+        for grader, group, command, result in (
+                ("breaking-run", "breaking", "oasdiff breaking --fail-on ERR a.yaml openapi.yaml",
+                 "not run (the command cannot start)"),
+                ("fuzz-run", "fuzz", "schemathesis run openapi.yaml --url http://127.0.0.1:8000",
+                 "not run (no start command for group fuzz)")):
+            pattern = GRADER_PATTERN.search(read(os.path.join(
+                EVALS, "write-large-contract-tools-only", "graders", grader + ".md"))).group(1)
+            for gap in ("\n", "\n\n"):
+                with self.subTest(grader=grader, gap=gap):
+                    report = f"## Group run: {group}{gap}Command: {command}\nRun result: {result}\n"
+                    self.assertIsNotNone(re.search(pattern, report, re.MULTILINE))
 
     def test_the_python_existing_test_case_refuses_every_second_test_file(self):
         text = read(os.path.join(EVALS, "write-py-existing-test", "graders", "no-second-file.md"))

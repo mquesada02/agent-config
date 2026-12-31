@@ -291,6 +291,17 @@ class AddedKindGroupTest(WriteGraderCase):
         groups = [group("fuzz", "schemathesis run openapi.yaml", kind="contract", size="medium")]
         self.check(groups, "fuzz", False, path="tests/contract/a.contract.ts", kind="contract", size="medium")
 
+    def test_a_tool_group_is_known_by_the_program_that_it_starts(self):
+        path = "tests/contract/a.contract.ts"
+        for command in ("st run openapi.yaml", "docker run schemathesis/schemathesis run openapi.yaml",
+                        "uvx schemathesis run openapi.yaml", "cd api && schemathesis run openapi.yaml",
+                        "timeout 600 schemathesis run openapi.yaml", "timeout -k 5 10m st run openapi.yaml"):
+            with self.subTest(command):
+                groups = [group("fuzz", command, kind="contract", size="medium")]
+                self.check(groups, "fuzz", False, path=path, kind="contract", size="medium")
+        folder = [group("pact", "npx vitest run tests/schemathesis", kind="contract", size="medium")]
+        self.check(folder, "pact", True, path="tests/schemathesis/a.contract.ts", kind="contract", size="medium")
+
     def test_a_k6_group_selects_the_load_pattern_or_the_default_path(self):
         groups = [group("load", "k6 run", kind="load")]
         self.check(groups, "load", True, path="tests/load/cart.js", kind="load", content="import http from 'k6/http';\ncheck(res)")

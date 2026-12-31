@@ -1,0 +1,4 @@
+[project]
+name = "svc"
+version = "0"
+dependencies = ["pytest", "pact-python"]

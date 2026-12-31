@@ -1,10 +1,10 @@
 # Write module
 
-`/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract").
+`/testing write` writes runnable tests for a change, runs them and reports. Run the steps in this order. Never skip a step and never reorder them. Write never asks the user a question and never waits for a plan approval. Every input state maps to one defined path, and every product file that gets no test is named in the report with its reason (see "Report contract"). The one exception is the tool-only `contract` run of "No tool, no group": its report names the files in the title only.
 
-Write creates a test of an added kind (`e2e-browser`, `e2e-service`, `contract` or `load`, [general.md](general.md)) only when the user names the kind. Then "Tests of an added kind" applies to these tests, and it wins over a step below that says something else.
+Write creates a test of an added kind (`e2e-browser`, `e2e-service`, `contract` or `load`, [general.md](general.md)) only when the user names the kind. Then "Tests of an added kind" applies to these tests, and it wins over a step below that says something else. A run with no named kind only proposes such a test ("Proposals").
 
-The flow in [SKILL.md](SKILL.md) has already found the product files and run the intake script. Its output is the input of this module. The general file ([general.md](general.md)) is loaded.
+The flow in [SKILL.md](SKILL.md) has already found the product files and the interface files ("Interface files") and run the intake script. Its output is the input of this module. The general file ([general.md](general.md)) is loaded.
 
 Write edits no product file. It adds test cases, and in an existing test file it adds only test cases, helpers and import lines and changes no existing test case.
 
@@ -54,7 +54,7 @@ Classify each failing new test case once per failure by "Criterion for test wron
 
 ## Step 7: Report
 
-Write the report as your final message, as "Report contract" says.
+Decide the proposals as "Proposals" says. Then write the report as your final message, as "Report contract" says.
 
 ## Run result rule
 
@@ -115,9 +115,13 @@ A derived or pattern path belongs to its own product file. When the file already
 
 The kind is the first argument of `/testing write`, or the added kind that the request names. An argument that is both a kind name and an existing path is the kind. With a named kind, write creates tests of that kind only, for the product files in scope. Without a named kind, write creates no test of an added kind.
 
+The user can also accept a row of the latest report in plain words (for example "yes, add the service test"). That names the kind of the row. Run `/testing write <kind> <files>` with the kind and the files of the row (step 1 of the write flow in [SKILL.md](SKILL.md)), also when the Command cell starts with `/testing setup` or is `none`: then "No tool, no group" gives the reason.
+
 ### No tool, no group
 
-Write creates no file when something that the test needs is missing. It adds the line `Not written: <path> (<reason>).` for each file in scope, where the path is the product file. In a reason, `<path>` is the path of the test file. The reason is the first of these that applies:
+A `contract` run with a recorded group of Schemathesis or oasdiff runs that group ("A tool with no test file"). When no other tool and no other group of the kind exists, the run creates no file and gets no `Not written:` line for the reasons below.
+
+Write creates no file when something that the test needs is missing. It adds the line `Not written: <path> (<reason>).` for each file in scope, where the path is the product file or the interface file. In a reason, `<path>` is the path of the test file. The reason is the first of these that applies:
 
 1. `no tool for kind <kind>`: the repo has no tool for the kind.
 2. `tool <name> is not covered`: [large.md](large.md) does not cover the tool of the repo (for example Locust, Artillery, thirtyfour or fantoccini).
@@ -129,7 +133,7 @@ Write creates no file when something that the test needs is missing. It adds the
 8. `no test point`, else `no test case has a source for its expected value` ("Step 2: Choose").
 
 - **The tool of the kind** is what the commands of the recorded groups of the kind run. When no such command names a tool, it is `detected.large_tools.<kind>`. Reason 1 applies when both are empty. Reason 2 applies when none of them is covered. For `e2e-service`, a recorded group with service keys counts as a covered tool: write uses the test runner of the language and a plain client, with no Testcontainers. Write adds no tool.
-- **A group of the kind** is a group of the language of the product file that has this `kind`, or has no `kind` and selects the test path. For `contract`, a group counts only when its size is at least the size of the test: medium when both sides run locally, large when the test calls a remote service. A group that runs Schemathesis or oasdiff runs no test file, so it never counts.
+- **A group of the kind** is a group of the language of the product file that has this `kind`, or has no `kind` and selects the test path. For `contract`, a group counts only when its size is at least the size of the test: medium when both sides run locally, large when the test calls a remote service. A group that runs Schemathesis or oasdiff runs no test file, so it never counts. It is run as "A tool with no test file" says.
 - **A medium `contract` test that calls a provider outside its test process** is left out of the default command too: when the default command would run it, the reason is `the default command would also run it`. In Rust, write creates it with the `#[ignore = "<reason>"]` attribute of a large test ("Ignored tests in Rust" in [large.md](large.md)), so the default command does not run it and this reason does not apply.
 
 With reason 1, 3, 5 or 7, the report also gets the note line `Missing for large tests: <kind>. Run /testing setup.`
@@ -186,6 +190,41 @@ The "Run result rule" applies, with these additions:
 - A k6 script is one test case, named by its file name, so its table has one row with the file name in the `Test` cell. It is shown as executed when the summary has at least one iteration. A crossed threshold is a failure of this test case: `fail (<file name>)`. The `Expected` cell of `## Found bugs`, or the `Reason` cell of `## Kept failing`, names the threshold.
 - A failed `stop` adds the note line `Stop failed for group <name>: <command> (<exit code or reason>).`, one for each group.
 
+### A tool with no test file
+
+Schemathesis and oasdiff have no test file. `/testing write contract <files>` creates no file for them. It runs each recorded group of the kind `contract` whose command runs one of these tools, whatever the language of the group and of the files. Test files of other `contract` groups are written as usual. Sources for the two tools: [CLI](https://schemathesis.readthedocs.io/en/stable/reference/cli/), [git revisions](https://github.com/oasdiff/oasdiff/blob/main/docs/GIT-REVISION.md).
+
+- Each group run has one section `## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table. It comes directly after the file sections and before `## Found bugs`. Each one counts as one file in the Result line.
+- Run the group command in the `root` of the group, with the flag of "2 workers" in [large.md](large.md) when the tool has one, with `CI=true` and the 10-minute stop.
+- Before the run of a Schemathesis group, read its target from the group command, the environment that the command sets and the config file of the tool. A target that is not loopback gives `not run (remote target)`, unless the user names that target for this run. A target that write cannot read gives `not run (target unknown)`. These two results come before `no start command for group <name>`. With a loopback target the group needs a service, so "Service run" applies to it.
+- The `Run result` is `pass` for exit code 0. It is `not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code. It is `fail (exit code <n>)` for any other exit code that is not 0. The exit codes of the tools are in "Schemathesis" and "oasdiff" of [large.md](large.md). The `not run` reasons of "Run result rule" and "Result of an added kind" apply too.
+- A failed group run gets no fix try, and no row in `## Found bugs` or `## Kept failing`. It counts in `fail` of the Result line.
+
+## Proposals
+
+Write never creates a test of an added kind on its own, `contract` included. It adds a proposal when it judges that the change needs one ("Proposals" in [general.md](general.md)):
+
+- at most one proposal for each added kind;
+- none when an existing test of that kind already covers the changed behavior. Read the tests of the kind before you decide;
+- none for the kind that the run names, also when the run creates no file.
+
+A proposal is one row of the section `## Proposed large tests` ("Report contract"). The `Command` cell is `/testing write <kind> <files>`, where `<files>` are the files in scope that need the test, separated by spaces. Load [large.md](large.md) before you fill the cell: it says which tools are covered. The first of these that applies replaces the command:
+
+1. The tool of the kind is not covered: `none (tool <name> is not covered)`.
+2. The repo has no tool for the kind, or no recorded group of the kind for the language of the files: `/testing setup, then /testing write <kind> <files>`.
+
+"The tool of the kind" is as "No tool, no group" says, so for `e2e-service` a recorded group with service keys counts as a covered tool. A recorded group of Schemathesis or oasdiff counts as a group of the kind `contract` here, whatever its language and the language of the files.
+
+## Interface files
+
+A file with the role `interface` (an OpenAPI document or a `.sql` file) is no product file. For its proposals, write takes the interface files of the candidate files of step 1 of the write flow in [SKILL.md](SKILL.md): the named paths, else the changed files.
+
+- The language of such a file is the `language` of the first recorded group of the proposed or named kind, else the first detected language. Load the entry of that language (step 4 of the write flow in [SKILL.md](SKILL.md)).
+- When the user names or accepts the kind `contract` or `e2e-service`, write treats the file as a product file for that kind. For another named kind it gets the line `Not written: <path> (no test point).` This reason wins over the list of "No tool, no group".
+- Its test location follows "Test location" without item (c). For Rust, an interface file outside every crate gives no `<package>`, so it has the reason `no test location is known`.
+- With interface files and no product file, write makes no test of a present kind. When it has a proposal or a `Not written:` line, the report has the title with these files, a Result line of zeros, the lines and the proposals. When it has neither, it is the empty-scope report.
+- With product files too, the title holds the product files, and each interface file that a `Not written:` line names.
+
 ## Criterion for test wrong or product wrong
 
 Before a fix, name the source of the expected value of the failing assertion: a spec or ticket line, documentation, a doc comment, a type or interface contract, or the words of the user. The source must exist before the run. An observed value of the code under test is never a source. Then:
@@ -201,13 +240,13 @@ A fix try changes the test mechanics, or changes an expected value only to a val
 
 The report is your final message. It has these parts, in this order.
 
-1. The title `# testing write: <scope>`. The scope is the product files, joined with a comma and a space. It is `none` for an empty scope and for a failed intake.
-2. The line `**Result: N files, N pass, N fail, N not run, N bugs.**` The counts are test files by run result, and found bugs. An empty scope and a failed intake have all zeros.
+1. The title `# testing write: <scope>`. The scope is the product files ("Interface files" says when it holds interface files), joined with a comma and a space. It is `none` for an empty scope and for a failed intake.
+2. The line `**Result: N files, N pass, N fail, N not run, N bugs.**` The counts are test files and group runs by run result, and found bugs. An empty scope and a failed intake have all zeros.
 3. The note lines, each at most once, in this order. The empty-scope report has only the line `No product file in scope. Name the files to test.` The failed-intake report has only the line `Intake failed: <message>.` Neither has a file section or another note. Otherwise:
-   - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`, with one exception: the `Missing for large tests:` line.
+   - The fallback line, with the same text and conditions as note line (d) in [review.md](review.md). It is the only line that holds `/testing setup`, with two exceptions: the `Missing for large tests:` line and the `Command` cells of the proposals.
    - The line `Invalid settings, ignored: <path> (<message>)[; ...].` Write it only when `rules.invalid_settings` is not empty. Each entry is one `path` and its `message`.
    - The line `No group: <languages>. Tests are placed at the named, pattern or derived path.` The languages are each entry value (`rust`, `typescript`, `python` or `general`) that has a test case with Group `none`.
-   - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files. A report whose every product file is not written has no file section and a Result line of zeros.
+   - One line `Not written: <path> (<reason>).` for each product file that gets no test, in the order of the files (the exception is the tool-only `contract` run of "No tool, no group"). A report whose every product file is not written has no file section and, with no group run, a Result line of zeros.
    - The line `Missing for large tests: <kind>. Run /testing setup.`, as "No tool, no group" says.
    - One line `Stop failed for group <name>: <command> (<exit code or reason>).` for each group whose `stop` failed. These are the last note lines.
 4. One section per test file, `## File: <path>`, in the order of the files. It holds the table with the header `| Test | Point | Kind | Size | Group | Reason |`, then the line `Command: ...`, then the line `Run result: ...`.
@@ -217,8 +256,11 @@ The report is your final message. It has these parts, in this order.
    - The `Command` line is `Command: <command as run, with the worker flag>`. A known command that was not started is `Command: <command>`. A command that started and was then stopped is written as run. `Command: none` means no command is known. `CI=true` is not part of the line. The command is plain text, with no backticks around it.
    - The `Run result` line is `Run result: pass`, `Run result: fail (<names>)` or `Run result: not run (<reason>)`. The files of a language share one command, except the files of an added kind ("Command" in "Tests of an added kind"). The result is per file ("Run result rule"). A name of a failing existing test case has the suffix ` (existing)`. Names are separated by a comma and a space. When the command runs as it is (step 2 of "Timed run" in [review.md](review.md)), only in-scope test cases are kept, so no existing test case is listed.
    - A test case is matched by its file path and its name, so two files may hold the same name.
-5. The section `## Found bugs`, only when a test case is a found bug. Its header is `| File | Test | Where | Expected | Source |`. `Where` is the `file:line` of the failing assertion, else the call under test in the test file when the product code failed with an error, panic or crash. `Expected` is the expected value as the assertion writes it. Then the section `## Kept failing`, only when a test case is kept failing. Its header is `| File | Test | Reason |`. Both come after the file sections, in this order.
+5. One section `## Group run: <group name>` for each group run ("A tool with no test file").
+6. The section `## Found bugs`, only when a test case is a found bug. Its header is `| File | Test | Where | Expected | Source |`. `Where` is the `file:line` of the failing assertion, else the call under test in the test file when the product code failed with an error, panic or crash. `Expected` is the expected value as the assertion writes it. Then the section `## Kept failing`, only when a test case is kept failing. Its header is `| File | Test | Reason |`. Both come after the file sections and the group runs, in this order.
    - Every test case in them is a row of a file table and is named in the `fail` run result of that file. The one exception is a Kept failing row whose Test is `(file)`: it has no row in a file table and is named by its File cell in the `fail` run result of that file.
    - A found bug counts in `fail`. A row is matched to its test file by its File cell.
 
-The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named candidate file that is neither a product file nor a test file of this report is named nowhere in the message.
+7. The section `## Proposed large tests`, only when there is a proposal. It is the last section. Its header is `| Kind | Reason | Command |`, with one row for each proposed kind. The cells hold plain text, with no backticks.
+
+The report has no other section. The final message is the report only: write no text before the title and none after the last section. A named candidate file that is no product file, no interface file and no test file of this report is named nowhere in the message.

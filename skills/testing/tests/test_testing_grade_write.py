@@ -393,12 +393,19 @@ class RepoCheckTest(WriteGraderCase):
         base = {"tests": ["tests/a.test.js"]}
         self.assertEqual(self.run_repo(report(), dict(base, command_contains="--test-concurrency=2")).returncode, 0)
         self.assertIn("FAIL command_contains:", self.run_repo(report(), dict(base, command_contains="--workers=2")).stdout)
+        group = "## Group run: fuzz\n\nCommand: schemathesis run openapi.yaml\nRun result: pass\n"
+        done = self.run_repo(report() + "\n" + group, dict(base, command_contains="--test-concurrency=2"))
+        self.assertNotIn("FAIL command_contains:", done.stdout)
 
     def test_each_fallback_value(self):
         base = {"tests": ["tests/a.test.js"]}
         detected = "Detected for this run: the rules file is missing. Run /testing setup to record these.\n"
         error = "Rules file error: invalid value (line 4). Every setting is detected for this run. Run /testing setup.\n"
         self.assertEqual(self.run_repo(report(), dict(base, fallback="none")).returncode, 0)
+        proposal = ("\n## Proposed large tests\n\n| Kind | Reason | Command |\n|---|---|---|\n"
+                    "| load | a speed goal | /testing setup, then /testing write load src/a.js |\n")
+        done = self.run_repo(report() + proposal, dict(base, fallback="none"))
+        self.assertNotIn("FAIL fallback:", done.stdout)
         self.assertEqual(self.run_repo(report(notes=detected + SCOPE_NOTE), dict(base, fallback="detected")).returncode, 0)
         self.assertEqual(self.run_repo(report(notes=error + SCOPE_NOTE), dict(base, fallback="error", error_line=4)).returncode, 0)
         self.assertIn("FAIL fallback:", self.run_repo(report(notes=detected + SCOPE_NOTE), dict(base, fallback="none")).stdout)

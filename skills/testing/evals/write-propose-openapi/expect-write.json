@@ -1,0 +1,5 @@
+{
+  "tests": [
+    "svc/tests/contract/test_openapi__contract.py"
+  ]
+}
