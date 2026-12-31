@@ -192,12 +192,12 @@ The "Run result rule" applies, with these additions:
 
 ### A tool with no test file
 
-Schemathesis and oasdiff have no test file. `/testing write contract <files>` creates no file for them. It runs each recorded group of the kind `contract` whose command runs one of these tools, whatever the language of the group and of the files. Test files of other `contract` groups are written as usual.
+Schemathesis and oasdiff have no test file. `/testing write contract <files>` creates no file for them. It runs each recorded group of the kind `contract` whose command runs one of these tools, whatever the language of the group and of the files. Test files of other `contract` groups are written as usual. Sources for the two tools: [CLI](https://schemathesis.readthedocs.io/en/stable/reference/cli/), [git revisions](https://github.com/oasdiff/oasdiff/blob/main/docs/GIT-REVISION.md).
 
 - Each group run has one section `## Group run: <group name>` with the lines `Command:` and `Run result:`, and no table. It comes directly after the file sections and before `## Found bugs`. Each one counts as one file in the Result line.
 - Run the group command in the `root` of the group, with the flag of "2 workers" in [large.md](large.md) when the tool has one, with `CI=true` and the 10-minute stop.
 - Before the run of a Schemathesis group, read its target from the group command, the environment that the command sets and the config file of the tool. A target that is not loopback gives `not run (remote target)`, unless the user names that target for this run. A target that write cannot read gives `not run (target unknown)`. These two results come before `no start command for group <name>`. With a loopback target the group needs a service, so "Service run" applies to it.
-- The `Run result` is `pass` for exit code 0. It is `not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code. It is `fail (exit code <n>)` for any other exit code that is not 0. The `not run` reasons of "Run result rule" and "Result of an added kind" apply too.
+- The `Run result` is `pass` for exit code 0. It is `not run (no operation tested)` when a Schemathesis run tested no operation, whatever its exit code. It is `fail (exit code <n>)` for any other exit code that is not 0. The exit codes of the tools are in "Schemathesis" and "oasdiff" of [large.md](large.md). The `not run` reasons of "Run result rule" and "Result of an added kind" apply too.
 - A failed group run gets no fix try, and no row in `## Found bugs` or `## Kept failing`. It counts in `fail` of the Result line.
 
 ## Proposals

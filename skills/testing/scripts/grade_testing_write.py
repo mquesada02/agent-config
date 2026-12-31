@@ -30,7 +30,8 @@ Output: one line "FAIL <check>: <message>" for each failed check, then a last li
 Exit code: 0 pass, 1 fail, 2 usage error or unreadable input.
 The grader reads the rules file itself with tomllib (imported only for a grouped check that expects a group). For a
 grouped check of a Python file, and for a group of an added kind with no `root` key, it also runs intake.py, which
-gives the root of that language.
+gives the root of that language. It loads intake.py as a module for the
+reason of a group run and for the tool of a group of an added kind.
 """
 import argparse
 import fnmatch

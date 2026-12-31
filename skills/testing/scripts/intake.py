@@ -1727,10 +1727,11 @@ COMMAND_TOOLS = {
 
 
 # The words that start another program: the program is the next word that is no flag, assignment or time limit.
+# uvx: https://docs.astral.sh/uv/guides/tools/
 COMMAND_WRAPPERS = {
     "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "x", "dlx", "run", "uv", "uvx", "poetry", "python", "python3", "env", "timeout",
 }
-# The time limit that `timeout` takes before its program.
+# The time limit that `timeout` takes before its program: https://man7.org/linux/man-pages/man1/timeout.1.html
 DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
 ENV_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 TOOL_IMAGES = {
